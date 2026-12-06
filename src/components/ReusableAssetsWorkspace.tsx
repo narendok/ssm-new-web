@@ -1,5 +1,7 @@
+import { createUuid } from "@/lib/id";
 import { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "./ui/dialog";
+import { SharedMasterSelect } from "@/components/SharedMasterSelect";
 import {
   validateReusableAsset,
   type ReusableAssetRevision,
@@ -41,16 +43,10 @@ export function ReusableAssetsWorkspace({
     [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const cls = "w-full rounded border border-input bg-background p-2 text-sm text-foreground";
-  const options = (values: Option[]) => [
-    <option key="" value="">
-      Select…
-    </option>,
-    ...values.map((o) => (
-      <option key={o.id} value={o.id}>
-        {o.title}
-      </option>
-    )),
-  ];
+  const masterOptions = (values: Option[]) => values.map((option) => ({
+    value: option.id,
+    label: option.title,
+  }));
   return (
     <Dialog
       open
@@ -90,14 +86,7 @@ export function ReusableAssetsWorkspace({
             </label>
             <label className="block">
               Source project
-              <select
-                aria-label="Source project"
-                className={cls}
-                value={source}
-                onChange={(e) => setSource(e.target.value)}
-              >
-                {options(projects)}
-              </select>
+              <SharedMasterSelect label="Source project" value={source} onChange={setSource} options={masterOptions(projects)} />
             </label>
             <label className="block">
               Source stage
@@ -105,36 +94,15 @@ export function ReusableAssetsWorkspace({
             </label>
             <label className="block">
               Original document revision
-              <select
-                aria-label="Original document revision"
-                className={cls}
-                value={doc}
-                onChange={(e) => setDoc(e.target.value)}
-              >
-                {options(documents.map((d) => ({ ...d, title: `${d.title} · Rev ${d.revision}` })))}
-              </select>
+              <SharedMasterSelect label="Original document revision" value={doc} onChange={setDoc} options={masterOptions(documents.map((document) => ({ ...document, title: `${document.title} · Rev ${document.revision}` })))} />
             </label>
             <label className="block">
               Physical inventory item (optional)
-              <select
-                aria-label="Physical inventory item (optional)"
-                className={cls}
-                value={item}
-                onChange={(e) => setItem(e.target.value)}
-              >
-                {options(inventory)}
-              </select>
+              <SharedMasterSelect label="Physical inventory item (optional)" value={item} onChange={setItem} options={masterOptions(inventory)} />
             </label>
             <label className="block">
               Derivative of (optional)
-              <select
-                aria-label="Derivative of (optional)"
-                className={cls}
-                value={parent}
-                onChange={(e) => setParent(e.target.value)}
-              >
-                {options(assets.map((a) => ({ id: a.id, title: `${a.title} · r${a.revision}` })))}
-              </select>
+              <SharedMasterSelect label="Derivative of (optional)" value={parent} onChange={setParent} options={masterOptions(assets.map((asset) => ({ id: asset.id, title: `${asset.title} · r${asset.revision}` })))} />
             </label>
             <label className="block">
               Compatibility / limitations
@@ -151,8 +119,8 @@ export function ReusableAssetsWorkspace({
                 const preceding = assets.find((a) => a.id === parent);
                 const document = documents.find((d) => d.id === doc);
                 const asset: ReusableAssetRevision = {
-                  id: crypto.randomUUID(),
-                  familyId: preceding?.familyId ?? crypto.randomUUID(),
+                  id: createUuid(),
+                  familyId: preceding?.familyId ?? createUuid(),
                   revision: preceding ? preceding.revision + 1 : 1,
                   title,
                   kind,
@@ -198,30 +166,11 @@ export function ReusableAssetsWorkspace({
             <h3 className="font-semibold">Reuse in a project</h3>
             <label className="block">
               Asset revision
-              <select
-                aria-label="Asset revision"
-                className={cls}
-                value={selected}
-                onChange={(e) => setSelected(e.target.value)}
-              >
-                {options(
-                  assets.map((a) => ({
-                    id: a.id,
-                    title: `${a.title} · r${a.revision} · ${a.status}`,
-                  })),
-                )}
-              </select>
+              <SharedMasterSelect label="Asset revision" value={selected} onChange={setSelected} required options={masterOptions(assets.map((asset) => ({ id: asset.id, title: `${asset.title} · r${asset.revision} · ${asset.status}` })))} />
             </label>
             <label className="block">
               Consuming project
-              <select
-                aria-label="Consuming project"
-                className={cls}
-                value={consumer}
-                onChange={(e) => setConsumer(e.target.value)}
-              >
-                {options(projects)}
-              </select>
+              <SharedMasterSelect label="Consuming project" value={consumer} onChange={setConsumer} required options={masterOptions(projects)} />
             </label>
             <label className="block">
               Intended use and compatibility review
@@ -239,7 +188,7 @@ export function ReusableAssetsWorkspace({
                 setBusy(true);
                 try {
                   await onLink({
-                    id: crypto.randomUUID(),
+                    id: createUuid(),
                     projectId: consumer,
                     assetRevisionId: selected,
                     assessment,

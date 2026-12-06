@@ -1,3 +1,4 @@
+import { createUuid } from "@/lib/id";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -37,7 +38,7 @@ export function SharedCustomerDirectoryWorkspace({ membership, onBack }: { membe
     setBusy(true);
     setError("");
     setNotice("");
-    const requestId = crypto.randomUUID();
+    const requestId = createUuid();
     const reference = `HLPL-CUS-${requestId.replace(/-/g, "").toUpperCase()}`;
     try {
       const result = await write({

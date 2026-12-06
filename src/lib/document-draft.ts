@@ -37,6 +37,22 @@ export type PersistedDocumentDraftSnapshot = {
   completionPercentage: number;
   missingFields: string[];
   sections: { title: string; rows: string[][] }[];
+  requirementBaseline?: {
+    sheetId: string;
+    sourceRecordId: string;
+    projectRecordId: string;
+    revision: number;
+    version: number;
+    scope: "Client" | "Internal";
+  };
+  bomSource?: {
+    recordId: string;
+    reference: string;
+    revision: string;
+    lifecycle: string;
+    updatedAt?: string;
+  };
+  documentBody?: string;
 };
 
 export const CATALOGUE_FAMILY_MAP: Record<string, string> = {
@@ -170,8 +186,10 @@ export const DOCUMENT_FORMATS: Record<string, Section[]> = {
 
   // Engineering & Risk Specifications
   BOM: [
-    { title: "Controlled bill of materials", fields: ["bomRevision", "lineItems", "mpn", "manufacturer", "quantity", "unit"] },
-    { title: "Sourcing and cost", fields: ["alternates", "qualificationEvidence", "unitCost", "currency", "leadTime"] },
+    { title: "BOM identity & lifecycle", fields: ["projectId", "bomLifecycleState", "revision", "bomOwner", "customerRequirementSheetId", "customerRequirementSourceRecordId", "customerRequirementRevision", "customerRequirementVersion", "sourceRecordReferences"] },
+    { title: "Inventory-linked component lines", fields: ["inventoryLines", "partId", "mpn", "manufacturer", "quantityPerUnit", "unit", "referenceDesignator"] },
+    { title: "Purchasing review & cost", fields: ["alternates", "qualificationEvidence", "unitCost", "currency", "leadTimeWeeks", "supplierId", "costingStatus"] },
+    { title: "Approval & controlled release", fields: ["purchasingApprovalReference", "bomLifecycleState", "releasedAt", "releaseStatus", "changeSummary"] },
   ],
   DFMEA: [
     { title: "Design risk analysis", fields: ["function", "failureMode", "effect", "cause", "preventionControls", "detectionControls"] },
@@ -366,6 +384,22 @@ export function buildDocumentDraft(
   };
 }
 
+/** Add an explicitly linked, source-backed section to a draft shown in preview and persisted output. */
+export function appendDraftSourceSection<T extends { sections: { title: string; rows: string[][] }[] }>(
+  draft: T,
+  title: string,
+  rows: readonly (readonly string[])[],
+): T {
+  if (!rows.length) return draft;
+  return {
+    ...draft,
+    sections: [
+      ...draft.sections,
+      { title, rows: rows.map((row) => [...row]) },
+    ],
+  };
+}
+
 /** Rehydrates the exact stored field/provenance rows for preview; it never rereads mutable source records. */
 export function restoreDocumentDraftSnapshot(snapshot: PersistedDocumentDraftSnapshot) {
   const type = snapshot.templateType && Object.hasOwn(DOCUMENT_FORMATS, snapshot.templateType) ? snapshot.templateType : undefined;
@@ -374,6 +408,7 @@ export function restoreDocumentDraftSnapshot(snapshot: PersistedDocumentDraftSna
     typeof section.title === "string" && Array.isArray(section.rows) && section.rows.every(row => Array.isArray(row) && row.length >= 2 && row.every(value => typeof value === "string"))
   ).map(section => ({ title: section.title, rows: section.rows.map(row => [row[0] ?? "", row[1] ?? "", row[2] ?? ""]) }));
   if (sections.length !== snapshot.sections.length) return undefined;
+  if (snapshot.documentBody?.trim()) sections.push({ title: "Saved auto-draft content", rows: [["Draft body", snapshot.documentBody, "Saved unissued template content"]] });
   const isClientDeliverable = CLIENT_DELIVERABLE_TYPES.has(type);
   return {
     type,
@@ -385,6 +420,8 @@ export function restoreDocumentDraftSnapshot(snapshot: PersistedDocumentDraftSna
     attachments: [] as AttachmentMeta[],
     supported: true,
     snapshot: {
+      sourceRecordId: snapshot.sourceRecordId,
+      projectRecordId: snapshot.projectRecordId,
       templateType: type,
       templateVersion: snapshot.templateVersion,
       catalogueFamilyId: snapshot.catalogueFamilyId,
@@ -398,6 +435,8 @@ export function restoreDocumentDraftSnapshot(snapshot: PersistedDocumentDraftSna
       } : null,
       releaseStatus: "Unissued" as const,
       classification: snapshot.classification || (isClientDeliverable ? "Client deliverable — release and access require explicit authorization" : "Internal engineering document — internal confidential"),
+      ...(snapshot.requirementBaseline ? { requirementBaseline: { ...snapshot.requirementBaseline } } : {}),
+      ...(snapshot.bomSource ? { bomSource: { ...snapshot.bomSource } } : {}),
     },
     sections,
   };

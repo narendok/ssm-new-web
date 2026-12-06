@@ -1,3 +1,4 @@
+import { createUuid } from "@/lib/id";
 import { useState } from "react";
 import { Truck, Cpu, X, ShieldAlert, Check } from "lucide-react";
 
@@ -37,7 +38,7 @@ export function InlineSupplierModal({
   onClose: () => void;
   onSupplierCreated: (supplier: SupplierRecordItem) => Promise<void> | void;
 }) {
-  const [operationId] = useState(() => crypto.randomUUID());
+  const [operationId] = useState(() => createUuid());
   const [name, setName] = useState("");
   const [category, setCategory] = useState("Active & Passive Components");
   const [spocName, setSpocName] = useState("");
@@ -231,7 +232,7 @@ export function InlinePartModal({
   onClose: () => void;
   onPartCreated: (part: PartRecordItem) => Promise<void> | void;
 }) {
-  const [operationId] = useState(() => crypto.randomUUID());
+  const [operationId] = useState(() => createUuid());
   const [mpn, setMpn] = useState("");
   const [description, setDescription] = useState("");
   const [manufacturer, setManufacturer] = useState("");

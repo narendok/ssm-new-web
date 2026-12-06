@@ -86,6 +86,28 @@ export type SharedInventoryAssignment = z.infer<typeof sharedInventoryPartCatalo
 export type SharedInventoryMovement = z.infer<typeof sharedInventoryPartCatalogSchema>["movements"][number];
 export type SharedInventoryKitBom = z.infer<typeof sharedInventoryPartCatalogSchema>["kitBoms"][number];
 
+export const sharedPartCostingInputSchema = z.object({
+  recordId: z.string().uuid(),
+  expectedUpdatedAt: z.string().datetime(),
+  unitCost: z.number().positive().max(1_000_000_000),
+  currency: z.enum(["INR", "USD", "EUR", "GBP"]),
+  leadTimeWeeks: z.number().min(0).max(520),
+  supplierId: z.string().uuid().nullable().optional(),
+});
+export const sharedPartCostingResultSchema = z.object({
+  recordId: z.string().uuid(),
+  updatedAt: z.string(),
+});
+export const sharedProjectBomReleaseInputSchema = z.object({
+  recordId: z.string().uuid(),
+  expectedUpdatedAt: z.string().datetime(),
+});
+export const sharedProjectBomReleaseResultSchema = z.object({
+  recordId: z.string().uuid(),
+  updatedAt: z.string(),
+  status: z.string(),
+});
+
 const commonEvent = {
   requestId: z.string().uuid(),
   partId: z.string().uuid(),

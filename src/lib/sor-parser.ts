@@ -4,6 +4,25 @@
  * to generate pre-filled Opportunities and project input sheets.
  */
 
+export interface SorUnassignedSuggestion {
+  id: string;
+  label: string;
+  value: string;
+  line: number;
+  page?: number;
+  confidence?: number;
+  conflict?: boolean;
+}
+
+export interface SorParameterTrace {
+  label: string;
+  line?: number;
+  page?: number;
+  /** OCR recognition confidence from 0 to 100; absent for non-OCR extraction. */
+  confidence?: number;
+  sourceType: "sor_text" | "sor_file" | "ocr" | "wizard" | "template";
+}
+
 export interface ParsedSorResult {
   /** Set by the importer after selecting an authorized canonical Customer. */
   customerId?: string | undefined;
@@ -20,6 +39,8 @@ export interface ParsedSorResult {
   targetClosureDate: string;
   feasibilityDepartments: string[];
   parameterValues: Record<string, string>;
+  parameterSources?: Record<string, SorParameterTrace>;
+  unassignedSuggestions?: SorUnassignedSuggestion[];
   rawSnippet?: string;
 }
 

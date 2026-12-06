@@ -1,3 +1,4 @@
+import { createUuid } from "@/lib/id";
 import { startLifecycleProject, getLifecycleWorkspace } from '@/lib/lifecycle-workspace.functions';
 import { readLifecycleBaseline } from '@/lib/lifecycle-baseline';
 import { useRef, useState } from "react";
@@ -42,7 +43,7 @@ export function SharedSalesPipeline({snapshot,onRefresh,onOpenInputs}:{
   async function commit(payload: SalesIntakePayload) {
     if(lock.current) throw new Error("A Sales request is already being saved.");
     lock.current=true;setBusy(true);setError("");setNotice("");
-    retry.current ||= crypto.randomUUID();
+    retry.current ||= createUuid();
     try {
       const result=await save({data:{payload,requestId:retry.current}});
       retry.current=null;
@@ -71,7 +72,7 @@ export function SharedSalesPipeline({snapshot,onRefresh,onOpenInputs}:{
   async function commitTrackDecision(){
     if(!trackDecision?.track) return;
     if(lock.current) throw new Error("A Sales request is already being saved.");
-    lock.current=true;setBusy(true);setError("");setNotice("");trackRetry.current ||= crypto.randomUUID();
+    lock.current=true;setBusy(true);setError("");setNotice("");trackRetry.current ||= createUuid();
     try{
       const result=await decideTrack({data:{opportunityId:trackDecision.source.id,expectedUpdatedAt:trackDecision.source.updatedAt,track:trackDecision.track,requestId:trackRetry.current}});
       trackRetry.current=null;setTrackDecision(null);
@@ -89,7 +90,7 @@ export function SharedSalesPipeline({snapshot,onRefresh,onOpenInputs}:{
       onOpenNewEnquiry={()=>setNotice("Use Add Enquiry to create a shared Sales intake.")}
       onOpenCustomerRegister={()=>setCustomersOpen(true)}
       onOpenFeasibilityGate={id=>onOpenInputs?.(id)} onOpenSourceInputs={id=>onOpenInputs?.(id)}
-      onSendForFeasibility={startDispatch} onDecideTrack={startTrackDecision} onStartProject={source=>setProjectStart({source,reference:`HLPL-PRJ-${crypto.randomUUID().slice(0,8).toUpperCase()}`,title:source.title,requestId:crypto.randomUUID()})} onCreateCustomer={createCustomer}
+      onSendForFeasibility={startDispatch} onDecideTrack={startTrackDecision} onStartProject={source=>setProjectStart({source,reference:`HLPL-PRJ-${createUuid().slice(0,8).toUpperCase()}`,title:source.title,requestId:createUuid()})} onCreateCustomer={createCustomer}
       onSubmitIntake={async data=>{
         const {enquiryIdToConvert,expectedUpdatedAt,customerId,...rest}=data;
         await commit({...rest,...(customerId?{customerId}:{}),...(data.mode==="convert"?{sourceId:enquiryIdToConvert,expectedUpdatedAt}: {})});

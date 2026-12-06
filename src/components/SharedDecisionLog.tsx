@@ -1,3 +1,4 @@
+import { createUuid } from "@/lib/id";
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -22,7 +23,7 @@ export function SharedDecisionLog({membership,departmentCode,activeProject,initi
   const projects=(common.data?.records||[]).filter(r=>r.type==="Project"&&isSelectableMasterStatus(r.status));
   const entries:DecisionRecord[]=(query.data?.entries||[]).map(e=>({id:e.id,projectCode:e.project_code||"",timestamp:e.created_at,actor:e.author_name,actorRole:e.author_role.replaceAll("_"," "),scope:e.scope,stage:e.stage||undefined,departmentCode:e.department_code,authorId:e.author_id,status:e.status,title:e.title,rationale:e.rationale,impactedDocuments:e.source_references,actionItems:e.conditions,...(e.reviewer_name?{approvedBy:e.reviewer_name}:{}),...(e.reviewed_at?{approvedAt:e.reviewed_at}:{})}));
   async function write(action:"create"|"approve"|"reject"|"visibility",payload:SharedDecisionPayload,key?:string){
-    const signature=JSON.stringify([action,payload]);const requestId=key||pending.current.get(signature)||crypto.randomUUID();pending.current.set(signature,requestId);
+    const signature=JSON.stringify([action,payload]);const requestId=key||pending.current.get(signature)||createUuid();pending.current.set(signature,requestId);
     await mutate({data:{action,payload,requestId}});pending.current.delete(signature);const refreshed=await query.refetch();setNotice(refreshed.error?"Saved to the company account. The list is refreshing; do not submit again.":"Saved to the company account.");return true;
   }
   const canReview=(entry:DecisionRecord)=>!!actor&&entry.authorId!==actor.membership_id&&(actor.role==="admin"||(actor.role==="department_lead"&&entry.departmentCode===actor.department_code));

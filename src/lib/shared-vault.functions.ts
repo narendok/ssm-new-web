@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Json } from "@/integrations/supabase/types";
 
-type SerializableJson = string | number | boolean | null | SerializableJson[] | { [key:string]:SerializableJson };
+export type SerializableJson = string | number | boolean | null | SerializableJson[] | { [key:string]:SerializableJson };
 const jsonValue:z.ZodType<SerializableJson>=z.lazy(()=>z.union([z.string(),z.number(),z.boolean(),z.null(),z.array(jsonValue),z.record(jsonValue)]));
 const document = z.object({id:z.string().uuid(),department_id:z.string().uuid().nullable(),record_id:z.string().uuid().nullable(),title:z.string(),document_type:z.string(),metadata:z.record(jsonValue),updated_at:z.string()});
 export type VaultDocument = z.infer<typeof document>;

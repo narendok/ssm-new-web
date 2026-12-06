@@ -52,6 +52,19 @@ export function parseVaultDraftSnapshot(value:unknown):VaultDraftSnapshot|undefi
   if(typeof snapshot["completionPercentage"]!=="number"||snapshot["completionPercentage"]<0||snapshot["completionPercentage"]>100)return undefined;
   const sections=snapshot["sections"];
   if(!sections.every(section=>!!section&&typeof section==="object"&&!Array.isArray(section)&&validText((section as Record<string,unknown>)["title"])&&Array.isArray((section as Record<string,unknown>)["rows"])&&((section as Record<string,unknown>)["rows"] as unknown[]).every(row=>Array.isArray(row)&&row.length>=2&&row.every(validText))))return undefined;
+  const baseline=snapshot["requirementBaseline"];
+  if(baseline!==undefined){
+    if(!baseline||typeof baseline!=="object"||Array.isArray(baseline))return undefined;
+    const source=baseline as Record<string,unknown>;
+    if(!validText(source["sheetId"])||!validText(source["sourceRecordId"])||!validText(source["projectRecordId"])||typeof source["revision"]!=="number"||typeof source["version"]!=="number"||!["Client","Internal"].includes(String(source["scope"])))return undefined;
+  }
+  const bomSource=snapshot["bomSource"];
+  if(bomSource!==undefined){
+    if(!bomSource||typeof bomSource!=="object"||Array.isArray(bomSource))return undefined;
+    const source=bomSource as Record<string,unknown>;
+    if(!validText(source["recordId"])||!validText(source["reference"])||!validText(source["revision"])||!validText(source["lifecycle"]))return undefined;
+    if(snapshot["sourceRecordId"]!==source["recordId"])return undefined;
+  }
   return {
     templateType:snapshot["templateType"] as string|null,
     templateVersion:snapshot["templateVersion"],
@@ -67,6 +80,9 @@ export function parseVaultDraftSnapshot(value:unknown):VaultDraftSnapshot|undefi
     completionPercentage:snapshot["completionPercentage"],
     missingFields:snapshot["missingFields"] as string[],
     sections:sections.map(section=>({title:(section as Record<string,unknown>)["title"] as string,rows:(section as Record<string,unknown>)["rows"] as string[][]})),
+    ...(baseline?{requirementBaseline:baseline as NonNullable<PersistedDocumentDraftSnapshot["requirementBaseline"]>}:{}),
+    ...(bomSource?{bomSource:bomSource as NonNullable<PersistedDocumentDraftSnapshot["bomSource"]>}:{}),
+    ...(validText(snapshot["documentBody"])?{documentBody:snapshot["documentBody"]}:{}),
     ...(snapshot["ingestionReview"]&&typeof snapshot["ingestionReview"]==="object"&&!Array.isArray(snapshot["ingestionReview"])?{ingestionReview:snapshot["ingestionReview"] as NonNullable<VaultDraftSnapshot["ingestionReview"]>}:{}),
   };
 }

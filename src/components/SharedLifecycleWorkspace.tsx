@@ -1,3 +1,4 @@
+import { createUuid } from "@/lib/id";
 import { useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -48,7 +49,7 @@ export function SharedLifecycleWorkspace({
     payload: Record<string, unknown>,
   ) {
     const signature = JSON.stringify({ action, payload });
-    const requestId = requests.current.get(signature) ?? crypto.randomUUID();
+    const requestId = requests.current.get(signature) ?? createUuid();
     requests.current.set(signature, requestId);
     await write({ data: { action, payload: JSON.parse(JSON.stringify(payload)), requestId } });
     await data.refetch();

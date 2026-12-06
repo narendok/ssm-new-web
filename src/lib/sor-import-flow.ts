@@ -1,3 +1,4 @@
+import { createUuid } from "@/lib/id";
 import type { ParsedSorResult } from "./sor-parser";
 import type { InputSheet } from "./project-inputs";
 import type { SharedJson } from "./shared-test.schema";
@@ -7,6 +8,7 @@ export type SorImportRun = {
   recordRequest: string;
   approvalRequests: Record<string, string>;
   recordId?: string;
+  sourceDocumentRequestId?: string;
 };
 type Ports = {
   createRecord: (payload: Record<string, SharedJson>, requestId: string) => Promise<{ id?: string }>;
@@ -49,12 +51,21 @@ export async function importSharedSor(
       const existing = sheet.parameter_values[id];
       if (existing?.input === input) continue;
       if (sheet.status !== "Draft" || existing?.input?.trim() || existing?.finalValue?.trim()) throw new Error(`Existing ${id} requires review; it was preserved.`);
+      const trace = data.parameterSources?.[id];
+      const source = [
+        reference,
+        trace?.sourceType === "ocr" ? "Local OCR" : trace?.sourceType === "sor_file" ? "Source file" : "SOR import",
+        trace?.label ? `label: ${trace.label}` : "",
+        trace?.page ? `page ${trace.page}` : "",
+        trace?.line ? `line ${trace.line}` : "",
+        trace?.confidence !== undefined ? `OCR confidence ${Math.round(trace.confidence)}%` : "",
+      ].filter(Boolean).join(" · ").slice(0, 240);
       sheet = await ports.saveInput({ sheetId: sheet.id, expectedVersion: sheet.version, parameterId: id,
-        input, source: `${reference} / SOR import`, finalValue: "", required: existing?.required !== false,
+        input, source, finalValue: "", required: existing?.required !== false,
         exclusionReason: existing?.exclusionReason || "" });
     }
     for (const code of new Set(data.feasibilityDepartments)) {
-      const requestId = run.approvalRequests[code] ||= crypto.randomUUID();
+      const requestId = run.approvalRequests[code] ||= createUuid();
       await ports.requestReview(created.id, departmentIds[code]!, requestId);
     }
     return created.id;

@@ -1,3 +1,4 @@
+import { createUuid } from "@/lib/id";
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -74,7 +75,7 @@ export function SharedSupplierDirectoryWorkspace({
     if (saving.current) throw new Error("Supplier save is already in progress.");
     saving.current = true;
     try {
-      const requestId = supplier.operationId || crypto.randomUUID();
+      const requestId = supplier.operationId || createUuid();
       const department = query.data?.departments.find((item) => item.code === "PUR");
       if (!department) throw new Error("Purchasing department is unavailable.");
       const result = (await write({

@@ -40,9 +40,16 @@ test('a rejected transaction does not persist a partially changed record', async
 });
 
 test('approval authority is rechecked against the current pending record', () => {
-  const { assertApprovalDecision } = loadSource('approval-workflow');
+  const { assertApprovalDecision, canActorDecideApproval } = loadSource('approval-workflow');
   const approval = { id: 'request', outcome: 'Pending', department: 'EHW', approverAuthority: 'QA' };
+  assert.equal(canActorDecideApproval(approval, { kind: 'lead', departmentId: 'qa' }), true);
+  assert.equal(canActorDecideApproval(approval, { kind: 'member', departmentId: 'qa' }), false, 'employee in the approver department cannot decide');
+  assert.equal(canActorDecideApproval(approval, { kind: 'client', departmentId: 'qa' }), false, 'client has no approval authority');
+  assert.equal(canActorDecideApproval(approval, { kind: 'lead', departmentId: 'ehw' }), false, 'source department does not override designated authority');
+  assert.equal(canActorDecideApproval({ ...approval, outcome: 'Approved' }, { kind: 'admin' }), false, 'a decided approval has no active decision actions');
+  assert.equal(canActorDecideApproval(approval, { kind: 'admin' }), true, 'admin can act in the authorized admin scope');
   assert.doesNotThrow(() => assertApprovalDecision(approval, { kind: 'lead', departmentId: 'qa' }));
+  assert.throws(() => assertApprovalDecision(approval, { kind: 'member', departmentId: 'qa' }), /designated approver/);
   assert.throws(() => assertApprovalDecision(approval, { kind: 'lead', departmentId: 'ehw' }), /designated approver/);
   assert.throws(() => assertApprovalDecision({ ...approval, outcome: 'Approved' }, { kind: 'admin' }), /already been decided/);
   assert.throws(() => assertApprovalDecision(undefined, { kind: 'admin' }), /no longer exists/);

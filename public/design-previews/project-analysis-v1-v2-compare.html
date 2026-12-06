@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>SSM Project Analysis Board · Compare V1 vs V2</title>
+  <style>
+    body{font:14px system-ui;margin:0;background:#edf3f5;color:#193544}
+    header{padding:12px 18px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#15313e;color:#fff}
+    button,a{padding:7px 14px;background:#fff;border:1px solid #9ab3be;border-radius:7px;color:#15313e;cursor:pointer;text-decoration:none;font-weight:600}
+    button.active{background:#087e83;color:#fff;border-color:#087e83}
+    iframe{border:0;width:100%;height:calc(100vh - 58px);display:block;background:#fff}
+  </style>
+</head>
+<body>
+  <header>
+    <b>SSM Project Analysis Board · V1 vs V2</b>
+    <button id="btnV1" class="active" onclick="show('v1-compact')">V1 · Compact Light</button>
+    <button id="btnV2" onclick="show('v2-tailwind')">V2 · Tailwind Dark/Light</button>
+    <a id="full" href="project-analysis-v1-compact.html" target="_blank">Open in new tab ↗</a>
+  </header>
+  <iframe id="preview" src="project-analysis-v1-compact.html" title="Project Analysis Board Comparison"></iframe>
+  <script>
+    function show(name) {
+      const file = 'project-analysis-' + name + '.html';
+      document.getElementById('preview').src = file;
+      document.getElementById('full').href = file;
+      document.getElementById('btnV1').classList.toggle('active', name === 'v1-compact');
+      document.getElementById('btnV2').classList.toggle('active', name === 'v2-tailwind');
+    }
+  </script>
+</body>
+</html>

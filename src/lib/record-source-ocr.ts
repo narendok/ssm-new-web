@@ -21,10 +21,11 @@ export function parseRecordSourcePairs(text: string): RecordSourcePair[] {
   const found = new Map<string, RecordSourcePair>();
   for (let index = 0; index < lines.length && found.size < 40; index++) {
     const line = lines[index];
+    if (!line) continue;
     const match = line.match(/^([^:：=\t]{2,80})\s*[:：=\t]\s*(.*)$/);
     if (!match) continue;
-    const label = match[1].trim().replace(/^[•*\-\s]+|[\s:：=]+$/g, "");
-    let value = match[2].trim();
+    const label = (match[1] ?? "").trim().replace(/^[•*\-\s]+|[\s:：=]+$/g, "");
+    let value = (match[2] ?? "").trim();
     if (!value) {
       const next = lines[index + 1]?.trim() ?? "";
       if (next && next.length <= 180 && !/^[^:：=\t]{2,80}\s*[:：=\t]/.test(next)) value = next;
@@ -45,7 +46,7 @@ export function suggestRecordFieldKey(label: string, fields: RecordSourceField[]
     const candidates = [field.key, field.label, ...(aliases[key] ?? [])].map(normalized);
     return candidates.includes(target);
   });
-  return matches.length === 1 ? matches[0].key : "";
+  return matches.length === 1 ? matches[0]?.key ?? "" : "";
 }
 
 function xmlText(xml: string, localName: string): string[] {
@@ -102,75 +103,159 @@ function jsonText(value: unknown, prefix = "", rows: string[] = []): string {
   return rows.join("\n");
 }
 
-async function imageData(file: File): Promise<CanvasImageSource> {
+async function imageData(file: File): Promise<ImageBitmap> {
   return createImageBitmap(file);
 }
 
-async function recognizeImage(source: CanvasImageSource, worker: Awaited<ReturnType<typeof import("tesseract.js")["createWorker"]>>): Promise<string> {
-  const canvas = document.createElement("canvas");
-  const width = "width" in source ? Number(source.width) : 0;
-  const height = "height" in source ? Number(source.height) : 0;
-  if (!width || !height) return "";
-  const scale = Math.min(1, 1800 / width);
-  canvas.width = Math.max(1, Math.round(width * scale));
-  canvas.height = Math.max(1, Math.round(height * scale));
-  const context = canvas.getContext("2d", { willReadFrequently: true });
-  if (!context) throw new Error("Local OCR canvas is unavailable in this browser.");
-  context.drawImage(source, 0, 0, canvas.width, canvas.height);
-  return (await worker.recognize(canvas)).data.text;
+export type RecordSourceExtraction = {
+  text: string;
+  mode: "text" | "ocr" | "mixed";
+  pages: number;
+  totalPages?: number;
+  averageOcrConfidence?: number;
+  confidenceByLine: Record<number, number>;
+};
+
+const MAX_SOURCE_PDF_PAGES = 25;
+const MAX_SOURCE_TEXT_CHARACTERS = 80_000;
+
+function textExtraction(text: string): RecordSourceExtraction {
+  return { text: text.slice(0, 30_000), mode: "text", pages: 0, confidenceByLine: {} };
 }
 
-/** Extract text on the current device. The selected file is never sent to an OCR endpoint. */
-export async function extractRecordSourceText(file: File, onProgress?: (message: string) => void): Promise<string> {
+function recognizedLines(data: { text: string; confidence: number; lines?: Array<{ text: string; confidence: number }> }) {
+  const lines = data.lines?.map(line => ({ text: line.text.trim(), confidence: line.confidence })).filter(line => line.text) ?? [];
+  if (lines.length) return lines;
+  return data.text.split(/\r?\n/).map(text => ({ text: text.trim(), confidence: data.confidence })).filter(line => line.text);
+}
+
+function average(values: number[]): number | undefined {
+  return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : undefined;
+}
+
+/** Extract file text locally, using searchable PDF text when present and OCR only for scanned pages. */
+export async function extractRecordSourceDocument(file: File, onProgress?: (message: string) => void): Promise<RecordSourceExtraction> {
   if (!file.size || file.size > 25 * 1024 * 1024) throw new Error("Choose a non-empty source file up to 25 MB.");
   const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
   if (["txt", "csv", "tsv"].includes(ext)) {
     const text = await file.text();
-    if (ext === "txt") return text.slice(0, 30_000);
+    if (ext === "txt") return textExtraction(text);
     const { headers, rows } = parseDelimitedText(text, ext === "tsv" ? "\t" : ",");
-    return rows.slice(0, 40).flatMap(row => headers.map(header => row[header] ? `${header}: ${row[header]}` : "")).filter(Boolean).join("\n").slice(0, 30_000);
+    return textExtraction(rows.slice(0, 40).flatMap(row => headers.map(header => row[header] ? `${header}: ${row[header]}` : "")).filter(Boolean).join("\n"));
   }
-  if (ext === "json") return jsonText(JSON.parse(await file.text())).slice(0, 30_000);
-  if (ext === "docx") return docxText(new Uint8Array(await file.arrayBuffer())).slice(0, 30_000);
-  if (["xlsx", "xlsm"].includes(ext)) return xlsxText(new Uint8Array(await file.arrayBuffer())).slice(0, 30_000);
+  if (ext === "json") return textExtraction(jsonText(JSON.parse(await file.text())));
+  if (ext === "docx") return textExtraction(docxText(new Uint8Array(await file.arrayBuffer())));
+  if (["xlsx", "xlsm"].includes(ext)) return textExtraction(xlsxText(new Uint8Array(await file.arrayBuffer())));
   if (ext === "doc" || ext === "xls") throw new Error("This legacy Office file can be attached, but its contents cannot be extracted. Use DOCX/XLSX or fill the form manually.");
 
-  const { createWorker } = await import("tesseract.js");
-  onProgress?.("Loading on-device OCR models…");
-  const worker = await createWorker("eng+hin");
+  const isPdf = ext === "pdf" || file.type === "application/pdf";
+  const isImage = file.type.startsWith("image/") || ["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"].includes(ext);
+  if (!isPdf && !isImage) throw new Error("OCR supports PDF and common images. Text/CSV/JSON/DOCX/XLSX are extracted locally; other formats remain attachable for manual entry.");
+  const outputLines: string[] = [];
+  const confidenceByLine: Record<number, number> = {};
+  const confidences: number[] = [];
+  let worker: Awaited<ReturnType<typeof import("tesseract.js")["createWorker"]>> | undefined;
+  const getWorker = async () => {
+    if (!worker) {
+      onProgress?.("Loading on-device OCR models… selected file remains on this device.");
+      const tesseract = await import("tesseract.js");
+      worker = await tesseract.createWorker("eng+hin");
+    }
+    return worker;
+  };
+  let textPages = 0;
+  let ocrPages = 0;
   try {
-    if (ext === "pdf" || file.type === "application/pdf") {
+    if (isPdf) {
       const pdfjs = await import("pdfjs-dist");
       const { default: workerUrl } = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
       pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
-      const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
-      const results: string[] = [];
-      const pageCount = Math.min(pdf.numPages, 12);
+      const loadingTask = pdfjs.getDocument({ data: await file.arrayBuffer() });
+      const pdf = await loadingTask.promise;
+      const pageCount = Math.min(pdf.numPages, MAX_SOURCE_PDF_PAGES);
+      try {
       for (let pageNumber = 1; pageNumber <= pageCount; pageNumber++) {
-        onProgress?.(`Reading PDF page ${pageNumber} of ${pageCount} locally…`);
+        onProgress?.(`Checking PDF text on page ${pageNumber} of ${pageCount} locally…`);
         const page = await pdf.getPage(pageNumber);
-        const base = page.getViewport({ scale: 1 });
-        const scale = Math.min(2, 1800 / base.width);
-        const viewport = page.getViewport({ scale });
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.max(1, Math.floor(viewport.width));
-        canvas.height = Math.max(1, Math.floor(viewport.height));
-        const context = canvas.getContext("2d", { willReadFrequently: true });
-        if (!context) throw new Error("PDF preview canvas is unavailable.");
-        await page.render({ canvas, canvasContext: context, viewport }).promise;
-        results.push((await worker.recognize(canvas)).data.text);
+        const pageText = await page.getTextContent();
+        const rows = new Map<number, string[]>();
+        for (const item of pageText.items) {
+          if (!("str" in item) || !item.str.trim()) continue;
+          const y = Math.round((item.transform?.[5] ?? 0) * 2) / 2;
+          rows.set(y, [...(rows.get(y) ?? []), item.str.trim()]);
+        }
+        const searchableLines = [...rows.entries()].sort((a, b) => b[0] - a[0]).map(([, parts]) => parts.join(" ").replace(/\s+/g, " ").trim()).filter(Boolean);
+        const searchableText = searchableLines.join("\n");
+        outputLines.push(`--- Page ${pageNumber} ---`);
+        if (searchableText.replace(/\s/g, "").length >= 20) {
+          outputLines.push(...searchableLines);
+          textPages++;
+        } else {
+          const base = page.getViewport({ scale: 1 });
+          const scale = Math.min(2, 1800 / base.width);
+          const viewport = page.getViewport({ scale });
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.floor(viewport.width));
+          canvas.height = Math.max(1, Math.floor(viewport.height));
+          const context = canvas.getContext("2d", { willReadFrequently: true });
+          if (!context) throw new Error("PDF preview canvas is unavailable.");
+          await page.render({ canvas, canvasContext: context, viewport }).promise;
+          const recognized = (await (await getWorker()).recognize(canvas)).data;
+          for (const line of recognizedLines(recognized)) {
+            outputLines.push(line.text);
+            confidenceByLine[outputLines.length] = line.confidence;
+            confidences.push(line.confidence);
+          }
+          ocrPages++;
+          canvas.width = 0;
+          canvas.height = 0;
+        }
         page.cleanup();
       }
-      return results.join("\n\n").slice(0, 30_000);
-    }
-    if (file.type.startsWith("image/") || ["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"].includes(ext)) {
+      if (pdf.numPages > pageCount) onProgress?.(`Read ${pageCount} of ${pdf.numPages} pages. The first ${pageCount} pages are available for review.`);
+      const averageOcrConfidence = average(confidences);
+      return {
+        text: outputLines.join("\n").slice(0, MAX_SOURCE_TEXT_CHARACTERS),
+        mode: ocrPages && textPages ? "mixed" : ocrPages ? "ocr" : "text",
+        pages: pageCount,
+        totalPages: pdf.numPages,
+        ...(averageOcrConfidence !== undefined ? { averageOcrConfidence } : {}),
+        confidenceByLine,
+      };
+      } finally {
+        await loadingTask.destroy();
+      }
+    } else if (isImage) {
       onProgress?.("Reading image locally…");
       const bitmap = await imageData(file);
-      try { return (await recognizeImage(bitmap, worker)).slice(0, 30_000); }
+      try {
+        const canvas = document.createElement("canvas");
+        const scale = Math.min(1, 1800 / bitmap.width);
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        const context = canvas.getContext("2d", { willReadFrequently: true });
+        if (!context) throw new Error("Local OCR canvas is unavailable in this browser.");
+        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const recognized = (await (await getWorker()).recognize(canvas)).data;
+        outputLines.push("--- Page 1 ---");
+        const imageLines = recognizedLines(recognized);
+        for (const line of imageLines) {
+          outputLines.push(line.text);
+          confidenceByLine[outputLines.length] = line.confidence;
+          confidences.push(line.confidence);
+        }
+        const averageOcrConfidence = average(confidences);
+        return { text: outputLines.join("\n").slice(0, MAX_SOURCE_TEXT_CHARACTERS), mode: "ocr", pages: 1, ...(averageOcrConfidence !== undefined ? { averageOcrConfidence } : {}), confidenceByLine };
+      }
       finally { bitmap.close(); }
     }
-    throw new Error("OCR supports PDF and common images. Text/CSV/JSON/DOCX/XLSX are extracted locally; other formats remain attachable for manual entry.");
   } finally {
-    await worker.terminate();
+    await worker?.terminate();
   }
+  return textExtraction("");
+}
+
+/** Backwards-compatible text-only extractor for generic record-source suggestions. */
+export async function extractRecordSourceText(file: File, onProgress?: (message: string) => void): Promise<string> {
+  return (await extractRecordSourceDocument(file, onProgress)).text;
 }

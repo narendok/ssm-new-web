@@ -1,0 +1,762 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>SSM ONE · Unified Feasibility Verification &amp; 10-Stage TG Project Analysis Board</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;background:#f3f6f8;color:#192e3b;font:13px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+    button,select,input,textarea{font:inherit}
+    button,select{cursor:pointer}
+    button{background:#fff;color:inherit;border:1px solid #cbd7df;border-radius:7px;padding:6px 10px;transition:all .18s ease}
+    button:hover,button[aria-pressed=true]{border-color:#087e83;background:#e8f7f5;color:#065d61;font-weight:600}
+    button.primary{background:#087e83;color:#fff;border-color:#087e83;font-weight:600}
+    button.primary:hover{background:#06686c;color:#fff}
+    button:disabled{opacity:.45;cursor:not-allowed}
+    button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #00a5a8;outline-offset:2px}
+    header{background:#15313e;color:#fff;padding:12px 24px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+    header small{color:#b7d1d8}
+    .wrap{max-width:1540px;margin:auto;padding:16px 24px}
+    h1{font-size:21px;margin:2px 0}
+    h2{display:inline-block;border:1px solid #ccdbe3;border-left:3px solid #087e83;border-radius:4px;padding:4px 8px;font-size:11px;letter-spacing:.05em;text-transform:uppercase;margin:0 0 8px}
+    h3{font-size:13px;margin:0}
+    p{margin:5px 0}
+    .muted,small{color:#617785}
+    .top,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+    .pill{display:inline-block;padding:3px 8px;border-radius:5px;font-size:11px;font-weight:600;background:#edf2f5;color:#475e6d}
+    .warn{background:#fff1dc;color:#8c4f04}
+    .good{background:#e6f5ef;color:#136b51}
+    .info{background:#e4efff;color:#2259a2}
+    .bad{background:#ffe8e5;color:#a03930}
+    .panel{border:1px solid #dce4e9;border-radius:10px;background:#fff;padding:13px;margin-bottom:12px;box-shadow:0 1px 2px rgba(21,49,62,.04)}
+    .baseline{display:grid;grid-template-columns:1.5fr 1fr;gap:12px;margin-bottom:12px}
+    .specs{display:flex;gap:18px;flex-wrap:wrap;margin-top:6px}
+    .specs b{display:block;font-size:14px}
+    .block{border-left:4px solid #c97a13}
+
+    /* Animated 10-Stage TG Flow */
+    .tg-flow-wrap{position:relative;margin-top:10px}
+    .tg-ribbon{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+    .tg-chip{position:relative;text-align:left;padding:9px;border:1px solid #d5dfe5;border-radius:8px;background:#fafcfd;display:flex;flex-direction:column;gap:4px;transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease}
+    .tg-chip:hover{transform:translateY(-2px)}
+    .tg-chip.done{background:#eef9f4;border-color:#9bd2bc}
+    .tg-chip.active{background:#e8f7f5;border-color:#087e83;box-shadow:0 0 0 2px rgba(8,126,131,.2)}
+    .tg-chip.blocked{background:#fff4f2;border-color:#e6b8b2}
+    .tg-chip.pulse-node::after{content:'';position:absolute;top:8px;right:8px;width:8px;height:8px;border-radius:50%;background:#087e83;animation:tgPulse 1.5s infinite}
+    @keyframes tgPulse{0%{box-shadow:0 0 0 0 rgba(8,126,131,.65)}70%{box-shadow:0 0 0 8px rgba(8,126,131,0)}100%{box-shadow:0 0 0 0 rgba(8,126,131,0)}}
+    .tg-chip b{font-size:11.5px;color:#15313e;padding-right:14px}
+    .tg-chip small{font-size:10.5px;line-height:1.25}
+    .progress-track{height:7px;background:#e6edf1;border-radius:20px;overflow:hidden;margin:6px 0}
+    .progress-track span{display:block;height:100%;background:linear-gradient(90deg,#087e83,#19a99d);border-radius:20px;transition:width .55s cubic-bezier(.4,0,.2,1)}
+
+    /* Feasibility Verification Table */
+    table.tbl{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}
+    table.tbl th,table.tbl td{border:1px solid #dce4e9;padding:7px 9px;text-align:left;vertical-align:middle}
+    table.tbl th{background:#f0f5f7;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#475e6d}
+    table.tbl select,table.tbl input{padding:4px 7px;border:1px solid #bbccd5;border-radius:5px;background:#fff;width:100%}
+
+    .hub-toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+    .hub-toolbar select,.hub-toolbar input{padding:6px 8px;border:1px solid #bbccd5;border-radius:6px;background:#fff}
+    .hub-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+    .hub-card{border:1px solid #d4e1e7;border-left:3px solid #578b96;border-radius:8px;padding:10px;background:#fff;min-width:0;animation:fadeSlide .25s ease}
+    @keyframes fadeSlide{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+    .hub-card.skipped{opacity:.65;border-left-color:#b8c7d0;background:#f8fafb}
+    .hub-card p{font-size:12px}
+    .hub-note{white-space:pre-wrap;background:#eef5f7;padding:7px;border-radius:6px;font-size:12px}
+    .hub-public{background:#eaf7f2;border-left:3px solid #19816f}
+    .hub-stats{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+    .stage-block{border:1px solid #d4e1e7;border-radius:9px;padding:10px;margin-bottom:8px;background:#fafcfd;animation:fadeSlide .25s ease}
+    .stage-block.active-stage{border-left:4px solid #087e83;background:#fff}
+    .stage-block.done-stage{border-left:4px solid #136b51}
+    .stage-block.blocked-stage{border-left:4px solid #a03930}
+    .config-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:8px}
+    .config-grid article{padding:9px;border:1px solid #dce5e8;border-radius:7px;background:#fafcfd}
+    .gallery{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+    .ref{text-align:left;min-height:64px;background:#f5f8f9;padding:9px}
+    .ref strong{display:block;font-size:13px;margin-bottom:2px}
+    .visual{background:linear-gradient(130deg,#e7f0f2,#f6f9fa);border-radius:8px;padding:8px;min-height:140px;display:grid;place-items:center}
+    .visual svg{width:100%;max-width:500px;height:135px}
+    .hub-form{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .hub-form label{font-size:12px}
+    .hub-form input,.hub-form select,.hub-form textarea{display:block;width:100%;padding:7px;border:1px solid #bbccd5;border-radius:6px;margin:4px 0 8px}
+    .hub-form textarea{min-height:65px}
+    .hub-wide{grid-column:1/-1}
+    dialog{border:1px solid #b8ced5;border-radius:12px;max-width:760px;width:92%;padding:20px}
+    dialog::backdrop{background:#102a3b99}
+    [hidden]{display:none!important}
+    .file-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid #5ac8c8;border-radius:7px;background:#0e4a57;color:#fff;cursor:pointer;font-size:12px}
+    .file-btn:hover{background:#087e83}
+    @media(max-width:1050px){.tg-ribbon{grid-template-columns:repeat(2,minmax(0,1fr))}.config-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    @media(max-width:950px){.hub-grid,.gallery{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    @media(max-width:720px){.baseline,.config-grid,.hub-grid,.gallery,.hub-form,.tg-ribbon{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <b>SSM ONE</b> <small>/ Feasibility Verification Gate &amp; 10-Stage TG Project Analysis Board</small>
+    </div>
+    <div class="row">
+      <label class="file-btn">
+        Import Locked Baseline (.json)
+        <input id="jsonImport" type="file" accept=".json" hidden>
+      </label>
+      <span id="lockBadge" class="pill warn">IN FEASIBILITY VERIFICATION</span>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="top">
+      <div>
+        <small id="projectMeta">TG-0 HANDOFF · VISIT FVA-2026-014 · TRUCK 24V · AIS-140 · 14 ROLES</small>
+        <h1 id="projectTitle">Commercial Fleet Telematics Gateway</h1>
+        <p class="muted" id="projectSub">Step 1: Verify 14-Dept Feasibility on Wizard Parameters → Step 2: Client Sign-Off → Step 3: Animated 10-Stage TG Execution</p>
+      </div>
+      <div class="row">
+        <span id="hubMessage" class="pill info">Preview · ssm-new-web/src untouched</span>
+      </div>
+    </div>
+
+    <!-- PART 1: Customer Requirement Baseline + Pending Change Proposal -->
+    <section class="baseline">
+      <div class="panel">
+        <div class="row">
+          <h2>1. Guided Requirement Intake Baseline</h2>
+          <div class="row">
+            <a href="master-700-parameters.html" target="_blank" style="text-decoration:none;padding:6px 10px;border:1px solid #cbd7df;border-radius:7px;background:#fff;color:inherit;font-size:12px">699-Param Intake Sheet ↗</a>
+            <button type="button" onclick="openPcbDeltaModal()">700-Param &amp; PCB Delta ↗</button>
+            <span id="baselineSignerPill" class="pill warn">Awaiting Feasibility Lock</span>
+          </div>
+        </div>
+        <div class="specs" id="baselineSpecs"></div>
+      </div>
+      <div class="panel block">
+        <div class="row">
+          <span class="pill warn">Pending Client Proposal · Isolated</span>
+          <button type="button" onclick="openChangeDiffModal()">Inspect Diff &amp; Impact ↗</button>
+        </div>
+        <p style="margin-top:8px"><b>Protection &amp; Harness: IP65 → IP67 + 2nd RS485 Load Cell</b></p>
+        <small>Isolated from R1 baseline. Requires EHW + MECH + PUR impact review and Client re-sign-off.</small>
+      </div>
+    </section>
+
+    <!-- PART 1B: Interactive 14-Department Feasibility Parameter Verification Gate -->
+    <details class="panel" id="feasibilityPanel" open>
+      <summary style="cursor:pointer;list-style:none">
+        <div class="row">
+          <h2>1B. 14-Department Feasibility Parameter Verification (Pre-Sign-Off Gate)</h2>
+          <div class="row">
+            <span id="feasibilityScorePill" class="pill warn">4 of 6 Verified</span>
+            <button type="button" onclick="markAllFeasible()">Mark All Feasible &amp; Lock TG-0</button>
+          </div>
+        </div>
+      </summary>
+      <p class="muted">Each department reviews its assigned Guided Wizard parameters with the client before TG-0 Client Sign-Off unlocks the Project Analysis Board.</p>
+      <div style="overflow-x:auto">
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th>Param ID</th>
+              <th>Requirement &amp; Target</th>
+              <th>Unit</th>
+              <th>Assigned Depts</th>
+              <th>Feasibility Status</th>
+              <th>Dept Verification Remark</th>
+            </tr>
+          </thead>
+          <tbody id="feasibilityRows"></tbody>
+        </table>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <div class="row">
+          <input id="clientSignerInput" value="Rajesh Verma" placeholder="Client Sign-Off Name" style="padding:6px 8px;border:1px solid #bbccd5;border-radius:6px">
+          <input id="pmSignerInput" value="Vikram Singh" placeholder="PM Sign-Off Name" style="padding:6px 8px;border:1px solid #bbccd5;border-radius:6px">
+        </div>
+        <button id="btnSignOff" class="primary" type="button" onclick="lockClientSignOff()">Sign Off &amp; Launch 10-Stage Analysis Board →</button>
+      </div>
+    </details>
+
+    <!-- PART 2: Animated 10-Stage TG Lifecycle Flow (TG_0 to TG_9) -->
+    <section class="panel">
+      <div class="row">
+        <h2>2. Animated 10-Stage TG Lifecycle Flow (TG_0 → TG_9)</h2>
+        <div class="row">
+          <span id="overallPctPill" class="pill info">Lifecycle Progress: 18%</span>
+          <button id="btnAnimate" type="button" onclick="toggleLifecycleAnimation()">▶ Play Lifecycle Flow</button>
+          <button type="button" onclick="stepLifecycle()">Step Next Stage →</button>
+        </div>
+      </div>
+      <div class="progress-track"><span id="overallProgressBar" style="width:18%"></span></div>
+      <div class="tg-flow-wrap">
+        <div class="tg-ribbon" id="tgRibbon"></div>
+      </div>
+    </section>
+
+    <!-- PART 3: Unified 14-Department / Role Workspace -->
+    <section class="panel">
+      <div class="row">
+        <h2>3. Unified Project Analysis Workspace (14 Departments &amp; Roles)</h2>
+        <div class="hub-toolbar" style="margin:0">
+          <label>Role
+            <select id="hubRole">
+              <option value="admin">Admin (PM / Management)</option>
+              <option value="lead">EHW Lead</option>
+              <option value="editor">EHW Task Editor</option>
+              <option value="reader">Read Only</option>
+            </select>
+          </label>
+          <button id="hubStage" aria-pressed="true">10-Stage TG View</button>
+          <button id="hubDept" aria-pressed="false">By Department (14)</button>
+          <button id="hubCommon" aria-pressed="false">All Overview</button>
+          <button id="hubClient" aria-pressed="false">Client Preview</button>
+          <label id="hubDepartmentLabel" hidden>Department
+            <select id="hubDepartment"></select>
+          </label>
+        </div>
+      </div>
+      <p id="hubNotice" class="muted"></p>
+      <div id="hubContent"></div>
+    </section>
+
+    <!-- System Configuration (Private) -->
+    <details class="panel private" open>
+      <summary style="cursor:pointer;font-weight:700">System Configuration, Sixsense PCB Reuse &amp; Intake Handoff</summary>
+      <div class="config-grid" id="configGrid"></div>
+    </details>
+
+    <!-- Visual & Document References -->
+    <section class="panel">
+      <h2>Documents, Audit Evidence &amp; Visual References</h2>
+      <div class="gallery" id="refGallery"></div>
+    </section>
+  </main>
+
+  <dialog id="hubDialog">
+    <div class="row">
+      <h3 id="hubDialogTitle">Details</h3>
+      <button id="hubClose" type="button">Close</button>
+    </div>
+    <div id="hubEditor" style="margin-top:10px"></div>
+  </dialog>
+
+  <script>
+    const $ = id => document.getElementById(id);
+
+    const TG_PHASES = [
+      { id:'TG_0', label:'TG_0 · Kickoff & Feasibility', title:'Kickoff, Technical Feasibility & System Sizing', gate:'PM + CFT + Client', state:'active', pct:75 },
+      { id:'TG_1', label:'TG_1 · Concept & Architecture', title:'Concept, Architecture & Interface Freeze', gate:'EHW + FW + SW + MECH', state:'pending', pct:0 },
+      { id:'TG_2', label:'TG_2 · POC & Bring-Up', title:'Proof of Concept & Subsystem Bring-Up', gate:'EHW + FW', state:'pending', pct:0 },
+      { id:'TG_3', label:'TG_3 · Detailed Engg & Tooling', title:'Detailed Engineering & Prototype Tooling', gate:'MECH + MMF + PUR', state:'pending', pct:0 },
+      { id:'TG_4', label:'TG_4 · Prototype & Alpha', title:'Prototype Integration & Alpha Validation', gate:'EHW + FW + QA', state:'pending', pct:0 },
+      { id:'TG_5', label:'TG_5 · DV & Env Stress', title:'Design Verification (DV) & Environmental Stress', gate:'QA + EHW + MECH', state:'pending', pct:0 },
+      { id:'TG_6', label:'TG_6 · Field & Homologation', title:'Field Validation, Homologation & Pilot Sign-Off', gate:'SIT + QA + Client', state:'pending', pct:0 },
+      { id:'TG_7', label:'TG_7 · Pre-Production Pilot', title:'Pre-Production Pilot & Controlled Launch', gate:'EMF + MMF + EOL + SAL', state:'pending', pct:0 },
+      { id:'TG_8', label:'TG_8 · PPAP & Ramp-Up', title:'Industrialization, Part Approval (PPAP) & Ramp-Up', gate:'EMF + EOL + QA + PUR', state:'pending', pct:0 },
+      { id:'TG_9', label:'TG_9 · Handover & Closure', title:'Handover, Audit Compliance & Project Closure', gate:'ADMIN + FIN + SIT', state:'pending', pct:0 }
+    ];
+
+    const DEPTS = [
+      { code:'ADMIN', name:'Admin / PM Governance', selected:true, group:'Governance', asset:'TG-0..TG-9 Gate Control, RACI & Escalations', dep:'Owns stage-gate progression and baseline change control.' },
+      { code:'SAL', name:'Sales & Account', selected:true, group:'Commercial', asset:'Master R1 · Client Sign-Off & Commercial Milestones', dep:'Coordinates client change-request re-sign-off.' },
+      { code:'EHW', name:'Hardware Engg', selected:true, group:'Engineering', asset:'Sixsense PCB-TRK-24V R3 (92% match) · ISO 7637-2 TVS', dep:'Needs FW pin mapping & MECH enclosure envelope freeze.' },
+      { code:'FW',  name:'Firmware Engg', selected:true, group:'Engineering', asset:'FW-AIS140 v4.2 · J1939 250kbps + NavIC L5', dep:'Needs EHW final schematic pinout and CAN termination.' },
+      { code:'SW',  name:'Software / Cloud', selected:true, group:'Engineering', asset:'Fleet Cloud Telemetry v2.8 · AIS-140 Packet Parser', dep:'Needs FW protocol frame definition for custom load-cell PGNs.' },
+      { code:'MECH',name:'Mechanical / CAD', selected:true, group:'Engineering', asset:'125×85×32 mm Enclosure · IP67 Gasket Review', dep:'Pending IP67 seal tolerance check before QA ingress test.' },
+      { code:'QA',  name:'Quality & DVP', selected:true, group:'Quality', asset:'DVP Plan · ISO 7637-2 + Vibration + IP67 Ingress', dep:'Blocked on MECH seal sample and EHW pilot boards.' },
+      { code:'PUR', name:'Procurement / BOM', selected:true, group:'Supply Chain', asset:'Provisional BOM · 24V Power + NavIC Module', dep:'Waits for EHW/MECH engineering BOM freeze before PO.' },
+      { code:'EMF', name:'Electronics Mfg', selected:false, group:'Manufacturing', asset:'SMT Pilot Line (Activates at TG_7)', dep:'Activated for Pre-Production Pilot & PPAP.' },
+      { code:'MMF', name:'Mech Mfg / 3D', selected:false, group:'Manufacturing', asset:'Tooling / 3D Print (Activates at TG_3/TG_7)', dep:'Activated when enclosure tooling is released.' },
+      { code:'SIT', name:'Service / Field', selected:true, group:'Field Ops', asset:'Field Audit FVA-2026-014 · 2.5m Harness & Mounting', dep:'Provides vehicle cranking dip (8.5V) & TG_6 field trial.' },
+      { code:'FIN', name:'Finance & Costing', selected:true, group:'Operations', asset:'Pilot Budget, NRE Tooling & Milestone Billing', dep:'Tracks BOM variance and commercial milestones.' },
+      { code:'HR',  name:'HR & Competency', selected:true, group:'Operations', asset:'Pilot Operator Training & ESD Certification', dep:'Ensures certified staffing for TG_7 pilot build.' },
+      { code:'EOL', name:'End of Life (EOL) · Test, Flash & Packaging', selected:true, group:'Manufacturing & Test', asset:'EOL Station: PCB Test, Code Flashing, Case Assembly & Packaging', dep:'Needs frozen FW binary, PCB test points & enclosure packaging spec.' }
+    ];
+
+    const FEASIBILITY_ITEMS = [
+      { id:'INT-0047', req:'Nominal Supply Voltage: 24 V (8.5 V crank dip)', unit:'V', depts:['EHW','QA','SIT'], status:'Feasible', remark:'Sixsense PCB-TRK-24V R3 supports 8–36V.' },
+      { id:'INT-0051', req:'Max Average Current: 65 mA (<100 µA sleep)', unit:'mA', depts:['EHW','FW'], status:'Feasible', remark:'Verified in sleep mode budget.' },
+      { id:'INT-0283', req:'Dust & Water Ingress: IP67 (ISO 20653 / IEC 60529)', unit:'IP Code (IPXX)', depts:['MECH','QA','PUR'], status:'Conditional', remark:'Confirm gasket compression tolerance with client.' },
+      { id:'INT-0142', req:'GNSS: GPS L1 + ISRO NavIC L5 Dual-Band', unit:'Text / Spec', depts:['EHW','FW','PUR'], status:'Feasible', remark:'Daughter card adapter & +2 wks lead agreed.' },
+      { id:'INT-0702', req:'Offline Blackbox Buffer: 50,000 records', unit:'MB / records', depts:['FW','SW','EHW'], status:'Feasible', remark:'16 MB NOR Flash allocated.' },
+      { id:'INT-0352', req:'EOL Station: PCB Test, FW Flash & Box Serialization', unit:'Text / Choice', depts:['EOL','EMF','QA'], status:'Clarification needed', remark:'Confirm client QR label format.' }
+    ];
+
+    let baseline = {
+      pipelineStatus: 'IN_FEASIBILITY_REVIEW',
+      clientSigner: '',
+      pmSigner: '',
+      selectedFeasibilityDepts: DEPTS.filter(d=>d.selected).map(d=>d.code),
+      sorReferenceDoc: { fileName:'Fleet_Telematics_SOR_v2.pdf', fileSizeKB: 1420 },
+      fieldAudit: { visitId:'FVA-2026-014', team:'SIT', company:'TransLine Logistics', vehicleType:'truck', nomV:'24', crankDipV:8.5, cableLen:2.5, photos:['dash_mount.jpg','battery_tap.jpg'] },
+      wizardConfiguration: { vehicle:'truck', batteryType:'lifepo4', dimL:125, dimW:85, dimH:32, ipRating:'ip67', gnssOption:'navic_l5', hasCAN:true, hasRS485:true, calculatedPins:14 }
+    };
+
+    const members = DEPTS.map((d,i)=>({ id:'m-'+d.code, name:['Vikram','Asha','Rohan','Karan','Meera','Kabir','Dev','Neha','Arun','Sana','Ravi','Priya','Nikhil','Ananya'][i]+' · '+d.code, dept:d.code }));
+    const statuses = { todo:'To do', in_progress:'In progress', in_review:'In review', blocked:'Blocked', done:'Done' };
+
+    let records = [
+      { id:'t5', stage:'TG_0', title:'Verify 14-pin 2.5m harness & field mount clearance', dept:'SIT', status:'done', assignee_id:'m-SIT', route:'Reuse validation', remark:'Verified on truck cabin during FVA-2026-014.', ref:'FVA-2026-014' },
+      { id:'t0', stage:'TG_0', title:'Lock 699-parameter intake & client sign-off', dept:'ADMIN', status:'in_review', assignee_id:'m-ADMIN', route:'Governance', remark:'Awaiting 14-dept feasibility sign-off.', ref:'TG0-CHARTER' },
+      { id:'t1', stage:'TG_1', title:'Validate 24V cranking dip (8.5V) & TVS clamp', dept:'EHW', status:'in_progress', assignee_id:'m-EHW', route:'Reuse validation', remark:'Checking Sixsense PCB-TRK-24V R3 surge margin.', ref:'EHW-SCH-R3' },
+      { id:'t2', stage:'TG_1', title:'Configure J1939 250kbps + NavIC L5 parser', dept:'FW', status:'todo', assignee_id:'m-FW', route:'New / adapt', remark:'Awaiting EHW CAN pin confirmation.', ref:'FW-4.2-CFG' },
+      { id:'t3', stage:'TG_2', title:'Prepare IP67 enclosure gasket sample for bring-up', dept:'MECH', status:'blocked', assignee_id:'m-MECH', route:'New / adapt', remark:'Gasket compression tolerance under review.', ref:'CAD-ENC-R1' },
+      { id:'t6', stage:'TG_3', title:'Provisional BOM costing for 100 pilot units', dept:'PUR', status:'in_review', assignee_id:'m-PUR', route:'Reuse validation', remark:'Lead time check on NavIC L5 module.', ref:'BOM-PROV-R1' },
+      { id:'t4', stage:'TG_5', title:'Execute AIS-140 & IP67 ingress DV test', dept:'QA', status:'todo', assignee_id:'m-QA', route:'New / adapt', remark:'Unlocks after TG_4 Alpha integration.', ref:'DVP-PLAN-01' },
+      { id:'t7', stage:'TG_7', title:'Setup EOL station: PCB test, code flash, case assembly & packaging', dept:'EOL', status:'todo', assignee_id:'m-EOL', route:'New / adapt', remark:'Define ICT/functional test jig, firmware flash & final box label.', ref:'EOL-STATION-01' }
+    ];
+
+    const notes = Object.fromEntries(DEPTS.map(d=>[d.code,{
+      internal: d.selected ? `Internal ${d.code} active. ${d.dep}` : 'Deferred at TG_0; activates at later TG gate.',
+      draft: d.selected ? `${d.name} aligned with locked R1 baseline.` : 'Scheduled for downstream TG gate.',
+      published: d.selected ? `${d.name} aligned with locked R1 baseline.` : 'Scheduled for downstream TG gate.'
+    }]));
+
+    const deptStageState = Object.fromEntries(DEPTS.map(d=>[d.code, d.selected ? 'Active' : 'Deferred']));
+    let hubMode = 'stage', selectedTg = 'ALL', hubStatus = '', hubSearch = '', hubAssignee = '', animTimer = null, animIdx = 0;
+
+    for (const d of DEPTS) $('hubDepartment').add(new Option(`${d.code} · ${d.name}`, d.code));
+    $('hubDepartment').value = 'EHW';
+
+    function roleScope() { return $('hubRole').value === 'admin' ? $('hubDepartment').value : 'EHW'; }
+    function canEdit(dept) { return $('hubRole').value !== 'reader' && ($('hubRole').value === 'admin' || dept === 'EHW'); }
+    function canManage(dept) { return $('hubRole').value === 'admin' || ($('hubRole').value === 'lead' && dept === 'EHW'); }
+
+    function renderFeasibility() {
+      const agreed = FEASIBILITY_ITEMS.filter(f => f.status === 'Feasible' || f.status === 'Not applicable').length;
+      const pill = $('feasibilityScorePill');
+      pill.textContent = `${agreed} of ${FEASIBILITY_ITEMS.length} Feasible`;
+      pill.className = 'pill ' + (agreed === FEASIBILITY_ITEMS.length ? 'good' : 'warn');
+
+      $('feasibilityRows').innerHTML = FEASIBILITY_ITEMS.map((f, i) => `
+        <tr>
+          <td><b>${f.id}</b></td>
+          <td>${f.req}</td>
+          <td><span class="pill info">${f.unit}</span></td>
+          <td>${f.depts.map(d=>`<span class="pill">${d}</span>`).join(' ')}</td>
+          <td>
+            <select onchange="FEASIBILITY_ITEMS[${i}].status=this.value;renderFeasibility()">
+              ${['Feasible','Conditional','Clarification needed','Not applicable'].map(s=>`<option ${f.status===s?'selected':''}>${s}</option>`).join('')}
+            </select>
+          </td>
+          <td><input value="${f.remark}" onchange="FEASIBILITY_ITEMS[${i}].remark=this.value"></td>
+        </tr>
+      `).join('');
+    }
+
+    function markAllFeasible() {
+      FEASIBILITY_ITEMS.forEach(f => f.status = 'Feasible');
+      renderFeasibility();
+      lockClientSignOff();
+    }
+
+    function lockClientSignOff() {
+      const unresolved = FEASIBILITY_ITEMS.filter(f => f.status !== 'Feasible' && f.status !== 'Not applicable').length;
+      if (unresolved > 0) {
+        alert(`${unresolved} parameter(s) still need feasibility agreement before Client Sign-Off.`);
+        return;
+      }
+      const cName = $('clientSignerInput').value.trim() || 'Rajesh Verma';
+      const pName = $('pmSignerInput').value.trim() || 'Vikram Singh';
+      baseline.pipelineStatus = 'LOCKED_CLIENT_SIGNED_OFF';
+      baseline.clientSigner = cName;
+      baseline.pmSigner = pName;
+      TG_PHASES[0].state = 'done'; TG_PHASES[0].pct = 100;
+      TG_PHASES[1].state = 'active'; TG_PHASES[1].pct = 50;
+      records.find(r=>r.id==='t0').status = 'done';
+      $('feasibilityPanel').open = false;
+      $('hubMessage').textContent = `TG-0 Locked & Signed Off by ${cName} — Project Analysis Board Active!`;
+      renderBaseline();
+      renderTgRibbon();
+      drawHub();
+    }
+
+    function renderTgRibbon() {
+      const avgPct = Math.round(TG_PHASES.reduce((s,p)=>s+p.pct, 0) / TG_PHASES.length);
+      $('overallPctPill').textContent = `Lifecycle Progress: ${avgPct}%`;
+      $('overallProgressBar').style.width = avgPct + '%';
+
+      $('tgRibbon').innerHTML = TG_PHASES.map(p => {
+        const cls = `${p.state} ${p.state==='active'?'pulse-node':''} ${selectedTg === p.id ? 'active' : ''}`;
+        return `<button type="button" class="tg-chip ${cls}" onclick="selectTg('${p.id}')">
+          <div class="row" style="width:100%"><b>${p.label}</b><span class="pill ${p.state==='done'?'good':p.state==='blocked'?'bad':p.state==='active'?'info':''}">${p.pct}%</span></div>
+          <small>${p.gate}</small>
+        </button>`;
+      }).join('');
+    }
+
+    function stepLifecycle() {
+      if (animIdx >= TG_PHASES.length) animIdx = 0;
+      TG_PHASES.forEach((p, idx) => {
+        if (idx < animIdx) { p.state = 'done'; p.pct = 100; }
+        else if (idx === animIdx) { p.state = 'active'; p.pct = 60; selectedTg = p.id; }
+        else { p.state = 'pending'; p.pct = 0; }
+      });
+      animIdx++;
+      hubMode = 'stage';
+      renderTgRibbon();
+      drawHub();
+    }
+
+    function toggleLifecycleAnimation() {
+      if (animTimer) {
+        clearInterval(animTimer);
+        animTimer = null;
+        $('btnAnimate').textContent = '▶ Play Lifecycle Flow';
+        return;
+      }
+      $('btnAnimate').textContent = '⏸ Pause Flow';
+      stepLifecycle();
+      animTimer = setInterval(() => {
+        if (animIdx >= TG_PHASES.length) {
+          TG_PHASES.forEach(p => { p.state = 'done'; p.pct = 100; });
+          renderTgRibbon();
+          toggleLifecycleAnimation();
+          return;
+        }
+        stepLifecycle();
+      }, 1300);
+    }
+
+    function selectTg(tgId) {
+      selectedTg = selectedTg === tgId ? 'ALL' : tgId;
+      hubMode = 'stage';
+      renderTgRibbon();
+      drawHub();
+    }
+
+    function renderBaseline() {
+      const w = baseline.wizardConfiguration || {};
+      const f = baseline.fieldAudit || {};
+      const locked = baseline.pipelineStatus === 'LOCKED_CLIENT_SIGNED_OFF';
+      const activeCount = DEPTS.filter(d=>d.selected).length;
+
+      $('projectMeta').textContent = `TG-0 HANDOFF · VISIT ${f.visitId || 'WIZARD-DIRECT'} · ${(w.vehicle || 'TRUCK').toUpperCase()} ${f.nomV || '24'}V · ${activeCount}/14 ROLES ACTIVE`;
+      $('baselineSignerPill').textContent = locked ? `Locked · Signed by ${baseline.clientSigner}` : 'Awaiting Feasibility Lock';
+      $('baselineSignerPill').className = 'pill ' + (locked ? 'good' : 'warn');
+      $('lockBadge').textContent = locked ? 'TG-0 LOCKED · CLIENT SIGNED OFF' : 'IN FEASIBILITY VERIFICATION';
+      $('lockBadge').className = 'pill ' + (locked ? 'good' : 'warn');
+
+      $('baselineSpecs').innerHTML = [
+        ['Platform / Power', `${(w.vehicle||'truck').toUpperCase()} · ${f.nomV||'24'} V (${f.crankDipV||8.5} V dip)`],
+        ['Backup Battery', `${(w.batteryType||'lifepo4').toUpperCase()} · 1100 mAh`],
+        ['Envelope & IP', `${w.dimL||125}×${w.dimW||85}×${w.dimH||32} mm · ${(w.ipRating||'ip67').toUpperCase()}`],
+        ['Bus & GNSS', `${w.hasCAN?'CAN 250kbps':'No CAN'} / ${w.hasRS485?'RS485':'No RS485'} · ${w.gnssOption==='navic_l5'?'NavIC L5':'GPS'}`],
+        ['Harness', `${w.calculatedPins||14} Pins · ${f.cableLen||2.5} m`]
+      ].map(([k,v])=>`<div><small>${k}</small><b>${v}</b></div>`).join('');
+
+      $('configGrid').innerHTML = `
+        <article><b>Sixsense PCB-TRK-24V R3</b> <span class="pill good">92% Match</span><p>Reuse candidate from 699-param matrix · CAN + RS485 + LiFePO4</p></article>
+        <article><b>Harness ${w.calculatedPins||14}-Pin · ${f.cableLen||2.5} m</b> <span class="pill info">Field Audited (${f.team||'SIT'})</span><p>Cranking dip ${f.crankDipV||8.5} V measured on site</p></article>
+        <article><b>SOR Reference</b> <span class="pill">${baseline.sorReferenceDoc ? baseline.sorReferenceDoc.fileName : 'Guided Wizard Only'}</span><p>Client intake document linked to TG-0 lock</p></article>
+        <article><b>Feasibility Routing</b> <span class="pill good">${activeCount} Active / ${DEPTS.length-activeCount} Deferred</span><p>${DEPTS.filter(d=>d.selected).map(d=>d.code).join(', ')}</p></article>
+      `;
+
+      const refs = [
+        { title:'Product Concept · R1', sub:'Enclosure & ports overview', kind:'svg-product' },
+        { title:'System Block Diagram', sub:'Power, MCU, CAN & RS485', kind:'svg-diagram' },
+        { title:`SOR: ${baseline.sorReferenceDoc?.fileName || 'Guided Spec'}`, sub:'Client requirement reference', kind:'doc' },
+        { title:`Field Audit: ${f.visitId || 'None'}`, sub:`${(f.photos||[]).length} site photos · ${f.team||'SIT'}`, kind:'doc' }
+      ];
+      $('refGallery').innerHTML = refs.map((r,i)=>`<button class="ref" type="button" onclick="openRef(${i})"><strong>${r.title}</strong><small>${r.sub}</small></button>`).join('');
+      window._refs = refs;
+    }
+
+    function openPcbDeltaModal() {
+      $('hubDialogTitle').textContent = '699-Parameter Snapshot & Sixsense PCB Reuse Delta';
+      $('hubEditor').innerHTML = `
+        <p class="muted">Matched Board: <b>Sixsense PCB-TRK-24V R3 (92% Match)</b> · Units verified against master intake bank.</p>
+        <table class="tbl">
+          <thead><tr><th>Param ID</th><th>Parameter</th><th>Unit</th><th>Locked R1 Target</th><th>Sixsense PCB R3</th><th>Delta / Action</th></tr></thead>
+          <tbody>
+            <tr><td>INT-0047</td><td>Nominal Supply Voltage</td><td><b>V</b></td><td>24 V (8.5 V crank dip)</td><td>12/24 V (8.0 V min)</td><td><span class="pill good">Reuse OK</span></td></tr>
+            <tr><td>INT-0051</td><td>Max Average Current</td><td><b>mA</b></td><td>65 mA</td><td>68 mA</td><td><span class="pill good">Within Spec</span></td></tr>
+            <tr><td>INT-0283</td><td>Dust &amp; Water Ingress</td><td><b>IP Code (IPXX)</b></td><td>IP67 (ISO 20653)</td><td>IP65 Base</td><td><span class="pill warn">Gasket Review</span></td></tr>
+            <tr><td>INT-0142</td><td>NavIC L5 Dual-Band</td><td><b>Text / Spec</b></td><td>GPS L1 + NavIC L5</td><td>GPS L1 Only</td><td><span class="pill warn">Adapt Daughter Card</span></td></tr>
+          </tbody>
+        </table>
+      `;
+      $('hubDialog').showModal();
+    }
+
+    function openChangeDiffModal() {
+      $('hubDialogTitle').textContent = 'Change Request Diff vs. Locked R1 Baseline';
+      $('hubEditor').innerHTML = `
+        <p class="muted">Incoming client proposal remains isolated from R1 until EHW, MECH, PUR &amp; Client re-sign-off.</p>
+        <table class="tbl">
+          <thead><tr><th>Item</th><th>Locked R1 Baseline</th><th>Proposed Change (CR-01)</th><th>Impacted Depts</th><th>Est. Impact</th></tr></thead>
+          <tbody>
+            <tr><td>Ingress Protection</td><td>IP65 (Standard Gasket)</td><td><b>IP67 (1m / 30 min)</b></td><td>MECH, QA, PUR</td><td>+1 wk sample, +$1.80/unit</td></tr>
+            <tr><td>Aux RS485 Channel</td><td>1× RS485 (2 Pins)</td><td><b>2× RS485 (Load Cell)</b></td><td>EHW, FW, SIT</td><td>+2 harness pins, FW PGN update</td></tr>
+          </tbody>
+        </table>
+      `;
+      $('hubDialog').showModal();
+    }
+
+    function openRef(i) {
+      const r = window._refs[i];
+      $('hubDialogTitle').textContent = r.title;
+      if (r.kind === 'svg-product') {
+        $('hubEditor').innerHTML = `<div class="visual"><svg viewBox="0 0 520 200"><rect x="110" y="30" width="300" height="130" rx="12" fill="#e5edef" stroke="#4f9199" stroke-width="2"/><text x="260" y="95" text-anchor="middle" fill="#15313e" font-weight="bold">SSM GATEWAY · ${(baseline.wizardConfiguration?.ipRating||'IP67').toUpperCase()}</text><text x="260" y="120" text-anchor="middle" fill="#4f9199" font-size="12">14-Pin Automotive Harness · 24V</text></svg></div>`;
+      } else if (r.kind === 'svg-diagram') {
+        $('hubEditor').innerHTML = `<div class="visual"><svg viewBox="0 0 520 200"><g fill="#fff" stroke="#087e83" stroke-width="2"><rect x="20" y="70" width="120" height="55" rx="8"/><rect x="200" y="70" width="120" height="55" rx="8"/><rect x="380" y="70" width="120" height="55" rx="8"/><path d="M140 97H200M320 97H380"/></g><g text-anchor="middle" font-size="12" fill="#15313e"><text x="80" y="102">24V + CAN/RS485</text><text x="260" y="102">Sixsense MCU</text><text x="440" y="102">Fleet Cloud</text></g></svg></div>`;
+      } else {
+        $('hubEditor').innerHTML = `<p class="hub-note">Reference: ${r.title}\nDetails: ${r.sub}\nStatus: Linked to TG-0 baseline.</p>`;
+      }
+      $('hubDialog').showModal();
+    }
+
+    function renderTaskCard(t) {
+      const card = document.createElement('details');
+      card.className = 'hub-card';
+      const owner = members.find(m=>m.id===t.assignee_id)?.name || 'Unassigned';
+      card.innerHTML = `<summary style="cursor:pointer"><b>${t.title}</b><div class="row" style="margin-top:4px"><span class="pill ${t.status==='blocked'?'bad':t.status==='done'?'good':'info'}">${statuses[t.status]}</span><small>${t.dept} · ${owner} · ${t.stage}</small></div></summary><p style="margin-top:6px">Route: ${t.route} · Ref: ${t.ref||'—'}</p><p class="hub-note">${t.remark||'No remarks'}</p>`;
+      if (canEdit(t.dept)) {
+        const eb = document.createElement('button');
+        eb.textContent = 'Edit task'; eb.style.marginTop = '6px';
+        eb.onclick = () => openTaskModal(t, t.dept);
+        card.append(eb);
+      }
+      return card;
+    }
+
+    function drawHub() {
+      const role = $('hubRole').value;
+      const activeDept = roleScope();
+      const publicView = hubMode === 'client';
+
+      document.querySelectorAll('.private').forEach(e => e.hidden = publicView);
+      $('hubDepartmentLabel').hidden = role !== 'admin' || hubMode !== 'department';
+      $('hubStage').setAttribute('aria-pressed', hubMode === 'stage');
+      $('hubDept').setAttribute('aria-pressed', hubMode === 'department');
+      $('hubCommon').setAttribute('aria-pressed', hubMode === 'common');
+      $('hubClient').setAttribute('aria-pressed', hubMode === 'client');
+
+      $('hubNotice').textContent = publicView
+        ? 'Client Preview: showing locked R1 baseline, 10-stage TG progress, visual references, and published highlights only.'
+        : (hubMode === 'stage'
+          ? `10-Stage TG Lifecycle View (${selectedTg === 'ALL' ? 'All TG_0–TG_9' : 'Filtered: ' + selectedTg}): click any TG chip or Play Lifecycle Flow above.`
+          : (role === 'admin' ? 'Admin mode: full visibility across all 14 SSM departments & roles (including ADMIN & EOL).' : `Scoped to EHW (${role}): edit permissions apply to EHW only.`));
+
+      const root = $('hubContent');
+      root.replaceChildren();
+
+      if (hubMode === 'stage') {
+        const phasesToShow = selectedTg === 'ALL' ? TG_PHASES : TG_PHASES.filter(p => p.id === selectedTg);
+        for (const st of phasesToShow) {
+          const stTasks = records.filter(t => t.stage === st.id);
+          const wrap = document.createElement('div');
+          wrap.className = `stage-block ${st.state}-stage`;
+          const pillCls = st.state === 'done' ? 'good' : st.state === 'blocked' ? 'bad' : st.state === 'active' ? 'info' : '';
+          wrap.innerHTML = `
+            <div class="row">
+              <div><b>${st.id} · ${st.title}</b> <small>· Gate: ${st.gate}</small></div>
+              <span class="pill ${pillCls}">${st.state.toUpperCase()} · ${st.pct}%</span>
+            </div>
+            <div class="progress-track"><span style="width:${st.pct}%"></span></div>
+          `;
+          if (stTasks.length) {
+            const g = document.createElement('div');
+            g.className = 'hub-grid';
+            g.style.marginTop = '8px';
+            stTasks.forEach(t => g.append(renderTaskCard(t)));
+            wrap.append(g);
+          } else {
+            const empty = document.createElement('small');
+            empty.className = 'muted';
+            empty.textContent = 'No active tasks generated yet (unlocks progressively when prior TG gate completes).';
+            wrap.append(empty);
+          }
+          root.append(wrap);
+        }
+        return;
+      }
+
+      if (publicView) {
+        const avgPct = Math.round(TG_PHASES.reduce((s,p)=>s+p.pct, 0) / TG_PHASES.length);
+        const stBar = document.createElement('div');
+        stBar.className = 'stage-block active-stage';
+        stBar.innerHTML = `<b>Overall 10-Stage Project Progress (TG_0 → TG_9)</b><div class="progress-track"><span style="width:${avgPct}%"></span></div><small>${avgPct}% Complete across TG_0–TG_9.</small>`;
+        root.append(stBar);
+      }
+
+      const selectedDepts = hubMode === 'department' ? DEPTS.filter(d=>d.code===activeDept) : DEPTS;
+
+      if (!publicView) {
+        const scopedTasks = records.filter(t => selectedDepts.some(d=>d.code===t.dept));
+        const stats = document.createElement('div');
+        stats.className = 'hub-stats';
+        for (const [k, label] of Object.entries(statuses)) {
+          const s = document.createElement('span');
+          s.className = 'pill ' + (k==='blocked'?'bad':k==='done'?'good':k==='in_progress'?'info':'');
+          s.textContent = `${label} · ${scopedTasks.filter(t=>t.status===k).length}`;
+          stats.append(s);
+        }
+        root.append(stats);
+
+        if (hubMode === 'department') {
+          const dObj = selectedDepts[0];
+          const ctx = document.createElement('div');
+          ctx.className = 'panel';
+          ctx.innerHTML = `<div class="row"><h3>${dObj.code} · ${dObj.name} (${dObj.group})</h3><span class="pill ${dObj.selected?'good':'warn'}">${dObj.selected?'Active':'Deferred to later TG'}</span></div><p>${dObj.asset}</p><p class="muted">${dObj.dep}</p>`;
+          root.append(ctx);
+        }
+
+        const tools = document.createElement('div');
+        tools.className = 'hub-toolbar';
+        const sSel = document.createElement('select');
+        sSel.add(new Option('All statuses',''));
+        for (const [k,v] of Object.entries(statuses)) sSel.add(new Option(v,k));
+        sSel.value = hubStatus; sSel.onchange = () => { hubStatus = sSel.value; drawHub(); };
+
+        const aSel = document.createElement('select');
+        aSel.add(new Option('All assignees',''));
+        for (const m of members.filter(m=>selectedDepts.some(d=>d.code===m.dept))) aSel.add(new Option(m.name, m.id));
+        aSel.value = hubAssignee; aSel.onchange = () => { hubAssignee = aSel.value; drawHub(); };
+
+        const qIn = document.createElement('input');
+        qIn.placeholder = 'Search tasks...'; qIn.value = hubSearch;
+        qIn.oninput = () => { hubSearch = qIn.value; drawHub(); };
+
+        tools.append(sSel, aSel, qIn);
+        if (hubMode === 'department') {
+          const addBtn = document.createElement('button');
+          addBtn.textContent = '+ New Task';
+          addBtn.disabled = !canEdit(activeDept);
+          addBtn.onclick = () => openTaskModal(null, activeDept);
+          tools.append(addBtn);
+        }
+        root.append(tools);
+
+        const filtered = scopedTasks.filter(t => (!hubStatus || t.status===hubStatus) && (!hubAssignee || t.assignee_id===hubAssignee) && t.title.toLowerCase().includes(hubSearch.toLowerCase()));
+        const tGrid = document.createElement('div');
+        tGrid.className = 'hub-grid';
+        for (const t of filtered) tGrid.append(renderTaskCard(t));
+        root.append(tGrid);
+      }
+
+      const wTitle = document.createElement('h3');
+      wTitle.textContent = publicView ? 'Published Department Highlights' : 'Department Workstreams & Remarks (14 Teams / Roles incl. ADMIN & EOL)';
+      wTitle.style.margin = '12px 0 8px';
+      root.append(wTitle);
+
+      const wGrid = document.createElement('div');
+      wGrid.className = 'hub-grid';
+      for (const d of selectedDepts) {
+        const card = document.createElement('div');
+        card.className = 'hub-card' + (!d.selected ? ' skipped' : '');
+        const n = notes[d.code];
+        let html = `<div class="row"><b>${d.code} · ${d.name}</b><span class="pill ${d.selected?'good':'warn'}">${deptStageState[d.code]}</span></div>`;
+        if (!publicView) {
+          html += `<p class="hub-note" style="margin-top:6px"><b>Internal:</b> ${n.internal}</p>`;
+          html += `<p class="hub-note"><b>Client Draft:</b> ${n.draft}</p>`;
+        }
+        html += `<p class="hub-note hub-public"><b>Published:</b> ${n.published}</p>`;
+        card.innerHTML = html;
+        if (!publicView && canManage(d.code)) {
+          const row = document.createElement('div');
+          row.className = 'row'; row.style.marginTop = '6px';
+          const bEdit = document.createElement('button'); bEdit.textContent = 'Edit remarks';
+          bEdit.onclick = () => openRemarkModal(d.code);
+          const bPub = document.createElement('button'); bPub.textContent = 'Publish highlight';
+          bPub.onclick = () => { n.published = n.draft; drawHub(); $('hubMessage').textContent = `Published ${d.code} highlight`; };
+          row.append(bEdit, bPub);
+          card.append(row);
+        }
+        wGrid.append(card);
+      }
+      root.append(wGrid);
+    }
+
+    function openTaskModal(task, dept) {
+      $('hubDialogTitle').textContent = task ? 'Edit Task' : 'New Task';
+      const form = document.createElement('form');
+      form.className = 'hub-form';
+      form.innerHTML = `
+        <label class="hub-wide">Title<input name="title" required value="${task?.title||''}"></label>
+        <label>TG Stage<select name="stage">${TG_PHASES.map(s=>`<option value="${s.id}" ${task?.stage===s.id?'selected':''}>${s.label}</option>`).join('')}</select></label>
+        <label>Status<select name="status">${Object.entries(statuses).map(([k,v])=>`<option value="${k}" ${task?.status===k?'selected':''}>${v}</option>`).join('')}</select></label>
+        <label>Assignee<select name="assignee">${members.filter(m=>m.dept===dept).map(m=>`<option value="${m.id}" ${task?.assignee_id===m.id?'selected':''}>${m.name}</option>`).join('')}</select></label>
+        <label>Deliverable Ref<input name="ref" value="${task?.ref||''}"></label>
+        <label class="hub-wide">Internal Remark<textarea name="remark">${task?.remark||''}</textarea></label>
+        <div class="hub-wide"><button type="submit">Save Task</button></div>
+      `;
+      form.onsubmit = e => {
+        e.preventDefault();
+        const fd = new FormData(form);
+        const obj = { title:fd.get('title'), stage:fd.get('stage'), dept, status:fd.get('status'), assignee_id:fd.get('assignee'), route:'Reuse validation', ref:fd.get('ref'), remark:fd.get('remark') };
+        if (task) Object.assign(task, obj);
+        else records.push({ id:'t-'+(records.length+1), ...obj });
+        $('hubDialog').close();
+        drawHub();
+        $('hubMessage').textContent = 'Task saved locally';
+      };
+      $('hubEditor').replaceChildren(form);
+      $('hubDialog').showModal();
+    }
+
+    function openRemarkModal(code) {
+      $('hubDialogTitle').textContent = `${code} · Internal Remark & Client Draft`;
+      const form = document.createElement('form');
+      form.className = 'hub-form';
+      form.innerHTML = `
+        <label class="hub-wide">Internal Remark (Private)<textarea name="internal">${notes[code].internal}</textarea></label>
+        <label class="hub-wide">Client Highlight Draft<textarea name="draft">${notes[code].draft}</textarea></label>
+        <div class="hub-wide"><button type="submit">Save Remarks</button></div>
+      `;
+      form.onsubmit = e => {
+        e.preventDefault();
+        const fd = new FormData(form);
+        notes[code].internal = fd.get('internal');
+        notes[code].draft = fd.get('draft');
+        $('hubDialog').close();
+        drawHub();
+        $('hubMessage').textContent = `${code} remarks saved`;
+      };
+      $('hubEditor').replaceChildren(form);
+      $('hubDialog').showModal();
+    }
+
+    $('jsonImport').onchange = e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        try {
+          const parsed = JSON.parse(ev.target.result);
+          baseline = parsed;
+          if (Array.isArray(parsed.selectedFeasibilityDepts)) {
+            DEPTS.forEach(d => {
+              if (d.code !== 'ADMIN' && d.code !== 'EOL') {
+                d.selected = parsed.selectedFeasibilityDepts.includes(d.code);
+                deptStageState[d.code] = d.selected ? 'Active' : 'Deferred';
+              }
+            });
+          }
+          renderBaseline();
+          renderTgRibbon();
+          drawHub();
+          $('hubMessage').textContent = `Imported ${file.name}`;
+        } catch {
+          alert('Invalid SSM Project Analysis JSON file.');
+        }
+      };
+      reader.readAsText(file);
+    };
+
+    $('hubStage').onclick = () => { hubMode='stage'; drawHub(); };
+    $('hubDept').onclick = () => { hubMode='department'; drawHub(); };
+    $('hubCommon').onclick = () => { hubMode='common'; drawHub(); };
+    $('hubClient').onclick = () => { hubMode='client'; drawHub(); };
+    $('hubDepartment').onchange = drawHub;
+    $('hubRole').onchange = drawHub;
+    $('hubClose').onclick = () => $('hubDialog').close();
+
+    renderBaseline();
+    renderFeasibility();
+    renderTgRibbon();
+    drawHub();
+  </script>
+</body>
+</html>

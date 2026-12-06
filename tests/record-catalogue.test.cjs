@@ -96,7 +96,7 @@ test('EHW record creation can attach its original in the same modal with idempot
  assert.match(component,/uploadRecordAttachment\(documentId, recordFile, linkedRecord\.revision\)/);
  assert.match(component,/scope:\s*String\(payload\["project_id"\]\s*\|\|\s*values\["projectId"\]\s*\|\|\s*""\)\s*\?\s*"internal"\s*:\s*"department"/);
  assert.match(component,/recordId:\s*linkedRecord\.id/);
- assert.match(component,/createRecordRequestId\.current \|\|= crypto\.randomUUID\(\)/);
+ assert.match(component,/createRecordRequestId\.current \|\|= createUuid\(\)/);
  assert.match(component,/keep it selected and retry/);
  assert.match(component,/It is not approved or released/);
  assert.match(component,/Legacy stage label:/);

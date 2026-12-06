@@ -1,3 +1,4 @@
+import { createUuid } from "@/lib/id";
 import { automaticRecordReference, procurementTrack, revisionOptions, referenceAtRevision, sharedSupplierOptions } from "@/lib/record-form-options";
 import { taskProjectId } from "@/lib/department-scope";
 import { stageUploadAllowed } from '@/lib/stage-upload-access';
@@ -118,7 +119,7 @@ export function SharedTestWorkspace({
     try {
       const signature = JSON.stringify([action, payload]);
       if (pendingRequest.current?.signature !== signature)
-        pendingRequest.current = { signature, id: crypto.randomUUID() };
+        pendingRequest.current = { signature, id: createUuid() };
       await write({ data: { action, payload, requestId: pendingRequest.current.id } });
       pendingRequest.current = null;
       await query.refetch();
@@ -216,7 +217,7 @@ export function SharedTestWorkspace({
   const canEditProjectCustomer = admin || (lead && actor.department_code === "SAL");
   const openProjectCustomerEditor = (project: SharedTestSnapshot["records"][number]) => {
     const link = resolveEditableMasterLink(project.fields, customerLinkMasters, [...customerLinkAliases.ids, ...customerLinkAliases.references]);
-    projectCustomerRequestId.current = crypto.randomUUID();
+    projectCustomerRequestId.current = createUuid();
     setProjectCustomerValue(link.unresolved ? "" : link.id);
     setProjectCustomerEditor(project);
     setError("");
@@ -520,7 +521,7 @@ export function SharedTestWorkspace({
     try{
       let linked=saved;
       if(!linked){
-        createRecordRequestId.current ||= crypto.randomUUID();
+        createRecordRequestId.current ||= createUuid();
         const result=await write({data:{action:"create_record",payload,requestId:createRecordRequestId.current}}) as {id?:string}|null;
         if(!result?.id)throw new Error("Record save did not return its shared reference.");
         linked={id:result.id,reference:generatedReference,revision:selectedRevision};
@@ -528,7 +529,7 @@ export function SharedTestWorkspace({
       }
       let documentId=recordAttachmentDocumentId;
       if(!documentId){
-        createRecordDocumentRequestId.current ||= crypto.randomUUID();
+        createRecordDocumentRequestId.current ||= createUuid();
         const registered=await registerDocument({data:{requestId:createRecordDocumentRequestId.current,payload:{
           title:String(payload["title"]||values["title"]||""),
           documentType:attachment.documentType,
@@ -668,7 +669,7 @@ export function SharedTestWorkspace({
                             setError("");
                             setNotice("");
                             try {
-                              const result = await archiveLegacyDemoProjects({ data: { requestId: crypto.randomUUID() } });
+                              const result = await archiveLegacyDemoProjects({ data: { requestId: createUuid() } });
                               await query.refetch();
                               const archivedCount = typeof result === "object" && result !== null && "archivedCount" in result
                                 ? Number(result["archivedCount"])
@@ -1135,10 +1136,7 @@ export function SharedTestWorkspace({
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <input aria-label="Search documents" className={`${input} min-w-48 flex-1`} placeholder="Search title, type or project…" value={documentSearch} onChange={(event) => setDocumentSearch(event.target.value)} />
-                  <select aria-label="Filter documents by project" className={`${input} min-w-48`} value={documentProjectFilter} onChange={(event) => setDocumentProjectFilter(event.target.value)}>
-                    <option value="all">All permitted projects</option>
-                    {projects.map((project) => <option key={project.id} value={project.id}>{project.reference} · {project.title}</option>)}
-                  </select>
+                  <div className="min-w-48"><SharedMasterSelect label="Filter documents by project" value={documentProjectFilter} onChange={setDocumentProjectFilter} options={[{value:"all",label:"All permitted projects"},...projects.map((project) => ({value:project.id,label:`${project.reference} · ${project.title}`}))]} /></div>
                 </div>
                 {visibleDocuments.map((d) => {
                   const record = data.records.find((item) => item.id === d.record_id);
@@ -1332,7 +1330,7 @@ export function SharedTestWorkspace({
                   <label htmlFor="project-customer-master">Customer master</label>
                   <SharedMasterSelect label="Project Customer master" options={customerLinkSelectOptions} value={projectCustomerValue} onChange={(value) => {
                     setProjectCustomerValue(value);
-                    projectCustomerRequestId.current = crypto.randomUUID();
+                    projectCustomerRequestId.current = createUuid();
                   }} />
                 </div>
                 {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

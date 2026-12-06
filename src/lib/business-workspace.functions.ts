@@ -23,7 +23,7 @@ export type BusinessSnapshot = {
   };
   departments: { id: string; code: string; name: string }[];
   members: { id: string; name: string; role: string; departmentId: string | null }[];
-  projects: { id: string; reference: string; title: string; currentStage: string | null }[];
+  projects: { id: string; reference: string; title: string; currentStage: string | null; isArchived: boolean }[];
   suppliers: { id: string; reference: string; title: string; status: string }[];
   surveyResults: { template_id: string; response_count: number; answers: Json[] | null }[];
   notifications: { itemId: string; kind: string; event: string; at: string }[];
@@ -56,7 +56,7 @@ const snapshot = z.object({
       departmentId: z.string().nullable(),
     }),
   ),
-  projects: z.array(z.object({ id: z.string(), reference: z.string(), title: z.string(), currentStage: z.string().nullable() })),
+  projects: z.array(z.object({ id: z.string(), reference: z.string(), title: z.string(), currentStage: z.string().nullable(), isArchived: z.boolean().default(false) })),
   suppliers: z.array(z.object({ id: z.string(), reference: z.string(), title: z.string(), status: z.string() })),
   surveyResults: z.array(
     z.object({
@@ -83,6 +83,11 @@ export type BusinessAction =
   | "approve_allocation"
   | "reject_allocation"
   | "request_expense"
+  | "cancel_expense"
+  | "send_back_expense"
+  | "add_expense_remark"
+  | "edit_expense"
+  | "resubmit_expense"
   | "approve_expense"
   | "reject_expense"
   | "approve_travel_exception"
@@ -112,12 +117,29 @@ export type BusinessAction =
   | "send_message"
   | "poll_vote"
   | "review_training";
+export type BusinessItemActivity = {
+  id: string;
+  actorName: string;
+  actorRole: string;
+  actorDepartmentCode: string | null;
+  eventType: "raised" | "routed" | "approved" | "rejected" | "settled" | "cancelled" | "sent_back" | "resubmitted" | "remark" | "updated";
+  details: string | null;
+  fromStatus: string | null;
+  toStatus: string | null;
+  changedFields: string[];
+  occurredAt: string;
+};
 const mutation = z.object({
   action: z.enum([
     "allocate",
     "approve_allocation",
     "reject_allocation",
     "request_expense",
+    "cancel_expense",
+    "send_back_expense",
+    "add_expense_remark",
+    "edit_expense",
+    "resubmit_expense",
     "approve_expense",
     "reject_expense",
     "approve_travel_exception",
@@ -160,11 +182,71 @@ interface Rpc {
 export const getBusinessWorkspace = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { data, error } = await (context.supabase as unknown as Rpc).rpc(
-      "get_business_workspace",
-    );
+    const client = context.supabase as unknown as Rpc;
+    const { data, error } = await client.rpc("get_business_workspace");
     if (error) throw new Error(error.message);
-    return snapshot.parse(data) as BusinessSnapshot;
+    const business = snapshot.parse(data) as BusinessSnapshot;
+
+    // The business snapshot intentionally lists only active projects. For a
+    // historical business item linked to an archived project, reuse the
+    // authenticated records snapshot's existing display-only project lookup.
+    // This preserves the canonical ID and visibility boundary without making
+    // archived projects selectable for new requests.
+    const activeProjectIds = new Set(business.projects.map(project => project.id));
+    const linkedProjectIds = new Set(
+      business.items
+        .map(item => item.projectId)
+        .filter((id): id is string => id !== null && id.length > 0 && !activeProjectIds.has(id)),
+    );
+    if (!linkedProjectIds.size) return business;
+
+    const historicalResult = await client.rpc("get_shared_test_workspace");
+    if (historicalResult.error || !historicalResult.data) return business;
+    const historical = z.object({
+      projectOptions: z.array(z.object({
+        id: z.string().uuid(),
+        reference: z.string(),
+        title: z.string(),
+        status: z.string(),
+        archived: z.boolean(),
+      })).default([]),
+    }).safeParse(historicalResult.data);
+    if (!historical.success) return business;
+
+    const historicalProjects = historical.data.projectOptions
+      .filter(project => project.archived && linkedProjectIds.has(project.id))
+      .map(project => ({
+        id: project.id,
+        reference: project.reference,
+        title: project.title,
+        currentStage: null,
+        isArchived: true,
+      }));
+    return historicalProjects.length
+      ? { ...business, projects: [...business.projects, ...historicalProjects] }
+      : business;
+  });
+export const getBusinessItemActivity = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((data) => z.object({ itemId: z.string().uuid() }).parse(data))
+  .handler(async ({ context, data }) => {
+    const client = context.supabase as unknown as Rpc;
+    const { data: result, error } = await client.rpc("get_business_item_activity", {
+      p_item_id: data.itemId,
+    });
+    if (error) throw new Error(error.message);
+    return z.array(z.object({
+      id: z.string().uuid(),
+      actorName: z.string(),
+      actorRole: z.string(),
+      actorDepartmentCode: z.string().nullable(),
+      eventType: z.enum(["raised", "routed", "approved", "rejected", "settled", "cancelled", "sent_back", "resubmitted", "remark", "updated"]),
+      details: z.string().nullable(),
+      fromStatus: z.string().nullable(),
+      toStatus: z.string().nullable(),
+      changedFields: z.array(z.string()),
+      occurredAt: z.string(),
+    })).parse(result) as BusinessItemActivity[];
   });
 export const mutateBusinessWorkspace = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

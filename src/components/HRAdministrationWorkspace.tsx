@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { Link } from "@tanstack/react-router";
 import {
   Users,
   FileText,
@@ -15,6 +16,8 @@ import {
   Calendar,
   Send,
   Building,
+  BriefcaseBusiness,
+  Wallet,
 } from "lucide-react";
 import {
   EmployeeLetter,
@@ -74,6 +77,7 @@ export type HRAdministrationWorkspaceProps = {
   onUpdateTrainings: (trainings: AssignedTraining[]) => void;
   onUpdateForms: (forms: AssignedFormSurvey[]) => void;
   onBack?: () => void;
+  onOpenBudgets?: (() => void) | undefined;
 };
 
 export const HRAdministrationWorkspace: React.FC<HRAdministrationWorkspaceProps> = ({
@@ -87,7 +91,13 @@ export const HRAdministrationWorkspace: React.FC<HRAdministrationWorkspaceProps>
   onUpdateTrainings,
   onUpdateForms,
   onBack,
+  onOpenBudgets,
 }) => {
+  const departmentCode = (currentUser.department ?? "").trim().toUpperCase().replace(/[\s/_-]/g, "");
+  const canSeeRecruitmentAutomation =
+    currentUser.role === "admin" ||
+    (currentUser.role === "department_lead" && ["HR", "HROPS"].includes(departmentCode));
+
   const [activeTab, setActiveTab] = useState<
     "directory" | "policies" | "trainings" | "surveys"
   >("directory");
@@ -210,14 +220,37 @@ export const HRAdministrationWorkspace: React.FC<HRAdministrationWorkspaceProps>
           </div>
         </div>
 
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+        {onOpenBudgets && (
+          <button
+            type="button"
+            onClick={onOpenBudgets}
+            className="inline-flex min-h-9 items-center gap-2 rounded-md border border-border bg-card px-3 py-2 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            title="Open the shared Budgets & Expenses workspace"
+          >
+            <Wallet className="h-4 w-4" />
+            Budgets &amp; Expenses
+          </button>
+        )}
+        {canSeeRecruitmentAutomation && (
+          <Link
+            to="/admin/jobs"
+            className="inline-flex min-h-9 items-center gap-2 rounded-md border border-primary/25 bg-primary/5 px-3 py-2 text-xs font-medium text-foreground transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            title="Manage vacancies, applications, offers, certificates, and HR activity"
+          >
+            <BriefcaseBusiness className="h-4 w-4" />
+            Recruitment &amp; HR Automation
+          </Link>
+        )}
         {onBack && (
           <button
             onClick={onBack}
-            className="text-xs px-3 py-1.5 rounded-md border border-border hover:bg-muted self-start sm:self-auto"
+            className="text-xs px-3 py-1.5 rounded-md border border-border hover:bg-muted"
           >
             Back to Queue
           </button>
         )}
+        </div>
       </div>
 
       {/* Tabs */}

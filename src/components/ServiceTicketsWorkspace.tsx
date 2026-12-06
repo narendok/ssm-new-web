@@ -27,9 +27,12 @@ import {
   ExternalLink,
   Laptop,
 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { SharedMasterSelect } from "@/components/SharedMasterSelect";
 
 export type ServiceTicketsWorkspaceProps = {
   departmentOptions?: { code: string; name: string }[] | undefined;
+  projects?: { id: string; reference: string; title: string }[] | undefined;
   ticketGroups?: DepartmentTicketGroup[] | undefined;
   sharedActions?: {onCreate:(category?: TicketCategory)=>void;onStatus:(id:string)=>void;onReply:(id:string,text:string,internal:boolean)=>Promise<boolean>;onDispatchHelp?:(ticketId:string,departmentCode:string,summary:string)=>Promise<boolean>;onHelpResponse?:(requestId:string,response:string)=>Promise<boolean>;onHelpClose?:(requestId:string)=>Promise<boolean>} | undefined;
   onCreateLinkedRecord?: (ticket: ServiceTicket) => void;
@@ -52,6 +55,7 @@ export const ServiceTicketsWorkspace: React.FC<ServiceTicketsWorkspaceProps> = (
   onCreateLinkedRecord,
   ticketGroups,
   departmentOptions,
+  projects = [],
   tickets,
   currentUser,
   onUpdateTickets,
@@ -92,7 +96,7 @@ export const ServiceTicketsWorkspace: React.FC<ServiceTicketsWorkspaceProps> = (
   const [newDescription, setNewDescription] = useState("");
   const [newCategory, setNewCategory] = useState<TicketCategory>("Hardware Fault");
   const [newPriority, setNewPriority] = useState<TicketPriority>("Normal");
-  const [newProjectId, setNewProjectId] = useState("HLPL-AI4T-01");
+  const [newProjectId, setNewProjectId] = useState("");
   const [newAssetId, setNewAssetId] = useState("");
 
   // New reply state
@@ -368,17 +372,18 @@ export const ServiceTicketsWorkspace: React.FC<ServiceTicketsWorkspaceProps> = (
               Back
             </button>
           )}
-          <button
+          <Button
+            type="button"
+            size="sm"
             onClick={() => {
               const category = (activeGroup ? departmentTicketGroups[activeGroup].categories[0] : undefined) as TicketCategory | undefined;
               if (sharedActions) sharedActions.onCreate(category);
               else { if (category) setNewCategory(category); setIsCreateOpen(true); }
             }}
-            className="flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Create Ticket</span>
-          </button>
+            Create Ticket
+          </Button>
         </div>
       </div>
 
@@ -858,12 +863,14 @@ export const ServiceTicketsWorkspace: React.FC<ServiceTicketsWorkspaceProps> = (
                   <label className="block text-muted-foreground mb-1 font-medium">
                     Linked Project (Optional)
                   </label>
-                  <input
-                    type="text"
+                  <SharedMasterSelect
+                    label="Linked Project (Optional)"
                     value={newProjectId}
-                    onChange={(e) => setNewProjectId(e.target.value)}
-                    placeholder="e.g. HLPL-AI4T-01"
-                    className="w-full p-2 rounded bg-background border border-border text-xs"
+                    options={projects.map((project) => ({
+                      value: project.reference,
+                      label: `${project.reference} · ${project.title}`,
+                    }))}
+                    onChange={setNewProjectId}
                   />
                 </div>
                 <div>
@@ -895,19 +902,20 @@ export const ServiceTicketsWorkspace: React.FC<ServiceTicketsWorkspaceProps> = (
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-border/40">
-                <button
+                <Button
                   type="button"
+                  size="sm"
+                  variant="outline"
                   onClick={() => setIsCreateOpen(false)}
-                  className="px-3 py-1.5 rounded border border-border text-xs hover:bg-muted"
                 >
                   Cancel
-                </button>
-                <button
+                </Button>
+                <Button
                   type="submit"
-                  className="px-3 py-1.5 rounded bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90"
+                  size="sm"
                 >
                   Submit Ticket
-                </button>
+                </Button>
               </div>
             </form>
           </div>

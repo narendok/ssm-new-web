@@ -23,7 +23,7 @@ function load(name) {
   );
   return m.exports;
 }
-const { projectAnalysis, enquiryAnalysis } = load("project-analysis-data");
+const { projectAnalysis, enquiryAnalysis, taskDueDateTimeline } = load("project-analysis-data");
 const record = (id, type, fields = {}, status = "Draft") => ({
   id,
   reference: id,
@@ -85,4 +85,31 @@ test('saved lifecycle history uses persisted data only and rejects malformed val
  assert.equal(savedLifecycleHistory('{}').length,0);
  const rows=savedLifecycleHistory(JSON.stringify([null,12,{stageId:'A',stageName:'Review',status:'Under_Review',stageRemark:'Awaiting evidence',nextAction:'Complete test'}]));
  assert.equal(rows.length,1);assert.equal(rows[0].name,'Review');assert.equal(rows[0].remark,'Awaiting evidence');assert.equal(rows[0].nextAction,'Complete test');
+});
+
+test("task date timeline uses saved ISO due dates only and exposes unscheduled work",()=>{
+ const tasks=[
+  record("T2","Task",{dueDate:"2026-12-12",stageCode:"HW_02",assignee:"EHW Lead"}),
+  record("T1","Task",{dueDate:"2026-12-08",stage:"HW_01"}),
+  record("T3","Task",{dueDate:"2026-02-30"}),
+  record("T4","Task",{}),
+ ];
+ const result=taskDueDateTimeline(tasks);
+ assert.deepEqual(JSON.parse(JSON.stringify(result.dated.map(row=>[row.task.id,row.dueDate,row.stage,row.owner]))),[
+  ["T1","2026-12-08","HW_01","Unassigned"],
+  ["T2","2026-12-12","HW_02","EHW Lead"],
+ ]);
+ assert.deepEqual(JSON.parse(JSON.stringify(result.undated.map(row=>row.id))),["T3","T4"]);
+});
+
+test("project analysis renders the pinned lifecycle as a relative-duration Gantt",()=>{
+ const source=fs.readFileSync(path.join(__dirname,"../src/components/ProjectAnalysisOverview.tsx"),"utf8");
+ assert.match(source,/aria-label="Project lifecycle Gantt chart"/);
+ assert.match(source,/getDefaultStageDurationDays\(baseline, stage\)/);
+ assert.match(source,/recordedCompletedStageCodes\(fields\["completedStages"\]\)/);
+ assert.match(source,/Planned sequence · relative working days/);
+ assert.match(source,/not a saved task due-date schedule/);
+ assert.match(source,/const currentPosition = rows\.findIndex/);
+ assert.match(source,/const closurePosition = rows\.findIndex\(\(\{ stage \}\) => stage\.code === "CL_03"\)/);
+ assert.match(source,/recorded current stage appears after the closure stage/);
 });

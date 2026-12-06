@@ -82,8 +82,10 @@ test('DepartmentProjectWorkspace combines project records and linked deliverable
 
   // Verify compact header
   assert.match(workspaceSource, /Lead:\s*<strong className="text-foreground">\{lead\}<\/strong>/, 'Lead displayed in compact context');
-  assert.match(workspaceSource, /<SharedMasterSelect label="Workspace project" value=\{workspaceProjectSelection\}/, 'Project header uses the searchable canonical master selector');
-  assert.match(workspaceSource, /options=\{\[\{value:"all",label:"All projects"\}.*projects\.map\(item=>\(\{value:item\.id,label:`\$\{item\.reference\} · \$\{item\.title\}`\}\)\)\]\}/, 'Workspace search shows reference/title but uses canonical project IDs');
+  assert.match(workspaceSource, /aria-label="Search projects" placeholder=\{project \? "Switch project…".*?"Search projects…/ , 'Work exposes a plain project search field');
+  assert.match(workspaceSource, /projects\.filter\(item => !normalizedProjectSearch \|\| `\$\{item\.reference\} \$\{item\.title\} \$\{item\.status\}`\.toLowerCase\(\)\.includes\(normalizedProjectSearch\)\)/, 'Search filters the visible project list by canonical project reference and label');
+  assert.match(workspaceSource, /Quick actions for \$\{item\.reference\}/, 'Each project row owns its own quick actions');
+  assert.match(workspaceSource, /Records for \$\{item\.reference\}/, 'Project record action is explicitly scoped to its row project');
 
   // Verify sub-navigation tabs
   assert.match(workspaceSource, /activeTab === "overview"/, 'Overview subview present');
@@ -93,10 +95,17 @@ test('DepartmentProjectWorkspace combines project records and linked deliverable
   assert.doesNotMatch(workspaceSource, /aria-label="Workspace subviews"/, 'Sidebar routes replace the duplicate in-page tab strip');
   assert.doesNotMatch(workspaceSource, /activeTab === "team"/, 'Team capacity is not a duplicate subview');
   assert.match(workspaceSource, /Team & capacity/, 'Team roster is available from the Overview summary');
-  assert.match(workspaceSource, /activeTab === "overview" && project && <ProjectMasterSpecSheet/, 'Project master details stay inside Overview');
-  assert.match(workspaceSource, /activeTab === "overview" && <section aria-label="Workspace summary"/, 'Cross-team summary metrics stay inside Overview');
+  assert.match(workspaceSource, /activeTab === "overview" && project && <details[^>]*>[\s\S]*?Project specifications[\s\S]*?<ProjectMasterSpecSheet/, 'Project master details stay inside Overview');
+  assert.match(workspaceSource, /activeTab === "dashboard" && <section aria-label="Department dashboard counts"/, 'Count cards stay on Dashboard instead of appearing in Work');
+  assert.match(workspaceSource, /aria-label="Portfolio analytics"/, 'Default all-project Work overview shows portfolio analytics');
+  assert.match(workspaceSource, /aria-label="Selected project analytics"/, 'Selecting a project shows project-scoped analytics');
+  assert.match(workspaceSource, /Selected project actions for \$\{project\.reference\}/, 'Selected project exposes its department-scoped quick actions');
+  assert.match(workspaceSource, /<h4 className="text-xs font-semibold text-foreground">Lifecycle workflow<\/h4>/, 'Selected project shows its configured lifecycle workflow');
+  assert.match(workspaceSource, /computeProgressiveStageAndTaskState\(\{[\s\S]*?completedStageCodes,[\s\S]*?inProgressStageCodes/, 'Workflow status uses the saved lifecycle state rather than synthetic progress');
+  assert.match(workspaceSource, /transition-\[width\] duration-700 motion-reduce:transition-none/, 'Workflow progress animates while honoring reduced-motion preferences');
   assert.match(workspaceSource, /props\.onOpenRecords \? props\.onOpenRecords\(\) : setActiveTab\("records"\)/, 'Overview record shortcut opens the sidebar-owned records destination');
   assert.match(workspaceSource, /props\.onOpenApprovals \? props\.onOpenApprovals\(\) : setActiveTab\("approvals"\)/, 'Overview approval shortcut opens the sidebar-owned approvals destination');
+  assert.match(workspaceSource, /onUpdateAssignee=\{\(taskId, assigneeId, assigneeName\) => \{[\s\S]*?assigneeId: canonicalMemberId, assignee: displayName[\s\S]*?"Task assigned"/, 'Dashboard task assignment persists the canonical employee ID and display label together');
 
   const vaultSource = fs.readFileSync(path.resolve(__dirname, '../src/components/SharedDocumentVault.tsx'), 'utf8');
   const sharedTestSource = fs.readFileSync(path.resolve(__dirname, '../src/components/SharedTestWorkspace.tsx'), 'utf8');
@@ -112,6 +121,7 @@ test('DepartmentProjectWorkspace combines project records and linked deliverable
 
   const approvalsSource = fs.readFileSync(path.resolve(__dirname, '../src/components/ApprovalsFullPageView.tsx'), 'utf8');
   assert.match(approvalsSource, /Return for rework/, 'Approval decision action states its workflow purpose');
+  assert.match(approvalsSource, /canActorDecideApproval\(appr, \{ kind: persona\.kind, departmentId: persona\.departmentId \}\)/, 'full-page and quick-view action visibility uses the shared approval authorization rule');
   assert.match(approvalsSource, /rounded-xl border bg-card p-2\.5/, 'Approval list uses compact full-page cards');
   assert.doesNotMatch(approvalsSource, /onBack/, 'Full-page approvals do not duplicate sidebar navigation with a back action');
   assert.match(approvalsSource, /className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-border\/50 bg-muted\/20 px-3 py-2 text-xs"/, 'Approval counts use a single compact strip instead of tall KPI cards');
@@ -134,6 +144,30 @@ test('DepartmentProjectWorkspace combines project records and linked deliverable
   assert.match(routeSource, /initialProjectId=\{documentUploadProjectId\}/, 'Current project selection is passed to the upload dialog');
   assert.match(workspaceSource, /standaloneDocuments\.map/, 'Unlinked project documents remain discoverable in the same register');
   assert.doesNotMatch(workspaceSource, /activeTab === "deliverables"/, 'Duplicate deliverables subview removed');
+});
+
+test('project Analysis quick action opens the canonical analysis page filtered to that project', () => {
+  const root = path.resolve(__dirname, '..');
+  const workspace = fs.readFileSync(path.join(root, 'src/components/DepartmentProjectWorkspace.tsx'), 'utf8');
+  const sharedWorkspace = fs.readFileSync(path.join(root, 'src/components/SharedOperationalWorkspace.tsx'), 'utf8');
+  const analysis = fs.readFileSync(path.join(root, 'src/components/SharedProjectAnalysis.tsx'), 'utf8');
+  const overview = fs.readFileSync(path.join(root, 'src/components/ProjectAnalysisOverview.tsx'), 'utf8');
+  const route = fs.readFileSync(path.join(root, 'src/routes/index.tsx'), 'utf8');
+
+  assert.match(workspace, /aria-label=\{`Analysis for \$\{item\.reference\}`\}[\s\S]*?props\.onOpenAnalysis\?\.\(item\.id\)/,
+    'each project action forwards its stable project ID');
+  assert.match(sharedWorkspace, /onOpenAnalysis=\{onOpenAnalysis\}/,
+    'authenticated workspace forwards the action to the app route');
+  assert.match(route, /onOpenAnalysis=\{\(projectId\) => \{[\s\S]*setAnalysisProjectId\(projectId\)[\s\S]*setView\("analysis"\)/,
+    'the action navigates to the Project Analysis page with the selected ID');
+  assert.match(analysis, /initialProjectId=\{initialProjectId\}/,
+    'shared project analysis applies the initial project filter');
+  assert.match(analysis, /initialTab=\{initialTab\}/,
+    'shared project analysis carries the requested analysis tab');
+  assert.match(route, /setAnalysisInitialTab\("analysis"\)[\s\S]*setView\("analysis"\)/,
+    'the quick action opens the Readiness & Dependencies tab instead of defaulting to input authoring');
+  assert.match(overview, /const \[projectId, setProjectId\] = useState\(initialProjectId\)/,
+    'the canonical Analysis view initializes with that project selected');
 });
 
 test('legacy RecordForm keeps PRS editable and assigns a fixed HW stage without inventing a global approval', () => {

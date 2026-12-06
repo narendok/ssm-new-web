@@ -1,3 +1,4 @@
+import { createUuid } from "@/lib/id";
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -94,7 +95,7 @@ export function ProjectLifecycleConfiguration({
     };
     const signature = JSON.stringify(payload);
     if (retry.current?.signature !== signature)
-      retry.current = { signature, id: crypto.randomUUID() };
+      retry.current = { signature, id: createUuid() };
     try {
       await write({ data: { ...payload, requestId: retry.current.id } });
       retry.current = null;
@@ -121,7 +122,7 @@ export function ProjectLifecycleConfiguration({
     };
     const signature = JSON.stringify(payload);
     if (retry.current?.signature !== signature)
-      retry.current = { signature, id: crypto.randomUUID() };
+      retry.current = { signature, id: createUuid() };
     try {
       await decideCertification({ data: { ...payload, requestId: retry.current.id } });
       retry.current = null;

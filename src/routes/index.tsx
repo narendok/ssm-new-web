@@ -1,3 +1,6 @@
+import { getScenario } from "@/lib/lifecycle-scenarios";
+import { withS10DemoFeasibilitySources } from "@/lib/s10-demo-feasibility";
+import { createUuid } from "@/lib/id";
 import { configuredTicketGroups } from "@/lib/department-ticket-groups";
 import { validateApprovalProjectLink } from "@/lib/approval-master-links";
 import { ProjectMasterSpecSheet } from "@/components/ProjectMasterSpecSheet";
@@ -51,7 +54,7 @@ import { projectLifecycleContext, recordStageLabel } from "@/lib/lifecycle-recor
 import { SharedBusinessWorkspace } from "@/components/SharedBusinessWorkspace";
 import { SharedSupplierDirectoryWorkspace } from "@/components/SharedSupplierDirectoryWorkspace";
 import { SharedProcurementWorkspace } from "@/components/SharedProcurementWorkspace";
-import { SharedSupplyChainWorkspace } from "@/components/SharedSupplyChainWorkspace";
+import { SharedSupplyChainWorkspace, type SharedBomDraftContext } from "@/components/SharedSupplyChainWorkspace";
 import { SharedDecisionLog } from "@/components/SharedDecisionLog";
 import { SharedProjectAnalysis } from "@/components/SharedProjectAnalysis";
 import { scopeRecordDefaults } from "@/lib/record-form-defaults";
@@ -60,6 +63,7 @@ import { taskLane, sortTaskRecords, isTaskOverdue } from "@/lib/task-board";
 import { defaultDecisionLogs, type DecisionRecord } from "@/components/CompanyDirectoryAndLegalHub";
 import { ProjectAnalysisOverview } from "@/components/ProjectAnalysisOverview";
 import { useId } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ResponsiveFilterBar, CompactFilterSelect } from "@/components/ResponsiveFilterBar";
 import {
   Dialog,
@@ -86,7 +90,7 @@ import { SharedOperationalWorkspace } from "@/components/SharedOperationalWorksp
 import { SharedDocumentVault } from "@/components/SharedDocumentVault";
 import { registerSharedDocument } from "@/lib/shared-vault.functions";
 import { getSharedTestWorkspace, mutateSharedTestWorkspace } from "@/lib/shared-test.functions";
-import { mutateProjectInputs } from "@/lib/project-inputs.functions";
+import { getProjectInputs, mutateProjectInputs } from "@/lib/project-inputs.functions";
 import { PROJECT_INPUT_PARAMETERS } from "@/lib/project-inputs";
 import { importSharedSor, type SorImportRun } from "@/lib/sor-import-flow";
 import { SharedPortalSearch } from "@/components/SharedPortalSearch";
@@ -225,7 +229,7 @@ const ProjectLifecyclePlayerAndDetail = lazy(() =>
     default: module.ProjectLifecyclePlayerAndDetail,
   })),
 );
-import { draftType, buildDocumentDraft, type DraftSource } from "@/lib/document-draft";
+import { draftType, buildDocumentDraft, appendDraftSourceSection, type DraftSource, type PersistedDocumentDraftSnapshot } from "@/lib/document-draft";
 import { assertApprovalDecision } from "@/lib/approval-workflow";
 import { verifyStageTransition } from "@/lib/stage-gates";
 import { commitLatestState, patchRecord } from "@/lib/portal-store";
@@ -708,6 +712,7 @@ type ControlledFile = {
   audit_note: string;
 };
 type TeamMember = {
+  id?: string;
   name: string;
   area: Exclude<AreaId, "home" | "audit" | "rnd" | "stores" | "production" | "quality" | "people">;
   role: string;
@@ -3299,7 +3304,7 @@ const demoPortal = (): PortalState => {
     records: reconcileDemoProjectLifecycle(seeded.records),
   }) as PortalState;
 };
-const createId = () => crypto.randomUUID();
+const createId = createUuid;
 const now = () => new Date().toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
 const homeArea = areas[0];
 const findAreaDepartment = (departments: Department[], area: AreaId) => {
@@ -3584,11 +3589,11 @@ export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       { title: "SSM One — Northstar Mobility Systems · TEST" },
-      { name: "description", content: "Fictional TEST workspace for Northstar Mobility Systems." },
+      { name: "description", content: "Shared TEST workspace for Northstar Mobility Systems." },
       { property: "og:title", content: "SSM One — Northstar Mobility Systems · TEST" },
       {
         property: "og:description",
-        content: "Fictional TEST workspace and sample operations for Northstar Mobility Systems.",
+        content: "Shared TEST workspace for Northstar Mobility Systems.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -3599,10 +3604,14 @@ export const Route = createFileRoute("/")({
 
 function Portal() {
   const [portal, setPortal] = useState<PortalState | null>(null);
+  const allowLocalDemoPreview = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("demo") === "1";
   const getTestMembershipFn = useServerFn(getTestMembership);
   const loadSorWorkspace = useServerFn(getSharedTestWorkspace);
   const writeSorRecord = useServerFn(mutateSharedTestWorkspace);
   const writeSorInputs = useServerFn(mutateProjectInputs);
+  const registerSorDocument = useServerFn(registerSharedDocument);
+  const beginSorFileUpload = useServerFn(beginControlledDocumentUpload);
+  const finishSorFileUpload = useServerFn(completeControlledDocumentUpload);
   const sorRun = useRef<SorImportRun | null>(null);
   const [globalSorCustomers, setGlobalSorCustomers] = useState<Array<{id:string;code:string;name:string;status?:string}>>([]);
   const [testMembership, setTestMembership] = useState<TestMembership | null>(null);
@@ -3738,9 +3747,20 @@ function Portal() {
     | "hr_admin"
     | "smart_upload"
     | "decision_log"
-  >(() =>
-    initialPersona.kind === "lead" || initialPersona.kind === "member" ? "summary" : "queue",
-  );
+  >(() => {
+    const requestedExpenseId = typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search).get("expenseId")
+      : null;
+    if (requestedExpenseId) return "budgets";
+    const requestedWorkspace = typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search).get("workspace")
+      : null;
+    const departmentCode = (initialPersona.departmentId ?? "").trim().toUpperCase().replace(/[\s/_-]/g, "");
+    const canOpenHrManagement = initialPersona.kind === "admin" ||
+      (initialPersona.kind === "lead" && ["HR", "HROPS"].includes(departmentCode));
+    if (requestedWorkspace === "hr_admin" && canOpenHrManagement) return "hr_admin";
+    return initialPersona.kind === "lead" || initialPersona.kind === "member" ? "summary" : "queue";
+  });
   const utilityReturnView = useRef<typeof view>(view);
   const [selectedAssignee, setSelectedAssignee] = useState<string | null>(null);
   const allTeamMembers = useMemo(
@@ -3759,6 +3779,7 @@ function Portal() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const [globalSorOpen, setGlobalSorOpen] = useState(false);
   const [smartUploadOpen, setSmartUploadOpen] = useState(false);
+  const [smartRecordUploadRequested, setSmartRecordUploadRequested] = useState(false);
   const openGlobalSor = async () => {
     try {
       if (testMembership) {
@@ -3773,6 +3794,9 @@ function Portal() {
     }
   };
   const [analysisSourceId, setAnalysisSourceId] = useState<string | undefined>();
+  const [analysisProjectId, setAnalysisProjectId] = useState<string | undefined>();
+  const [analysisInitialTab, setAnalysisInitialTab] = useState<"analysis" | "inputs" | "scenarios">("analysis");
+  const [pendingSorFile, setPendingSorFile] = useState<File | undefined>();
   const [vaultDocumentId, setVaultDocumentId] = useState<string | undefined>();
   const [vaultProjectId, setVaultProjectId] = useState<string | undefined>();
   const [notice, setNotice] = useState<string | null>(null);
@@ -3795,6 +3819,7 @@ function Portal() {
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [syncHubOpen, setSyncHubOpen] = useState(false);
   const [draftHubOpen, setDraftHubOpen] = useState(false);
+  const [bomDraftContext, setBomDraftContext] = useState<SharedBomDraftContext | undefined>(undefined);
   const [documentUploadRequested, setDocumentUploadRequested] = useState(false);
   const [documentUploadType, setDocumentUploadType] = useState<UploadType>("FILE");
   const [documentUploadProfileId,setDocumentUploadProfileId]=useState<string|undefined>(undefined);
@@ -3814,9 +3839,11 @@ function Portal() {
   const [roleSamplesOpen, setRoleSamplesOpen] = useState(false);
   const [roleSampleNotice, setRoleSampleNotice] = useState("");
   const [darkMode, setDarkMode] = useState(true);
+  const themeInitialized = useRef(false);
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const [customerRegisterOpen, setCustomerRegisterOpen] = useState(false);
   const [loginModalOpen, setLoginModalOpen] = useState(() => mustPromptRole);
+  const [localLoginRequested, setLocalLoginRequested] = useState(false);
   const [feasibilityDispatchEnquiry, setFeasibilityDispatchEnquiry] =
     useState<EnquiryOpportunity | null>(null);
   const [directoryOpen, setDirectoryOpen] = useState(false);
@@ -3861,10 +3888,14 @@ function Portal() {
     setGlobalSearchQuery("");
   }, [departmentContext]);
   useEffect(() => {
-    const savedTheme = window.localStorage.getItem("XYZ Pvt Ltd-scms-theme");
-    setDarkMode(savedTheme !== "light");
-  }, []);
-  useEffect(() => {
+    // Read the stored preference before writing so a page reload cannot reset
+    // a user's light mode back to the default dark mode.
+    if (!themeInitialized.current) {
+      themeInitialized.current = true;
+      const savedTheme = window.localStorage.getItem("XYZ Pvt Ltd-scms-theme");
+      if (savedTheme !== null) setDarkMode(savedTheme !== "light");
+      return;
+    }
     window.localStorage.setItem("XYZ Pvt Ltd-scms-theme", darkMode ? "dark" : "light");
   }, [darkMode]);
   useEffect(() => {
@@ -4117,7 +4148,7 @@ function Portal() {
         : "home",
     );
     setDepartmentContext(null);
-    setView("queue");
+    setView(new URLSearchParams(window.location.search).has("expenseId") ? "budgets" : "queue");
     setSelectedId(null);
     const url = new URL(window.location.href);
     url.searchParams.delete("signedout");
@@ -4140,7 +4171,10 @@ function Portal() {
     const restore = async () => {
       const { data } = await supabase.auth.getSession();
       if (!data.session || !active) {
-        if (active) setTestAuthReady(true);
+        if (active) {
+          if (!allowLocalDemoPreview) setSignedOut(true);
+          setTestAuthReady(true);
+        }
         return;
       }
       try {
@@ -4168,16 +4202,21 @@ function Portal() {
       active = false;
       listener.subscription.unsubscribe();
     };
-  }, []);
+  }, [allowLocalDemoPreview]);
   if (!portal)
     return (
       <main className="grid min-h-screen place-items-center bg-background text-muted-foreground">
         Opening your portal…
       </main>
     );
+  const canUseLocalLogin = import.meta.env.DEV && allowLocalDemoPreview && portal.demoLoaded && !testMembership;
   const handleDemoLogin = (personaId: string, leadInfo: DepartmentCredential) => {
     const matched = personas.find((item) => item.id === personaId);
-    if (!matched || !portal.demoLoaded) return;
+    if (!matched || !canUseLocalLogin) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("signedout");
+    url.searchParams.set("role", matched.id);
+    window.history.replaceState({}, "", url.toString());
     setSignedOut(false);
     switchPersona(matched);
     window.localStorage.setItem(
@@ -4263,7 +4302,7 @@ function Portal() {
       setAdminProjectFilter("all");
       setDepartmentContext(null);
       setActiveArea("home");
-      setView(next.kind === "lead" || next.kind === "member" ? "summary" : "queue");
+      setView("queue");
     } else {
       const nextDepartment =
         next.kind === "lead" || next.kind === "member"
@@ -5504,11 +5543,17 @@ function Portal() {
     title: string;
     priority: "Low" | "Normal" | "High" | "Critical";
     assignee: string;
+    assigneeName?: string;
     projectId: string;
     dueDate: string;
     notes: string;
   }): Promise<boolean> => {
     if (persona.kind === "client") return false;
+    const selectedMember = allTeamMembers.find((member) =>
+      member.area === activeArea &&
+      ((member.id && member.id === taskData.assignee) || member.name === taskData.assigneeName || member.name === taskData.assignee),
+    );
+    if (!selectedMember) throw new Error("Choose an assignee from this department team.");
     const nextRef = `LOCAL-TASK-${activeArea.toUpperCase()}-${createId().slice(0, 8).toUpperCase()}`;
     const newTask: RecordItem = {
       id: createId(),
@@ -5523,7 +5568,8 @@ function Portal() {
       updatedAt: now(),
       notes: taskData.notes,
       fields: {
-        assignee: taskData.assignee,
+        assignee: selectedMember.name,
+        assigneeId: selectedMember.id ?? "",
         projectId: taskData.projectId,
         projectCode: taskData.projectId,
         dueDate: taskData.dueDate,
@@ -5534,7 +5580,7 @@ function Portal() {
       const members = [...(state.demoLoaded ? demoTeam : []), ...(state.teamMembers ?? [])];
       if (
         !taskData.title.trim() ||
-        !members.some((member) => member.area === activeArea && member.name === taskData.assignee)
+        !members.some((member) => member.area === activeArea && ((selectedMember.id && member.id === selectedMember.id) || member.name === selectedMember.name))
       )
         throw new Error("Choose an assignee from this department team.");
       if (
@@ -5553,7 +5599,7 @@ function Portal() {
     if (!saved) return false;
     log(
       "Task Created",
-      `Created task ${newTask.reference}: ${newTask.title} assigned to ${taskData.assignee}`,
+      `Created task ${newTask.reference}: ${newTask.title} assigned to ${selectedMember.name}`,
     );
     announce(`${newTask.reference} created and assigned.`);
     return true;
@@ -5707,6 +5753,12 @@ function Portal() {
       activeDepartmentScope === "sales" ||
       persona.kind === "admin",
   );
+  const analysisLocalRecords = persona.kind === "lead" || persona.kind === "member" ? leadRecords : activeRecords;
+  const analysisSample = !testMembership && portal.demoLoaded ? getScenario("S10") : undefined;
+  const analysisFixture = analysisSample
+    ? withS10DemoFeasibilitySources(analysisLocalRecords, analysisSample)
+        .find((record) => record.type === "Project" && record.fields["demoFixtureKey"] === analysisSample.fixtureKey)
+    : undefined;
   const scopedAlerts = portal.alerts.filter(
     (alert) =>
       persona.kind === "admin" ||
@@ -5837,20 +5889,21 @@ function Portal() {
           <p className="text-[11px] font-bold uppercase text-primary">TEST ONLY</p>
           <h1 className="mt-1 text-xl font-semibold">Signed out</h1>
           <p className="mt-3 text-sm text-muted-foreground">
-            Sign in with a provisioned TEST account. Browser-local demo records remain separate.
+            Sign in with your provisioned TEST account to load shared records and role permissions.
           </p>
           <button
             type="button"
             disabled={!testAuthReady}
-            onClick={() => setLoginModalOpen(true)}
+            onClick={() => { setLocalLoginRequested(false); setLoginModalOpen(true); }}
             className="mt-5 rounded border border-border px-4 py-2 text-sm disabled:opacity-50"
           >
             Sign in to TEST workspace
           </button>
+          {canUseLocalLogin && <button type="button" className="ml-2 mt-5 rounded border border-border px-4 py-2 text-sm" onClick={() => { setLocalLoginRequested(true); setLoginModalOpen(true); }}>Local test logins</button>}
         </section>
         <DepartmentLeadLoginModal
           isOpen={loginModalOpen}
-          demoMode={false}
+          demoMode={canUseLocalLogin && localLoginRequested}
           testMode
           currentPersonaId=""
           onClose={() => setLoginModalOpen(false)}
@@ -5865,7 +5918,7 @@ function Portal() {
       className={`${darkMode ? "dark" : ""} min-h-screen bg-background text-foreground transition-colors duration-200 motion-reduce:transition-none`}
     >
       <aside
-        className={`fixed inset-y-0 left-0 z-30 hidden border-r border-sidebar-border bg-sidebar p-3 transition-[width] duration-200 motion-reduce:transition-none lg:flex lg:flex-col ${sidebarExpanded ? "w-64" : "w-16"}`}
+        className={`fixed inset-y-0 left-0 z-30 hidden border-r border-sidebar-border bg-sidebar p-3 transition-[width] duration-200 motion-reduce:transition-none md:flex md:flex-col ${sidebarExpanded ? "w-64" : "w-16"}`}
       >
         <RoleAwareSidebar
           persona={persona}
@@ -5895,7 +5948,9 @@ function Portal() {
           }}
           onOpenCustomerRegister={() => setCustomerRegisterOpen(true)}
           onOpenAi4tLifecycle={() => openCurrentProjectLifecycle()}
-          onOpenProjectAnalysis={() => setView("analysis")}
+          onOpenProjectAnalysis={(section = "analysis") => { setAnalysisInitialTab(section); setView("analysis"); }}
+          analysisSection={analysisInitialTab}
+          showAnalysisScenarios={!testMembership}
           onOpenDrive={openDocuments}
           onOpenDraftHub={() => setDraftHubOpen(true)}
           onOpenDirectory={() => setDirectoryOpen(true)}
@@ -5938,14 +5993,14 @@ function Portal() {
         />
       </aside>
       <section
-        className={`min-h-screen transition-[padding] duration-200 motion-reduce:transition-none ${sidebarExpanded ? "lg:pl-64" : "lg:pl-16"}`}
+        className={`min-h-screen transition-[padding] duration-200 motion-reduce:transition-none ${sidebarExpanded ? "md:pl-64" : "md:pl-16"}`}
       >
         <header className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur">
-          <div className="flex min-h-14 items-center gap-1.5 px-3 sm:gap-2 md:px-5">
+          <div className="flex min-h-14 min-w-0 flex-wrap items-center gap-1.5 px-3 py-1.5 sm:gap-2 md:px-5">
             <button
               aria-label="Open menu"
               onClick={() => setMobileMenu(true)}
-              className="grid size-9 place-items-center rounded-lg border border-border bg-card transition-colors hover:bg-secondary lg:hidden"
+              className="grid size-9 place-items-center rounded-lg border border-border bg-card transition-colors hover:bg-secondary md:hidden"
             >
               <Menu className="size-4" />
             </button>
@@ -6011,11 +6066,12 @@ function Portal() {
                 )}
               </>
             )}
+            {canUseLocalLogin && <Action label="Local test logins" onClick={() => { setLocalLoginRequested(true); setLoginModalOpen(true); }} />}
             <PersonaSwitcher
               departments={configuredDepartments}
               persona={persona}
               onSelect={switchPersona}
-              onOpenAuth={() => setLoginModalOpen(true)}
+              onOpenAuth={() => { setLocalLoginRequested(canUseLocalLogin); setLoginModalOpen(true); }}
               onLogout={handleLogout}
               adminDepartment={adminDepartment}
               onAdminDepartmentChange={handleAdminDepartmentChange}
@@ -6185,6 +6241,7 @@ function Portal() {
               "approvals",
               "index",
               "pmss",
+              "sales_pipeline",
             ].includes(view) ? (
             <SharedOperationalWorkspace
               key={`${testMembership.membershipId}:${effectiveArea}:${view}`}
@@ -6197,9 +6254,24 @@ function Portal() {
               recordTypeFilter={recordTypeFilter}
               onClearRecordTypeFilter={() => setRecordTypeFilter(null)}
               onOpenTasks={() => setView("assignee")}
+              onOpenAnalysis={(projectId) => {
+                setAnalysisSourceId(undefined);
+                setAnalysisProjectId(projectId);
+                setAnalysisInitialTab("analysis");
+                setView("analysis");
+              }}
               onOpenApprovals={() => setView("approvals")}
+              onOpenSmartUpload={() => {
+                utilityReturnView.current = view;
+                setSmartUploadOpen(true);
+                setView("smart_upload");
+              }}
+              smartRecordUploadRequested={smartRecordUploadRequested}
+              onSmartRecordUploadRequestHandled={() => setSmartRecordUploadRequested(false)}
               onOpenInputs={(sourceId) => {
                 setAnalysisSourceId(sourceId);
+                setAnalysisProjectId(undefined);
+                setAnalysisInitialTab("inputs");
                 setView("analysis");
               }}
               onOpenVault={(documentId, projectId) => {
@@ -6310,8 +6382,10 @@ function Portal() {
                     [active.id]: scope as ProjectScope,
                   }))
                 }
-                onUpdateTaskAssignee={(id, assignee) => {
-                  void updateTask(id, { fields: { assignee } }, "Task reassigned");
+                onUpdateTaskAssignee={(id, assigneeId, displayName) => {
+                  const member = allTeamMembers.find((candidate) => candidate.area === activeArea && ((candidate.id || candidate.name) === assigneeId || candidate.name === displayName));
+                  const assignee = member?.name || displayName || assigneeId;
+                  void updateTask(id, { fields: { assigneeId: member?.id || assigneeId, assignee } }, `Task reassigned to ${assignee}`);
                 }}
                 onUpdateTaskStatus={(id, status) => {
                   const s = status === "Cancelled" ? "Archived" : status;
@@ -6395,6 +6469,14 @@ function Portal() {
               onClearRecordTypeFilter={() => setRecordTypeFilter(null)}
               onOpenInputs={(sourceId) => {
                 setAnalysisSourceId(sourceId);
+                setAnalysisProjectId(undefined);
+                setAnalysisInitialTab("inputs");
+                setView("analysis");
+              }}
+              onOpenAnalysis={(projectId) => {
+                setAnalysisSourceId(undefined);
+                setAnalysisProjectId(projectId);
+                setAnalysisInitialTab("analysis");
                 setView("analysis");
               }}
               onOpenAssetCatalog={() => setAssetCatalogOpen(true)}
@@ -6412,6 +6494,20 @@ function Portal() {
               approvals={portal.approvals
                 .map(approvalScope)
                 .filter((approval) => approvalInDepartment(approval, activeDepartmentScope))}
+              approvalPersona={persona}
+              approvalCurrentUser={persona.label}
+              approvalUserRole={
+                persona.kind === "admin"
+                  ? "Executive Admin"
+                  : persona.kind === "member"
+                    ? "Employee"
+                    : persona.kind === "lead"
+                      ? "Department Lead"
+                      : "Client"
+              }
+              onApproveApproval={handleApproveGate}
+              onRejectApproval={handleRejectGate}
+              onReturnApproval={handleReturnGate}
               team={allTeamMembers.filter((member) => member.area === activeDepartmentScope)}
               projectScope={projectScopes[active.id] ?? "all"}
               onProjectChange={(scope) =>
@@ -6474,7 +6570,7 @@ function Portal() {
               selectedProjectId={selectedProjectId}
               onSelectProject={setSelectedProjectId}
               onBack={() => navigate(activeArea)}
-              onOpenInputs={() => setView("analysis")}
+              onOpenInputs={() => { setAnalysisInitialTab("inputs"); setView("analysis"); }}
               onOpenRecord={(id) => {
                 const r = portal.records.find((r) => r.id === id);
                 if (r) openRecord(r);
@@ -6500,6 +6596,11 @@ function Portal() {
               <SharedProjectAnalysis
                 membership={testMembership}
                 initialSourceId={analysisSourceId}
+                initialProjectId={analysisProjectId}
+                initialTab={analysisInitialTab}
+                onShowProgress={(id) => { setAnalysisSourceId(undefined); setAnalysisProjectId(id); setAnalysisInitialTab("analysis"); }}
+                initialSorFile={pendingSorFile}
+                onInitialSorFileConsumed={()=>setPendingSorFile(undefined)}
                 onOpenProject={(project) => {
                   setSelectedProjectId(project.reference);
                   if (persona.kind === "admin") setSelectedId(project.id);
@@ -6513,24 +6614,29 @@ function Portal() {
               />
             ) : (
               <ProjectAnalysisOverview
-                key={`${persona.id}:${analysisSourceId ?? ""}`}
-                projects={
-                  persona.kind === "lead" || persona.kind === "member"
-                    ? leadProjects
-                    : selectableProjects
-                }
-                records={
-                  persona.kind === "lead" || persona.kind === "member" ? leadRecords : activeRecords
-                }
+                key={`${persona.id}:${analysisProjectId ?? "all"}:${analysisSourceId ?? ""}:${analysisInitialTab}`}
+                initialProjectId={analysisProjectId}
+                initialTab={analysisInitialTab}
+                onShowProgress={(id) => { setAnalysisSourceId(undefined); setAnalysisProjectId(id); setAnalysisInitialTab("analysis"); }}
+                projects={analysisFixture
+                  ? [...(persona.kind === "lead" || persona.kind === "member" ? leadProjects : selectableProjects).filter((project) => project.id !== analysisFixture.id), analysisFixture]
+                  : persona.kind === "lead" || persona.kind === "member" ? leadProjects : selectableProjects}
+                sampleProjectId={analysisFixture?.id}
+                onOpenSampleRequirements={(id) => { setAnalysisSourceId(undefined); setAnalysisProjectId(id); setAnalysisInitialTab("inputs"); }}
+                records={analysisLocalRecords}
                 documents={scopedDocuments}
-                renderProjectInputs={(projectId) => (
+                viewerDepartmentCode={persona.kind === "lead" || persona.kind === "member" ? effectiveArea.toUpperCase() : undefined}
+                canSwitchAnalysisDepartment={persona.kind === "admin"}
+                renderProjectInputs={(projectId, openAnalysis) => (
                   <ProjectInputsWorkspace
                     key={projectId === "all" ? (analysisSourceId ?? projectId) : projectId}
+                    membership={testMembership ?? undefined}
                     sources={
                       (persona.kind === "lead" || persona.kind === "member"
                         ? leadRecords
                         : activeRecords) as any
                     }
+                    onOpenAnalysis={openAnalysis}
                     initialSourceId={
                       projectId === "all" ? (analysisSourceId ?? projectId) : projectId
                     }
@@ -6562,6 +6668,11 @@ function Portal() {
               initialUploadProfileId={documentUploadProfileId}
               initialUploadDepartmentCode={documentUploadDepartmentCode}
               onUploadOpenConsumed={() => setDocumentUploadRequested(false)}
+              onOpenRequirements={(sourceId,sourceFile)=>{
+                setAnalysisSourceId(sourceId);
+                setPendingSorFile(sourceFile);
+                setView("analysis");
+              }}
               renderLibrary={(library) => (
                 <HardwareDeliverablesDrive
                   documents={library.documents}
@@ -6808,6 +6919,12 @@ function Portal() {
                 setView("records");
               }}
               onOpenOrders={() => setView("orders")}
+              onOpenApprovals={() => setView("approvals")}
+              onOpenDraftHub={(projectReference, context) => {
+                setDraftHubOpen(true);
+                setBomDraftContext(context);
+                if (projectReference) setProjectScopes((current) => ({ ...current, [effectiveArea]: projectReference }));
+              }}
             />
           ) : view === "orders" ||
             view === "quotations" ||
@@ -6914,6 +7031,7 @@ function Portal() {
               membership={testMembership}
               departmentScopeCode={Object.entries(DEPARTMENT_MODULES).find(([, area]) => area === activeDepartmentScope)?.[0] || testMembership.departmentCode || null}
               adminAllDepartments={persona.kind === "admin" && adminDepartment === "all"}
+              onOpenBudgets={() => setView("budgets")}
             />
           ) : view === "budgets" ? (
             <DepartmentBudgetsWorkspace
@@ -6941,6 +7059,11 @@ function Portal() {
             />
           ) : view === "tickets" ? (
             <ServiceTicketsWorkspace
+              projects={selectableProjects.map((project) => ({
+                id: project.id,
+                reference: project.reference,
+                title: project.title,
+              }))}
               departmentOptions={portal.departments
                 .filter((d) => d.active)
                 .map((d) => ({ code: departmentCode(d.code), name: d.name }))}
@@ -6951,7 +7074,7 @@ function Portal() {
               )}
               tickets={portal.serviceTickets ?? INITIAL_SERVICE_TICKETS}
               currentUser={{
-                role: persona.kind === "admin" ? "admin" : (persona.departmentId ?? "staff"),
+                role: persona.kind === "admin" ? "admin" : persona.kind === "lead" ? "department_lead" : persona.kind,
                 name: persona.person.split(" · ")[0] ?? persona.label,
                 email: `${persona.id.toLowerCase()}@hexenselabs.com`,
                 department: persona.departmentId,
@@ -7050,6 +7173,7 @@ function Portal() {
               renderProjectInputs={(projectId) => (
                 <ProjectInputsWorkspace
                   key={projectId}
+                  membership={testMembership ?? undefined}
                   sources={activeRecords as any}
                   initialSourceId={projectId}
                 />
@@ -7066,6 +7190,7 @@ function Portal() {
               departmentContext={departmentContext}
               onNavigate={navigate}
               onAdmin={() => setModal("admin")}
+          onCreate={() => handleOpenCreate("Task")}
               onReturnGlobal={() => {
                 setDepartmentContext(null);
                 setPersona(personas[0] ?? persona);
@@ -7278,7 +7403,7 @@ function Portal() {
           )}
         </div>
       </section>
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-border bg-background/95 px-1 pb-[max(.5rem,env(safe-area-inset-bottom))] pt-1 backdrop-blur lg:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-border bg-background/95 px-1 pb-[max(.5rem,env(safe-area-inset-bottom))] pt-1 backdrop-blur md:hidden">
         {(persona.kind === "lead" || persona.kind === "member") && persona.departmentId ? (
           <>
             <button
@@ -7366,7 +7491,9 @@ function Portal() {
           view={view}
           onOpenCustomerRegister={() => setCustomerRegisterOpen(true)}
           onOpenAi4tLifecycle={() => openCurrentProjectLifecycle()}
-          onOpenProjectAnalysis={() => setView("analysis")}
+          onOpenProjectAnalysis={(section = "analysis") => { setAnalysisInitialTab(section); setView("analysis"); }}
+          analysisSection={analysisInitialTab}
+          showAnalysisScenarios={!testMembership}
           onOpenDrive={openDocuments}
           onOpenDraftHub={() => setDraftHubOpen(true)}
           onOpenDirectory={() => setDirectoryOpen(true)}
@@ -7380,7 +7507,6 @@ function Portal() {
           onOpenWizard={() => setModal("wizard")}
           onOpenAssetCatalog={() => setAssetCatalogOpen(true)}
           onOpenApprovals={() => setView("approvals")}
-              onOpenTasks={() => setView("assignee")}
           onOpenBudgets={() => setView("budgets")}
           onOpenProfile={() => setView("profile")}
           onOpenCommunication={() => setView("communication")}
@@ -7643,7 +7769,7 @@ function Portal() {
       )}
       <DepartmentLeadLoginModal
         isOpen={loginModalOpen}
-        demoMode={false}
+        demoMode={canUseLocalLogin && localLoginRequested}
         testMode
         onClose={() => setLoginModalOpen(false)}
         currentPersonaId={testMembership?.role === "member" ? "" : persona.id}
@@ -7675,6 +7801,11 @@ function Portal() {
         open={smartUploadOpen && view === "smart_upload"}
         fullPage
         sidebarExpanded={sidebarExpanded}
+        onStartRecordUpload={testMembership ? () => {
+          setSmartUploadOpen(false);
+          setView("records");
+          setSmartRecordUploadRequested(true);
+        } : undefined}
         onClose={() => {
           setSmartUploadOpen(false);
           setView(utilityReturnView.current);
@@ -7700,7 +7831,7 @@ function Portal() {
             setGlobalSorOpen(false);
             sorRun.current = null;
           }}
-          onImportSor={async (parsedSor) => {
+          onImportSor={async (parsedSor, sourceFile) => {
             if (testMembership) {
               if (
                 testMembership.isClient ||
@@ -7717,7 +7848,7 @@ function Portal() {
               );
               sorRun.current ||= {
                 signature: JSON.stringify(parsedSor),
-                recordRequest: crypto.randomUUID(),
+                recordRequest: createUuid(),
                 approvalRequests: {},
               };
               const sourceId = await importSharedSor(
@@ -7746,10 +7877,52 @@ function Portal() {
                     }),
                 },
               );
+              let originalAttached = false;
+              let attachmentNote = "";
+              if (sourceFile) {
+                try {
+                  const salesDepartmentId = departmentIds["SAL"] || "";
+                  if (!salesDepartmentId) throw new Error("Sales department is unavailable for the source link.");
+                  const digest = await crypto.subtle.digest("SHA-256", await sourceFile.arrayBuffer());
+                  const checksum = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+                  sorRun.current!.sourceDocumentRequestId ||= createUuid();
+                  const document = await registerSorDocument({ data: {
+                    requestId: sorRun.current!.sourceDocumentRequestId!,
+                    payload: {
+                      title: `SOR · ${parsedSor.projectTitle}`.slice(0, 300),
+                      documentType: "Customer SOR",
+                      scope: "internal",
+                      departmentId: salesDepartmentId,
+                      recordId: sourceId,
+                    },
+                  } });
+                  const upload = await beginSorFileUpload({ data: {
+                    documentId: document.id, revision: "01", name: sourceFile.name,
+                    contentType: sourceFile.type || "application/octet-stream",
+                    sizeBytes: sourceFile.size, checksum,
+                  } });
+                  if (!upload.duplicate && upload.signedUploadUrl) {
+                    const response = await fetch(upload.signedUploadUrl, {
+                      method: "PUT", headers: { "Content-Type": sourceFile.type || "application/octet-stream" }, body: sourceFile,
+                    });
+                    if (!response.ok) throw new Error("The private source upload did not complete.");
+                  }
+                  await finishSorFileUpload({ data: { fileId: upload.file.id } });
+                  originalAttached = true;
+                } catch (cause) {
+                  attachmentNote = ` The Opportunity and inputs were saved, but the original file was not confirmed in private storage: ${cause instanceof Error ? cause.message : "upload failed"}`;
+                }
+              }
+              if (sourceFile && !originalAttached) {
+                // Keep the modal, source File, and stable import request IDs alive.
+                // Retrying the unchanged draft reuses the Opportunity, sheet,
+                // department-review IDs, document request, and file checksum.
+                throw new Error(`${attachmentNote.trim()} Keep this SOR open and retry the same import to attach its original without creating another Opportunity.`);
+              }
               sorRun.current = null;
               setAnalysisSourceId(sourceId);
               announce(
-                "Opportunity, draft inputs and selected department review requests saved to your shared account. No project was created.",
+                `Opportunity, draft inputs and selected department review requests saved to your shared account.${sourceFile ? (originalAttached ? " Original SOR is attached privately to that Opportunity." : attachmentNote) : " No source file was selected."} No project was created.`,
               );
               setView("analysis");
               return;
@@ -7816,7 +7989,7 @@ function Portal() {
         )}
       {draftHubOpen && persona.kind !== "client" && (
         <AutoDraftHub
-          onClose={() => setDraftHubOpen(false)}
+          onClose={() => { setDraftHubOpen(false); setBomDraftContext(undefined); }}
           departmentScope={
             persona.kind === "lead" || persona.kind === "member"
               ? departmentCode(persona.departmentId)
@@ -7832,13 +8005,50 @@ function Portal() {
                 ? selectedProjectId
                 : undefined
           }
-          readOnlyReason={
-            testMembership
-              ? "Save drafts through the authenticated shared document workflow. This template preview does not write into TEST storage."
-              : undefined
-          }
-          onSaveDraft={(draft, body) => {
-            return update((state) => {
+          bomContext={bomDraftContext}
+          membership={testMembership ?? undefined}
+          onSaveDraft={async (draft, body, snapshot) => {
+            if (testMembership) {
+              if (!snapshot.requirementBaseline) {
+                throw new Error("Approve and lock this project's requirements baseline before saving a project auto-draft.");
+              }
+              const workspace = await loadSorWorkspace();
+              const sharedProject = workspace.records.find(
+                (record) => record.record_type === "Project" && record.reference === draft.project,
+              );
+              if (!sharedProject) throw new Error("This project is not available in the authenticated shared workspace.");
+              const sourceRecordId = snapshot.sourceRecordId ?? sharedProject.id;
+              const sourceRecord = workspace.records.find((record) => record.id === sourceRecordId);
+              if (!sourceRecord) throw new Error("The selected source record is not available in the authenticated shared workspace.");
+              if (snapshot.bomSource && (sourceRecord.record_type !== "BOM"
+                || sourceRecord.reference !== snapshot.bomSource.reference
+                || sourceRecord.fields["projectId"] !== sharedProject.id
+                || sourceRecord.fields["revision"] !== snapshot.bomSource.revision
+                || (snapshot.bomSource.updatedAt && sourceRecord.updated_at !== snapshot.bomSource.updatedAt))) {
+                throw new Error("The saved BOM source changed after this draft was opened. Reopen the current BOM before saving its document.");
+              }
+              if (!snapshot.bomSource && sourceRecord.id !== sharedProject.id) {
+                throw new Error("A project document draft must be linked to its selected Project source.");
+              }
+              const department = workspace.departments.find(
+                (item) => departmentCode(item.code) === departmentCode(draft.department),
+              );
+              if (!department) throw new Error(`Shared ${draft.department} department is unavailable for document ownership.`);
+              const saved = await registerSorDocument({ data: {
+                requestId: createUuid(),
+                payload: {
+                  title: draft.title.slice(0, 300),
+                  documentType: (draft.templateType || "Controlled project document").slice(0, 100),
+                  scope: draft.populatedDraft?.isClientDeliverable ? "client" : "internal",
+                  departmentId: department.id,
+                  recordId: sourceRecordId,
+                  projectId: sharedProject.id,
+                  draftSnapshot: snapshot as unknown as Record<string, import("@/lib/shared-vault.functions").SerializableJson>,
+                },
+              } });
+              return saved.reference;
+            }
+            await update((state) => {
               const draftOwner =
                 persona.kind === "lead" || persona.kind === "member"
                   ? departmentContext || persona.departmentId || ""
@@ -7861,7 +8071,7 @@ function Portal() {
                 url: existing?.url ?? "",
                 part: draft.documentId,
                 revision: "00",
-                draftSnapshot: buildDocumentDraft(
+                draftSnapshot: draft.populatedDraft ?? buildDocumentDraft(
                   draft.title,
                   draft.documentId,
                   { reference: draft.documentId, fields: {}, notes: body },
@@ -7889,6 +8099,7 @@ function Portal() {
                   : [saved, ...state.documents],
               };
             });
+            return draft.documentId;
           }}
           settings={portal.templateSettings ?? defaultTemplateSettings()}
           onOpenPrintable={setPrintTemplate}
@@ -8644,6 +8855,7 @@ function CommandCenter({
   portal,
   departmentContext,
   onNavigate,
+  onCreate,
   onAdmin,
   onReturnGlobal,
   onRunRfq,
@@ -8662,6 +8874,7 @@ function CommandCenter({
   portal: PortalState;
   departmentContext: string | null;
   onNavigate: (area: AreaId) => void;
+  onCreate: () => void;
   onAdmin: () => void;
   onReturnGlobal: () => void;
   onRunRfq: () => void;
@@ -9449,7 +9662,9 @@ const autoDraftTemplates = [
 
   // Hardware Engineering (EHW)
   ["Product Requirement Spec", "HLPL-SLCT-EHW-PRS-01", "EHW"],
+  ["Tentative BOM Review Pack", "HLPL-SLCT-EHW-BOM-TENTATIVE-01", "EHW"],
   ["Production BOM Cost Tracker", "HLPL-SLCT-EHW-BOM-01", "EHW"],
+  ["Released BOM Baseline Record", "HLPL-SLCT-EHW-BOM-RELEASE-01", "EHW"],
   ["Hardware DFMEA", "HLPL-SLCT-EHW-DFMEA-01", "EHW"],
   ["Hardware Bring-Up & Power-On SOP", "HLPL-SLCT-EHW-BRINGUP-SOP-01", "EHW"],
   ["Hardware Bring-Up & Smoke Test Report", "HLPL-SLCT-EHW-BRINGUP-01", "EHW"],
@@ -9516,7 +9731,8 @@ function AutoDraftHub({
   projects,
   onSaveDraft,
   initialProject,
-  readOnlyReason,
+  bomContext,
+  membership,
   settings = defaultTemplateSettings(),
   onOpenPrintable,
   onOpenSettings,
@@ -9526,29 +9742,98 @@ function AutoDraftHub({
   onClose: () => void;
   departmentScope?: string | undefined;
   projects: RecordItem[];
-  onSaveDraft: (draft: PrintableDocument, body: string) => Promise<boolean>;
+  onSaveDraft: (draft: PrintableDocument, body: string, snapshot: PersistedDocumentDraftSnapshot) => Promise<string | null>;
   initialProject?: string | undefined;
-  readOnlyReason?: string | undefined;
+  bomContext?: SharedBomDraftContext | undefined;
+  membership?: TestMembership | undefined;
   settings?: TemplateSettings;
   onOpenPrintable?: (document: PrintableDocument) => void;
   onOpenSettings?: () => void;
   templateBodies: Record<string, string>;
   onTemplateBodiesChange: (templates: Record<string, string>) => void;
 }) {
+  const loadSharedWorkspace = useServerFn(getSharedTestWorkspace);
+  const loadRequirementSheets = useServerFn(getProjectInputs);
+  const sharedWorkspaceQuery = useQuery({
+    queryKey: ["auto-draft-project-source", membership?.organizationId, membership?.membershipId],
+    queryFn: () => loadSharedWorkspace(),
+    enabled: Boolean(membership),
+    retry: false,
+  });
+  const requirementSheetsQuery = useQuery({
+    queryKey: ["auto-draft-locked-requirements", membership?.organizationId, membership?.membershipId],
+    queryFn: () => loadRequirementSheets(),
+    enabled: Boolean(membership),
+    retry: false,
+  });
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
   const [savedDraft, setSavedDraft] = useState<string | null>(null);
   const scopedTemplates = autoDraftTemplates.filter(
     (template) => !departmentScope || departmentCode(template[2].split("/")[0]) === departmentScope ||
       template[1] === "HLPL-SLCT-DOC-SOP-01" || template[1] === "HLPL-SLCT-DOC-WI-01",
-  );
+  ).filter((template) => !bomContext || (bomContext.bom.lifecycle === "released"
+    ? template[1] === "HLPL-SLCT-EHW-BOM-RELEASE-01"
+    : template[1] === "HLPL-SLCT-EHW-BOM-TENTATIVE-01"));
   const [selected, setSelected] = useState<(typeof autoDraftTemplates)[number] | null>(null);
+  const [draftBody, setDraftBody] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (!bomContext) return;
+    const matching = scopedTemplates[0];
+    if (matching) {
+      setSelected(matching);
+      setDraftBody(undefined);
+    }
+  }, [bomContext?.bom.recordId, bomContext?.bom.lifecycle]);
   const [project, setProject] = useState(
     projects.some((p) => p.reference === initialProject)
       ? initialProject!
       : (projects[0]?.reference ?? ""),
   );
   const projectRecord = projects.find((record) => record.reference === project);
+  const sharedProject = sharedWorkspaceQuery.data?.records.find(
+    (record) => record.record_type === "Project" && record.reference === project,
+  );
+  const lockedRequirementSheet = (requirementSheetsQuery.data?.sheets ?? [])
+    .filter((sheet) => sheet.project_record_id === sharedProject?.id && sheet.status === "Approved")
+    .sort((left, right) => right.version - left.version)[0];
+  const isBomDraft = Boolean(selected?.[1].includes("-BOM-"));
+  const defaultDraftBody = selected ? templateBlueprint(selected[0], selected[1]) : "";
+  const activeDraftBody = draftBody ?? (selected ? templateBodies[selected[0]] ?? defaultDraftBody : "");
+  const lockedRequirementRows = lockedRequirementSheet
+    ? Object.entries(lockedRequirementSheet.parameter_values).flatMap(([id, value]) => {
+        const finalValue = value.finalValue.trim();
+        if (!finalValue) return [];
+        const parameter = [...PROJECT_INPUT_PARAMETERS, ...lockedRequirementSheet.custom_parameters].find((item) => item.id === id);
+        return [[parameter?.label ?? id, finalValue, `Customer Requirements ${lockedRequirementSheet.id} · Rev ${lockedRequirementSheet.revision} · locked`]];
+      })
+    : [];
+  const bomSourceRows = bomContext
+    ? [
+        ["BOM source", `${bomContext.bom.reference} · ${bomContext.bom.title}`, `Record ${bomContext.bom.recordId} · Rev ${bomContext.bom.revision} · ${bomContext.bom.lifecycle}`],
+        ...bomContext.bom.lines.map((line) => [
+          `${line.part} · ${line.quantity} ${line.unit}`,
+          `Part ID ${line.partId}${line.mpn ? ` · MPN ${line.mpn}` : ""}${line.referenceDesignator ? ` · Ref ${line.referenceDesignator}` : ""}`,
+          line.requirement ? `Linked requirement · ${line.requirement}` : "Canonical Inventory selection",
+        ]),
+      ]
+    : [];
+  const baseGeneratedDraft = selected
+    ? buildDocumentDraft(
+        selected[0],
+        selected[1],
+        { reference: lockedRequirementSheet?.id ?? selected[1], fields: {} },
+        projectRecord ? { reference: projectRecord.reference, fields: projectRecord.fields } : undefined,
+        draftType(selected[0], selected[1]),
+      )
+    : undefined;
+  const generatedDraft = baseGeneratedDraft
+    ? appendDraftSourceSection(
+        appendDraftSourceSection(baseGeneratedDraft, `Locked Customer Requirements · Rev ${lockedRequirementSheet?.revision ?? "not linked"}`, lockedRequirementRows),
+        `Linked BOM · ${bomContext?.bom.reference ?? "not selected"} · Rev ${bomContext?.bom.revision ?? "—"}`,
+        bomSourceRows,
+      )
+    : undefined;
   const profile = {
     customer: projectRecord?.fields["customer"] || "Customer not provided",
     quantity: projectRecord?.fields["quantity"] || "Quantity not provided",
@@ -9574,7 +9859,7 @@ function AutoDraftHub({
         {scopedTemplates.map((template) => (
           <button
             key={template[1]}
-            onClick={() => setSelected(template)}
+            onClick={() => { setSelected(template); setDraftBody(undefined); }}
             className="flex items-center gap-3 border border-border bg-card px-3 py-3 text-left transition-colors hover:border-steel/50 hover:bg-secondary"
           >
             <FileText className="size-4 shrink-0 text-steel" />
@@ -9589,24 +9874,38 @@ function AutoDraftHub({
         ))}
       </div>
       <div className="mt-5 max-w-md">
-        <CompactFilterSelect
-          label="Project document baseline"
-          shortLabel="Project"
-          icon={Layers}
-          value={project}
-          onChange={(value) => {
-            setProject(value);
-            setSavedDraft(null);
-          }}
-          options={projects.map((record) => ({
-            value: record.reference,
-            label: `${record.reference} · ${record.title}`,
-          }))}
-        />
+        {bomContext ? (
+          <div aria-label="Project document baseline" className="rounded-lg border border-border bg-muted/20 px-3 py-2.5">
+            <span className="block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Project document baseline · fixed to saved BOM</span>
+            <span className="mt-1 block text-sm font-medium text-foreground">{projectRecord?.reference ?? project} · {projectRecord?.title ?? "Project unavailable"}</span>
+            <span className="mt-0.5 block text-[10px] text-muted-foreground">BOM {bomContext.bom.reference} · source record {bomContext.bom.recordId}</span>
+          </div>
+        ) : (
+          <CompactFilterSelect
+            label="Project document baseline"
+            shortLabel="Project"
+            icon={Layers}
+            value={project}
+            onChange={(value) => {
+              setProject(value);
+              setSavedDraft(null);
+            }}
+            options={projects.map((record) => ({
+              value: record.reference,
+              label: `${record.reference} · ${record.title}`,
+            }))}
+          />
+        )}
       </div>
-      {readOnlyReason && (
+      {membership && (
         <p role="status" className="mt-3 text-xs text-muted-foreground">
-          {readOnlyReason}
+          {requirementSheetsQuery.isPending || sharedWorkspaceQuery.isPending
+            ? "Checking the shared project and frozen requirements baseline…"
+            : requirementSheetsQuery.isError || sharedWorkspaceQuery.isError
+              ? "Shared baseline could not be verified. Saving this project draft is blocked until the shared source is available."
+              : lockedRequirementSheet
+                ? `Shared source locked · Requirements Rev ${lockedRequirementSheet.revision}, version ${lockedRequirementSheet.version}. Save creates an unissued Vault draft linked to this project.`
+                : "Freeze and approve this project’s Customer Requirements baseline before saving a shared auto-draft."}
         </p>
       )}
       {saveError && (
@@ -9616,8 +9915,8 @@ function AutoDraftHub({
       )}
       {savedDraft && (
         <p role="status" className="mt-4 text-sm">
-          Local draft saved: {savedDraft}. Available in department documents after refresh; not
-          issued or cloud-synced.
+          {membership ? "Shared unissued draft registered in Vault" : "Local draft saved"}: {savedDraft}.
+          {membership ? " It remains a Draft and has not been approved or issued." : " Available in department documents after refresh; not cloud-synced."}
         </p>
       )}
       {selected && (
@@ -9633,13 +9932,13 @@ function AutoDraftHub({
           </div>
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
             <DocumentField
-              label="Document ID"
+              label="Template ID"
               value={createPrintableDocument(selected, settings, project).documentId}
             />
-            <DocumentField label="Project" value={`${project} · DEMO`} />
+            <DocumentField label="Project" value={membership ? `${sharedProject?.reference ?? project} · Shared TEST` : `${project} · DEMO`} />
             <DocumentField label="Revision" value="00 · next draft revision" />
             <DocumentField label="Classification" value="Internal · controlled draft" />
-            <DocumentField label="Owner" value={`${selected[2]} · DEMO owner`} />
+            <DocumentField label="Template owner" value={membership ? selected[2] : `${selected[2]} · DEMO owner`} />
             <DocumentField label="Approval" value="Human approval required" />
           </div>
           <p className="mt-4 text-sm leading-6 text-muted-foreground">
@@ -9649,23 +9948,25 @@ function AutoDraftHub({
           <label className="mt-4 block font-mono text-[10px] font-semibold uppercase tracking-[.1em] text-muted-foreground">
             Editable template content
             <textarea
-              value={templateBodies[selected[0]] ?? templateBlueprint(selected[0], selected[1])}
-              onChange={(event) =>
-                onTemplateBodiesChange({ ...templateBodies, [selected[0]]: event.target.value })
-              }
+              value={activeDraftBody}
+              onChange={(event) => {
+                if (isBomDraft && bomContext) setDraftBody(event.target.value);
+                else onTemplateBodiesChange({ ...templateBodies, [selected[0]]: event.target.value });
+              }}
               className="mt-2 min-h-28 w-full rounded-lg border border-input bg-background p-3 text-sm font-normal normal-case text-foreground"
             />
           </label>
           <div className="mt-5 flex flex-wrap gap-2">
             <Action
-              label="Save local draft"
+              label={membership ? "Save shared draft" : "Save local draft"}
               primary
+              disabled={Boolean(membership && (!lockedRequirementSheet || requirementSheetsQuery.isPending || requirementSheetsQuery.isError || sharedWorkspaceQuery.isPending || sharedWorkspaceQuery.isError || !sharedProject))}
               onClick={async () => {
                 if (saving) return;
                 setSaveError("");
                 setSavedDraft(null);
-                if (readOnlyReason) {
-                  setSaveError(readOnlyReason);
+                if (membership && !lockedRequirementSheet) {
+                  setSaveError("Approve and lock this project's Customer Requirements baseline before saving a project auto-draft.");
                   return;
                 }
                 if (!projectRecord) {
@@ -9674,12 +9975,47 @@ function AutoDraftHub({
                 }
                 setSaving(true);
                 try {
-                  const draft = createPrintableDocument(selected, settings, project);
-                  const saved = await onSaveDraft(
-                    draft,
-                    templateBodies[selected[0]] ?? templateBlueprint(selected[0], selected[1]),
-                  );
-                  if (saved) setSavedDraft(draft.documentId);
+                  if (!generatedDraft) throw new Error("Choose a configured document template first.");
+                  const generated = generatedDraft;
+                  const sections = generated.sections.map((section) => ({ title: section.title, rows: section.rows }));
+                  const persistedSnapshot: PersistedDocumentDraftSnapshot = {
+                    templateType: generated.type ?? draftType(selected[0], selected[1]) ?? null,
+                    templateVersion: generated.templateVersion,
+                    catalogueFamilyId: generated.catalogueFamilyId,
+                    sourceRecordId: membership ? (isBomDraft && bomContext ? bomContext.bom.recordId : sharedProject?.id ?? null) : null,
+                    projectRecordId: membership ? (sharedProject?.id ?? null) : null,
+                    sourceReference: lockedRequirementSheet?.source_record_id ?? null,
+                    projectReference: sharedProject?.reference ?? projectRecord?.reference ?? null,
+                    projectPhase: typeof projectRecord?.fields["companyPhase"] === "string" ? projectRecord.fields["companyPhase"] : null,
+                    projectStage: typeof projectRecord?.fields["currentStage"] === "string" ? projectRecord.fields["currentStage"] : null,
+                    classification: generated.snapshot.classification,
+                    releaseStatus: "Unissued",
+                    completionPercentage: generated.completionPercentage,
+                    missingFields: generated.missingFields,
+                    sections,
+                    ...(lockedRequirementSheet ? { requirementBaseline: {
+                      sheetId: lockedRequirementSheet.id,
+                      sourceRecordId: lockedRequirementSheet.source_record_id,
+                      projectRecordId: lockedRequirementSheet.project_record_id ?? sharedProject?.id ?? "",
+                      revision: lockedRequirementSheet.revision,
+                      version: lockedRequirementSheet.version,
+                      scope: lockedRequirementSheet.scope,
+                    } } : {}),
+                    ...(isBomDraft && bomContext ? { bomSource: {
+                      recordId: bomContext.bom.recordId,
+                      reference: bomContext.bom.reference,
+                      revision: bomContext.bom.revision,
+                      lifecycle: bomContext.bom.lifecycle,
+                      updatedAt: bomContext.bom.updatedAt,
+                    } } : {}),
+                    documentBody: activeDraftBody,
+                  };
+                  if (new TextEncoder().encode(JSON.stringify(persistedSnapshot)).length > 9500) {
+                    throw new Error("This draft exceeds the shared Vault snapshot limit. Shorten the draft content before saving.");
+                  }
+                  const draft = { ...createPrintableDocument(selected, settings, project), populatedDraft: generated };
+                  const savedReference = await onSaveDraft(draft, activeDraftBody, persistedSnapshot);
+                  if (savedReference) setSavedDraft(savedReference);
                   else setSaveError("Draft was not saved; your preview remains open.");
                 } catch (e) {
                   setSaveError(e instanceof Error ? e.message : "Draft could not be saved.");
@@ -9691,8 +10027,10 @@ function AutoDraftHub({
             <Action
               label="Full Document Viewer & Print"
               onClick={() => {
-                if (onOpenPrintable)
-                  onOpenPrintable(createPrintableDocument(selected, settings, project));
+                if (onOpenPrintable) {
+                  if (!generatedDraft) return;
+                  onOpenPrintable({ ...createPrintableDocument(selected, settings, project), populatedDraft: generatedDraft });
+                }
               }}
             />
             {onOpenSettings && (
@@ -11375,6 +11713,7 @@ function DepartmentWorkspace({
         title: string;
         priority: Priority;
         assignee: string;
+        assigneeName?: string;
         projectId: string;
         dueDate: string;
         notes: string;
@@ -11440,11 +11779,13 @@ function DepartmentWorkspace({
       teamMembers={teamForThisDept}
       projectScope={projectScope}
       onProjectScopeChange={(scope) => onProjectScopeChange(scope as ProjectScope)}
-      onUpdateTaskAssignee={(taskId, newAssignee) => {
+      onUpdateTaskAssignee={(taskId, newAssignee, displayName) => {
+        const member = teamForThisDept.find((candidate) => (candidate.id || candidate.name) === newAssignee || candidate.name === displayName);
+        const assignee = member?.name || displayName || newAssignee;
         onUpdateTask?.(
           taskId,
-          { fields: { assignee: newAssignee } },
-          `Task reallocated to ${newAssignee}`,
+          { fields: { assigneeId: member?.id || newAssignee, assignee } },
+          `Task reallocated to ${assignee}`,
         );
       }}
       onStartTask={(taskId) => {
@@ -15712,7 +16053,7 @@ function HardwareDeliverablesDrive({
         const sourceDocId = document.sourcePackage?.documentId;
         const fileChecksum = document.localFiles?.[0]?.checksum;
 
-        const requestId = crypto.randomUUID();
+        const requestId = createUuid();
         const regResult = await registerSharedDoc({
           data: {
             requestId,
@@ -17419,7 +17760,7 @@ function Modal({
           <button
             aria-label="Close"
             onClick={onClose}
-            className="grid size-9 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+            className="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-border bg-muted text-foreground shadow-sm transition-colors hover:border-primary hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           >
             <X className="size-4" />
           </button>
@@ -17492,16 +17833,19 @@ function Action({
   onClick,
   primary,
   submit,
+  disabled,
 }: {
   label: string;
   onClick?: () => void;
   primary?: boolean;
   submit?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <button
       type={submit ? "submit" : "button"}
       onClick={onClick}
+      disabled={disabled}
       className={`inline-flex h-9 items-center justify-center rounded-lg px-3 text-xs font-semibold transition-all disabled:pointer-events-none disabled:opacity-50 ${primary ? "bg-primary text-primary-foreground shadow-sm hover:bg-primary/90" : "border border-border bg-card text-foreground hover:border-ring/50 hover:bg-secondary"}`}
     >
       {label}
@@ -17991,6 +18335,8 @@ function MobileMenu({
   onOpenCustomerRegister,
   onOpenAi4tLifecycle,
   onOpenProjectAnalysis,
+  analysisSection,
+  showAnalysisScenarios,
   onOpenDrive,
   onOpenDraftHub,
   onOpenDirectory,
@@ -18023,7 +18369,9 @@ function MobileMenu({
   onOpenSmartSor?: (() => void) | undefined;
   onOpenCustomerRegister?: (() => void) | undefined;
   onOpenAi4tLifecycle?: (() => void) | undefined;
-  onOpenProjectAnalysis?: (() => void) | undefined;
+  onOpenProjectAnalysis?: RoleAwareSidebarProps["onOpenProjectAnalysis"];
+  analysisSection?: RoleAwareSidebarProps["analysisSection"];
+  showAnalysisScenarios?: boolean | undefined;
   onOpenDrive?: (() => void) | undefined;
   onOpenDraftHub?: (() => void) | undefined;
   onOpenDirectory?: (() => void) | undefined;
@@ -18043,7 +18391,7 @@ function MobileMenu({
   approvalCounts?: Record<string, number> | undefined;
 }) {
   return (
-    <div className="fixed inset-0 z-50 bg-ink/30 backdrop-blur-[2px] lg:hidden">
+    <div className="fixed inset-0 z-50 bg-ink/30 backdrop-blur-[2px] md:hidden">
       <div className="h-full w-[min(20rem,90vw)] border-r border-sidebar-border bg-sidebar p-3 shadow-2xl flex flex-col justify-between">
         <RoleAwareSidebar
           persona={persona}
@@ -18064,6 +18412,8 @@ function MobileMenu({
           onOpenCustomerRegister={onOpenCustomerRegister}
           onOpenAi4tLifecycle={onOpenAi4tLifecycle}
           onOpenProjectAnalysis={onOpenProjectAnalysis}
+          analysisSection={analysisSection}
+          showAnalysisScenarios={showAnalysisScenarios}
           onOpenDrive={onOpenDrive}
           onOpenDraftHub={onOpenDraftHub}
           onOpenDirectory={onOpenDirectory}

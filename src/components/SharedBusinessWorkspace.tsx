@@ -1,8 +1,9 @@
+import { createUuid } from "@/lib/id";
 import { useOrganizationConfiguration } from '@/lib/organization-configuration';
 import { getEffectiveTravelPolicy, getExpenseCatalogue, requestExpenseLocation } from '@/lib/expense-settings.functions';
 import { suggestExpenseCategoryForStage } from '@/lib/expense-suggestions';
 import { ExpenseSettingsPanel } from './ExpenseSettingsPanel';
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
@@ -33,6 +34,7 @@ import { SharedMasterSelect } from "./SharedMasterSelect";
 import { mergeCanonicalSupplierOptions } from "@/lib/shared-master-options";
 import { evaluateTravelEstimate, travelDateValidationMessage } from "@/lib/expense-validation";
 import { getEmployeeLetterDownload, getEmployeeProfileCatalogue } from "@/lib/employee-profile.functions";
+import { beginExpenseEvidenceUpload, completeExpenseEvidenceUpload, getExpenseEvidenceDownload } from "@/lib/expense-evidence.functions";
 
 type Question = { id: string; label: string; type: string; required: boolean; options?: string[] };
 const input = "rounded-md border border-input bg-background px-2 py-1.5 text-sm w-full";
@@ -62,7 +64,7 @@ function ExpenseLocationRequest({onRequested,disabled}:{onRequested:()=>void;dis
       <input className={input} aria-label="Why this location is needed" placeholder="Reason for adding this location" value={reason} onChange={event=>setReason(event.target.value)}/>
       <Button type="button" size="sm" disabled={busy||disabled||name.trim().length<2||city.trim().length<2||reason.trim().length<3} onClick={()=>{
         setBusy(true);setMessage("");
-        void send({data:{name:name.trim(),city:city.trim(),reason:reason.trim(),requestId:crypto.randomUUID()}}).then(()=>{setMessage("Sent to Finance/Admin for review.");setName("");setCity("");setReason("");onRequested();}).catch(error=>setMessage(error instanceof Error?error.message:"Location request failed.")).finally(()=>setBusy(false));
+        void send({data:{name:name.trim(),city:city.trim(),reason:reason.trim(),requestId:createUuid()}}).then(()=>{setMessage("Sent to Finance/Admin for review.");setName("");setCity("");setReason("");onRequested();}).catch(error=>setMessage(error instanceof Error?error.message:"Location request failed.")).finally(()=>setBusy(false));
       }}>{busy?"Sending…":"Request location review"}</Button>
       {message&&<p role="status" className="text-xs">{message}</p>}
     </div>}
@@ -73,17 +75,22 @@ export function SharedBusinessWorkspace({
   membership,
   departmentScopeCode,
   adminAllDepartments,
+  onOpenBudgets,
 }: {
   view: string;
   membership: TestMembership;
   departmentScopeCode: string | null;
   adminAllDepartments: boolean;
+  onOpenBudgets?: () => void;
 }) {
   const departmentConfiguration=useOrganizationConfiguration(membership.membershipId);
   const load = useServerFn(getBusinessWorkspace),
     write = useServerFn(mutateBusinessWorkspace);
   const loadEmployeeProfileCatalogue = useServerFn(getEmployeeProfileCatalogue);
   const downloadEmployeeLetter = useServerFn(getEmployeeLetterDownload);
+  const beginExpenseEvidence = useServerFn(beginExpenseEvidenceUpload);
+  const completeExpenseEvidence = useServerFn(completeExpenseEvidenceUpload);
+  const downloadExpenseEvidence = useServerFn(getExpenseEvidenceDownload);
   const query = useQuery({
     queryKey: ["business-workspace", membership.organizationId, membership.membershipId],
     queryFn: () => load(),
@@ -101,12 +108,15 @@ export function SharedBusinessWorkspace({
     [values, setValues] = useState<Record<string, string>>({}),
     [answers, setAnswers] = useState<Record<string, string | number | boolean>>({});
   const [audience, setAudience] = useState<string[]>([]),
+    [audienceSearch, setAudienceSearch] = useState(""),
     [questions, setQuestions] = useState<Question[]>([]),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
     [search, setSearch] = useState("");
   const [employeeLetterLinks, setEmployeeLetterLinks] = useState<Record<string, string>>({});
+  const [expenseEvidenceFile, setExpenseEvidenceFile] = useState<File | null>(null);
+  const [expenseEvidenceBusy, setExpenseEvidenceBusy] = useState(false);
   const loadExpenseCatalogue=useServerFn(getExpenseCatalogue);
   const loadEffectiveTravelPolicy=useServerFn(getEffectiveTravelPolicy);
   const workspaceAdmin = membership.role === "admin";
@@ -128,6 +138,12 @@ export function SharedBusinessWorkspace({
     enabled:action==='request_expense'&&(values['requestType']||'travel')==='travel'&&Boolean(expenseDepartment),
   });
   const pending = useRef<{ signature: string; id: string } | null>(null);
+  const audienceWasEdited = useRef(false);
+
+  useEffect(() => {
+    if (action !== "publish_template" || audienceWasEdited.current || !query.data) return;
+    setAudience(query.data.members.map((member) => member.id));
+  }, [action, query.data]);
 
   const lock = useRef(false);
   const chatDraftCache=useRef<TeamChatDraftCache>({channelId:"",channels:{},replyId:null,replyText:""});
@@ -144,7 +160,7 @@ export function SharedBusinessWorkspace({
     const payload = { ...(item ? { id: item.id, version: item.version } : {}), data };
     const signature = JSON.stringify([kind, payload]);
     if (pending.current?.signature !== signature)
-      pending.current = { signature, id: crypto.randomUUID() };
+      pending.current = { signature, id: createUuid() };
     try {
       await write({ data: { action: kind, payload, requestId: pending.current.id } });
       pending.current = null;
@@ -171,8 +187,12 @@ export function SharedBusinessWorkspace({
     setAction(kind);
     setTarget(item);
     setValues(defaults);
+    setExpenseEvidenceFile(null);
+    setExpenseEvidenceBusy(false);
     setQuestions([]);
-    setAudience([]);
+    setAudienceSearch("");
+    audienceWasEdited.current = false;
+    setAudience(kind === "publish_template" ? (query.data?.members ?? []).map((member) => member.id) : []);
     setAnswers({});
     setError("");
   }
@@ -180,6 +200,53 @@ export function SharedBusinessWorkspace({
     void downloadEmployeeLetter({data:{itemId:item.id}})
       .then(result=>setEmployeeLetterLinks(previous=>({...previous,[item.id]:result.url})))
       .catch(error=>setError(error instanceof Error?error.message:"Letter review/download is unavailable."));
+  }
+  async function uploadExpenseEvidence() {
+    if (!target || target.kind !== "expense" || !expenseEvidenceFile || expenseEvidenceBusy) return;
+    const file = expenseEvidenceFile;
+    const allowedTypes = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
+    if (!file.size || file.size > 15 * 1024 * 1024 || !allowedTypes.includes(file.type)) {
+      setError("Choose a PDF, JPG, PNG, or WebP receipt up to 15 MB.");
+      return;
+    }
+    setExpenseEvidenceBusy(true);
+    setError("");
+    try {
+      const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())))
+        .map((byte) => byte.toString(16).padStart(2, "0")).join("");
+      const upload = await beginExpenseEvidence({ data: {
+        itemId: target.id,
+        name: file.name,
+        contentType: file.type,
+        sizeBytes: file.size,
+        checksum: digest,
+      } });
+      const response = await fetch(upload.signedUploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": file.type },
+        body: file,
+      });
+      if (!response.ok) throw new Error("Private receipt upload did not finish. Keep the file selected and retry.");
+      const verified = await completeExpenseEvidence({ data: { fileId: upload.fileId } });
+      setValues((previous) => ({ ...previous, evidenceId: verified.fileId, evidenceRef: verified.name }));
+      setExpenseEvidenceFile(null);
+      setNotice("Receipt uploaded, read back, and SHA-256 verified. Settlement can now use this linked file.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Receipt upload or verification failed.");
+    } finally {
+      setExpenseEvidenceBusy(false);
+    }
+  }
+  async function openExpenseEvidence(fileId: string) {
+    const popup = window.open("about:blank", "_blank", "noopener,noreferrer");
+    try {
+      const result = await downloadExpenseEvidence({ data: { fileId } });
+      if (popup) popup.location.href = result.url;
+      else window.location.assign(result.url);
+    } catch (cause) {
+      popup?.close();
+      setError(cause instanceof Error ? cause.message : "Verified receipt could not be opened.");
+    }
   }
   const data = query.data;
   if (query.isPending) return <div className={card}>Loading shared records…</div>;
@@ -198,6 +265,7 @@ export function SharedBusinessWorkspace({
       </section>
     );
   const canonicalSuppliers = mergeCanonicalSupplierOptions(expenseOptions.data?.suppliers, data.suppliers);
+  const reviewProject = target?.projectId ? data.projects.find(project => project.id === target.projectId) : undefined;
   const expenseProject = data.projects.find(project => project.id === values['projectId']);
   const travelLocation=expenseOptions.data?.locations.find(location=>location.id===values['locationId']);
   const travelDays=(()=>{
@@ -215,6 +283,9 @@ export function SharedBusinessWorkspace({
     localRate:Number(values['travelLocalRate']||0),localDays:Number(values['travelLocalDays']||travelDays),tripDays:travelDays,
   }):null;
   const expenseService = expenseOptions.data?.services.find(service => service.id === values['serviceCatalogueId']);
+  const serviceOwnerOptions = data.members
+    .filter(member => member.departmentId === expenseDepartment && member.role !== 'viewer')
+    .map(member => ({ value: member.id, label: `${member.name || 'Unnamed member'} · ${member.role.replaceAll('_', ' ')}` }));
   const expenseCategorySuggestion = suggestExpenseCategoryForStage(
     expenseProject?.currentStage,
     values['requestType'] || 'travel',
@@ -372,6 +443,28 @@ export function SharedBusinessWorkspace({
       }
       payload = { ...payload, departmentId: expenseDepartment, category: values['category'], amount: Number(values['amount']), purchaseKind: values['purchaseKind'] || 'goods', purpose: values['requestType']==='purchase' ? values['itemOrService'] : values['requestType']==='reimbursement' ? values['merchant'] : values['destination'], requestType: values['requestType'] || 'travel', ...(values['requestType']==='travel'?{locationId:values['locationId'],travelHotelRate:values['travelHotelRate']||'0',travelHotelNights:values['travelHotelNights']||'0',travelMealRate:values['travelMealRate']||'0',travelMealDays:values['travelMealDays']||String(travelDays),travelLocalRate:values['travelLocalRate']||'0',travelLocalDays:values['travelLocalDays']||String(travelDays),travelTransportEstimate:values['travelTransportEstimate']||'0',travelPolicyExceptionReason:values['travelPolicyExceptionReason']||''}: {}) };
     }
+    if (action === "edit_expense") {
+      if (!target || target.kind !== "expense") { setError("Choose the saved expense request to edit."); return; }
+      if (!expenseOptions.data) { setError("Expense settings are unavailable. Retry before saving."); return; }
+      if (!expenseOptions.data.categories.includes(values["category"] || "")) { setError("Choose a Finance category configured for this department."); return; }
+      const amount = Number(values["amount"]);
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 1e12) { setError("Enter a valid positive request amount."); return; }
+      const purpose = (values["purpose"] || "").trim();
+      const requiredDate = values["requiredDate"] || "";
+      const parsedRequiredDate = new Date(`${requiredDate}T00:00:00Z`);
+      if (purpose.length < 3) { setError("Enter at least 3 characters for the request details."); return; }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(requiredDate) || Number.isNaN(parsedRequiredDate.getTime()) || parsedRequiredDate.toISOString().slice(0, 10) !== requiredDate) { setError("Choose a valid required date."); return; }
+      payload = { amount, currency: values["currency"] || "", purpose, category: values["category"] || "", requiredDate };
+    }
+    if (action === "send_back_expense" && (values["reason"] || "").trim().length < 3) {
+      setError("Add a clear reason with at least 3 characters before returning this request.");
+      return;
+    }
+    if (action === "add_expense_remark") {
+      const remark = (values["remark"] || "").trim();
+      if (remark.length < 3 || remark.length > 2000) { setError("Enter a remark between 3 and 2,000 characters."); return; }
+      payload = { remark };
+    }
     if (action === 'request_expense' && values['requestType']==='purchase' && values['purchaseKind']==='service') {
       if (!expenseService) {
         setError('Choose a service from the current department catalogue.');
@@ -379,7 +472,12 @@ export function SharedBusinessWorkspace({
       }
       const units=Number(values['serviceSeats']);
       if(!Number.isFinite(units)||units<=0){setError('Enter a positive number of seats / units.');return;}
-      const details=[expenseService.name, values['itemOrService']!==expenseService.name?values['itemOrService']:null, 'Request: '+values['serviceAction'], 'Billing: '+values['billingCycle'], 'Seats / units: '+units, 'Owner: '+values['serviceOwner'], values['existingServiceReference']?'Existing reference: '+values['existingServiceReference']:null].filter(Boolean).join(' · ');
+      const selectedServiceOwner = data?.members.find(member => member.id === values['serviceOwnerId'] && member.departmentId === expenseDepartment);
+      if (!selectedServiceOwner) {
+        setError('Choose a responsible owner from the selected department.');
+        return;
+      }
+      const details=[expenseService.name, values['itemOrService']!==expenseService.name?values['itemOrService']:null, 'Request: '+values['serviceAction'], 'Billing: '+values['billingCycle'], 'Seats / units: '+units, values['existingServiceReference']?'Existing reference: '+values['existingServiceReference']:null].filter(Boolean).join(' · ');
       payload={...payload,itemOrService:details,purpose:details};
     }
     if (action === "issue_employee_letter") {
@@ -397,8 +495,17 @@ export function SharedBusinessWorkspace({
       }
       payload = { memberId: values["memberId"], assetRecordId: values["assetRecordId"] };
     }
-    if (action === "post_expense")
-      payload = { ...payload, actualAmount: Number(values["actualAmount"]) };
+    if (action === "post_expense") {
+      if (!target || target.kind !== "expense" || !values["evidenceId"]) {
+        setError("Upload and verify the receipt or invoice before posting actuals.");
+        return;
+      }
+      if ((values["postingRef"] || "").trim().length < 3) {
+        setError("Enter the Finance posting reference before settlement.");
+        return;
+      }
+      payload = { actualAmount: Number(values["actualAmount"]), postingRef: values["postingRef"], evidenceId: values["evidenceId"] };
+    }
     if (action === "publish_template")
       payload = {
         ...payload,
@@ -432,7 +539,7 @@ export function SharedBusinessWorkspace({
     <div className="space-y-4">
       {notice&&<p role="status" className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3 text-xs">{notice}</p>}
       {error&&!action&&<p role="alert" className="text-sm text-destructive">{error}</p>}
-      {view==='budgets'&&<><ExpenseSettingsPanel accountKey={membership.organizationId+membership.membershipId} departments={data.departments} canViewTravelPolicy={admin||(lead&&actor.department_code==="OPS")}/><SharedBudgetPresentation data={data} membership={membership} onAction={open}/></>}
+      {view==='budgets'&&<><ExpenseSettingsPanel accountKey={membership.organizationId+membership.membershipId} departments={data.departments} canViewTravelPolicy={admin||(lead&&actor.department_code==="OPS")}/><SharedBudgetPresentation data={data} membership={membership} onAction={open} onDownloadEvidence={(fileId)=>void openExpenseEvidence(fileId)}/></>}
           {view === "tickets" && <ServiceTicketsWorkspace
         ticketGroups={departmentConfiguration.data?.departments.find(d=>d.code==="SIT")?.ticketGroups ?? []}
         departmentOptions={data.departments}
@@ -470,10 +577,10 @@ export function SharedBusinessWorkspace({
       />}
       {view === "hr_admin" &&
         (hr ? (
-          <HRAdministrationWorkspace currentUser={{role:actor.role,name:actor.display_name,department:actor.department_code||undefined}} policies={[]} trainings={[]} forms={[]} onUpdatePolicies={()=>{}} onUpdateTrainings={()=>{}} onUpdateForms={()=>{}}
+          <HRAdministrationWorkspace currentUser={{role:actor.role,name:actor.display_name,department:actor.department_code||undefined}} policies={[]} trainings={[]} forms={[]} onUpdatePolicies={()=>{}} onUpdateTrainings={()=>{}} onUpdateForms={()=>{}} onOpenBudgets={onOpenBudgets}
             sharedCounts={{employees:data.members.length,policies:by("template").filter(i=>i.data["type"]==="policy").length,trainings:by("template").filter(i=>i.data["type"]==="training").length,forms:by("template").filter(i=>["form","survey"].includes(str(i.data["type"]))).length}}
             sharedSection={section=><>
-            <div className="flex justify-end"><Button size="sm" onClick={()=>open("publish_template",null,{type:section==="policies"?"policy":section==="trainings"?"training":"form",dueDate:businessDate(),cadenceDays:"0"})}>Create policy / training / form</Button></div>
+            {section !== "directory" && <div className="flex justify-end"><Button size="sm" onClick={()=>open("publish_template",null,{type:section==="policies"?"policy":section==="trainings"?"training":"form",dueDate:businessDate(),cadenceDays:"0"})}>{section==="policies"?"Publish Policy":section==="trainings"?"Create Training":"Create Form / Survey"}</Button></div>}
             <section hidden={section!=="directory"} className={card}>
               <h2 className="text-sm font-semibold mb-3">Team directory</h2>
               {employeeProfileCatalogueQuery.isPending&&<p role="status" className="text-xs text-muted-foreground">Loading verified HR documents and serial assets from the shared registers…</p>}
@@ -631,14 +738,28 @@ export function SharedBusinessWorkspace({
           if (!value && !busy) setAction(null);
         }}
       >
-        <DialogContent className="max-w-xl max-h-[85vh] overflow-y-auto">
+        <DialogContent className="min-w-0 max-w-xl max-h-[85vh] overflow-x-hidden overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{action === 'request_expense' ? 'New expense request' : action?.replaceAll("_", " ")}</DialogTitle>
+            <DialogTitle>
+              {action === 'request_expense'
+                ? 'New expense request'
+                : action === 'edit_expense'
+                  ? 'Edit expense request'
+                  : action === 'send_back_expense'
+                    ? 'Send expense request back'
+                    : action === 'add_expense_remark'
+                      ? 'Add expense remark'
+                    : action === 'resubmit_expense'
+                      ? 'Resubmit expense request'
+                : action === 'ticket_create'
+                  ? 'Create Ticket'
+                  : action?.replaceAll("_", " ")}
+            </DialogTitle>
             <DialogDescription>
               Changes save to the shared workspace with your account identity.
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={submit} className="space-y-3">
+          <form onSubmit={submit} className="min-w-0 w-full space-y-3">
             {action === "allocate" && (
               <>
                 <div className="space-y-1">
@@ -697,7 +818,7 @@ export function SharedBusinessWorkspace({
                   "number",
                   false,
                 )}
-                {searchableSelect("projectId", "Project", data.projects.map((p) => ({ value: p.id, label: `${p.reference} · ${p.title}${p.currentStage ? ` · ${p.currentStage}` : ""}` })))}
+                {searchableSelect("projectId", "Project", data.projects.filter((p) => !p.isArchived).map((p) => ({ value: p.id, label: `${p.reference} · ${p.title}${p.currentStage ? ` · ${p.currentStage}` : ""}` })))}
               </>
             )}
             {action === "request_expense" && (
@@ -729,7 +850,7 @@ export function SharedBusinessWorkspace({
                       <span className="truncate font-medium">{fixedExpenseDepartment?.name || "Your department is not configured"}</span>
                     </div>
                   )}
-                  {searchableSelect("projectId","Project (optional)",data.projects.map((p)=>({value:p.id,label:`${p.reference} · ${p.title}${p.currentStage?` · ${p.currentStage}`:""}`})))}
+                  {searchableSelect("projectId","Project (optional)",data.projects.filter((p)=>!p.isArchived).map((p)=>({value:p.id,label:`${p.reference} · ${p.title}${p.currentStage?` · ${p.currentStage}`:""}`})))}
                 </div>
 {expenseProject?.currentStage&&<p className="text-xs text-muted-foreground">Project stage: {expenseProject.currentStage}. Suggestions are optional and never approve spend.</p>}
 <div className="grid grid-cols-3 gap-2" role="group" aria-label="Request type">{([{value:'travel',label:'Travel',description:'Travel / advance'},{value:'reimbursement',label:'Reimburse',description:'Reimbursement'},{value:'purchase',label:'Purchase',description:'Purchase'}] as const).map(option=><Button key={option.value} type="button" size="sm" title={option.description} aria-label={option.description} variant={(values['requestType']||'travel')===option.value?'default':'outline'} aria-pressed={(values['requestType']||'travel')===option.value} onClick={()=>setValues(previous=>({...previous,requestType:option.value,category:''}))}>{option.label}</Button>)}</div>
@@ -749,28 +870,81 @@ export function SharedBusinessWorkspace({
 <p className="text-xs text-muted-foreground">The server checks hotel, meal, local travel and advance limits. Transport is included in the estimate; no transport fare cap is configured.</p></div>}
 </>}
 {values['requestType']==='reimbursement'&&<>{field('merchant','Merchant / payee')}{field('expenseDate','Expense date','date')}{field('receiptReference','Receipt reference','text',false)}</>}
-{values['requestType']==='purchase'&&<><div className="flex gap-2" role="group" aria-label="Purchase type">{(['goods','service'] as const).map(kind=><Button key={kind} type="button" size="sm" variant={(values['purchaseKind']||'goods')===kind?'default':'outline'} aria-pressed={(values['purchaseKind']||'goods')===kind} onClick={()=>setValues(previous=>({...previous,purchaseKind:kind}))}>{kind==='goods'?'Goods / materials':'Service'}</Button>)}</div>{values['purchaseKind']==='service'&&<div className="space-y-3 rounded-lg border p-3"><SharedMasterSelect label="Service catalogue" value={values['serviceCatalogueId']||''} onChange={chooseExpenseService} options={(expenseOptions.data?.services||[]).map(item=>({value:item.id,label:item.name}))}/>{select('serviceAction','Request',[{value:'new',label:'New service'},{value:'renew',label:'Renew existing service'},{value:'seats',label:'Add seats / capacity'}],true)}<div className="grid grid-cols-2 gap-3">{select('billingCycle','Billing cycle',[{value:'Monthly',label:'Monthly'},{value:'Annual',label:'Annual'},{value:'One-time',label:'One-time'}],true)}{field('serviceSeats','Seats / units','number')}</div>{field('serviceOwner','Responsible owner')}{values['serviceAction']!=='new'&&field('existingServiceReference','Existing subscription / contract reference')}</div>}{field('itemOrService','What is needed')}{(values['purchaseKind']||'goods')==='goods'&&field('quantity','Quantity','number')}<div className="space-y-1"><p className="text-xs">Preferred supplier (optional)</p><SharedMasterSelect label="Search supplier" value={values['supplierId']||''} options={[...canonicalSuppliers.map(supplier=>({value:supplier.id,label:`${supplier.reference} · ${supplier.title} · ${supplier.status}`})),{value:'__other__',label:'Other / not listed'}]} onChange={value=>setValues(previous=>({...previous,supplierId:value==='__other__'?'':value,supplierOther:value==='__other__'?'yes':'no',supplierName:value==='__other__'?previous['supplierName']||'':''}))}/></div>{values['supplierOther']==='yes'&&field('supplierName','Supplier name / reference','text',false)}{field('quotationReference','Quote / invoice link or reference (optional)','text',false)}</>}
+{values['requestType']==='purchase'&&<>
+<div className="flex gap-2" role="group" aria-label="Purchase type">{(['goods','service'] as const).map(kind=><Button key={kind} type="button" size="sm" variant={(values['purchaseKind']||'goods')===kind?'default':'outline'} aria-pressed={(values['purchaseKind']||'goods')===kind} onClick={()=>setValues(previous=>({...previous,purchaseKind:kind}))}>{kind==='goods'?'Goods / materials':'Service'}</Button>)}</div>
+{values['purchaseKind']==='service'&&<div className="space-y-3 rounded-lg border p-3"><SharedMasterSelect label="Service catalogue" value={values['serviceCatalogueId']||''} onChange={chooseExpenseService} options={(expenseOptions.data?.services||[]).map(item=>({value:item.id,label:item.name}))}/>{select('serviceAction','Request',[{value:'new',label:'New service'},{value:'renew',label:'Renew existing service'},{value:'seats',label:'Add seats / capacity'}],true)}<div className="grid grid-cols-2 gap-3">{select('billingCycle','Billing cycle',[{value:'Monthly',label:'Monthly'},{value:'Annual',label:'Annual'},{value:'One-time',label:'One-time'}],true)}{field('serviceSeats','Seats / units','number')}</div><SharedMasterSelect label="Responsible owner" required value={values['serviceOwnerId']||''} options={serviceOwnerOptions} onChange={value=>setValues(previous=>({...previous,serviceOwnerId:value}))}/>{values['serviceAction']!=='new'&&field('existingServiceReference','Existing subscription / contract reference')}</div>}
+{field('itemOrService','What is needed')}{(values['purchaseKind']||'goods')==='goods'&&field('quantity','Quantity','number')}
+<div className="space-y-1">
+  <p className="text-xs">Preferred supplier (optional)</p>
+  <SharedMasterSelect label="Search supplier" value={values['supplierId']||''} options={[...canonicalSuppliers.map(supplier=>({value:supplier.id,label:`${supplier.reference} · ${supplier.title} · ${supplier.status}`})),{value:'__other__',label:'Suggest an unlisted supplier'}]} onChange={value=>setValues(previous=>({...previous,supplierId:value==='__other__'?'':value,supplierOther:value==='__other__'?'yes':'no',supplierName:value==='__other__'?previous['supplierName']||'':''}))}/>
+  {values['supplierOther']==='yes'&&<>{field('supplierName','Supplier suggestion (not a linked master)','text',false)}<p className="text-xs text-muted-foreground">Procurement can use this as a sourcing lead. A purchase order still requires a selected, approved Supplier master.</p></>}
+</div>
+{field('quotationReference','Quote / invoice link or reference (optional)','text',false)}
+</>}
                 {field("amount", values["requestType"] === "travel" ? "Advance requested (₹)" : "Amount requested (₹)", "number")}
                 {field("currency", "Currency")}
                 {field("requiredDate", "Required date", "date")}
               </>
             )}
+            {action === "edit_expense" && target?.kind === "expense" && (
+              <>
+                <p className="rounded-md border border-border bg-muted/30 p-3 text-sm">Correct the saved request. Its department, project, supplier and request type stay linked to their original canonical records.</p>
+                <dl className="grid grid-cols-2 gap-2 rounded-md border border-border p-3 text-xs">
+                  <div><dt className="text-muted-foreground">Request type</dt><dd className="font-medium">{str(target.data["requestType"] || "travel").replaceAll("_", " ")}</dd></div>
+                  <div><dt className="text-muted-foreground">Department</dt><dd className="font-medium">{data.departments.find(department => department.id === target.departmentId)?.name || "Linked department"}</dd></div>
+                  {target.projectId && <div><dt className="text-muted-foreground">Project</dt><dd className="font-medium">{data.projects.find(project => project.id === target.projectId)?.reference || "Linked project"}</dd></div>}
+                  {str(target.data["supplierId"]) && <div><dt className="text-muted-foreground">Supplier</dt><dd className="font-medium">{canonicalSupplierDisplay(target.data["supplierId"], target.data["supplierName"], canonicalSuppliers)}</dd></div>}
+                </dl>
+                <SharedMasterSelect label="Finance category" value={values["category"] || ""} required disabled={expenseOptions.isPending || Boolean(expenseOptions.error) || !expenseOptions.data?.categories.length} options={(expenseOptions.data?.categories || []).map(value => ({ value, label: value }))} onChange={category => setValues(previous => ({ ...previous, category }))} />
+                {field("amount", "Requested amount", "number")}
+                {field("currency", "Currency")}
+                {field("requiredDate", "Required date", "date")}
+                {field("purpose", "Request details / justification")}
+              </>
+            )}
+            {action === "send_back_expense" && target?.kind === "expense" && (
+              <div className="space-y-2 rounded-lg border border-border p-3">
+                <p className="text-sm">Return the request to its owner for correction. It will return to this same review step after the owner edits and resubmits it.</p>
+                {field("reason", "What needs to be corrected? (required)")}
+              </div>
+            )}
+            {action === "add_expense_remark" && target?.kind === "expense" && (
+              <label className="grid gap-1 text-xs">
+                Add a shared note for the request participants
+                <textarea className={`${input} min-h-24 resize-y py-2`} value={values["remark"] || ""} maxLength={2000} onChange={event => setValues(previous => ({ ...previous, remark: event.target.value }))} />
+                <span className="text-[11px] text-muted-foreground">Visible only to people allowed to view this request. Saved as an append-only activity item.</span>
+              </label>
+            )}
+            {action === "resubmit_expense" && target?.kind === "expense" && (
+              <div className="space-y-2 rounded-lg border border-border p-3">
+                <p className="text-sm">Resubmit the corrected request to <strong>{str(target.data["returnedFromStatus"]).replaceAll("_", " ")}</strong>.</p>
+                <p className="text-xs text-muted-foreground">Return reason: {str(target.data["returnReason"]) || "—"}</p>
+                {!target.data["editedAfterReturnAt"] && <p role="alert" className="text-xs text-destructive">Edit the request before resubmitting.</p>}
+              </div>
+            )}
             {action === "approve_expense" && (
               <>
                 {target?.data["requestType"] === "purchase" && (
                   <dl className="grid gap-2 rounded-lg border p-3 text-sm">
+                    <div>
+                      <dt className="font-medium">Project</dt>
+                      <dd className="break-words text-muted-foreground">{target.projectId ? reviewProject ? `${reviewProject.reference} · ${reviewProject.title}${reviewProject.isArchived ? " · Archived project (historical link)" : ""}` : `Project link ${target.projectId.slice(0, 8)} · canonical name unavailable (archived or outside this project directory)` : "Department-wide request · no project linked"}</dd>
+                    </div>
                     {([
                       ["Configured service", "serviceCatalogueName"],
+                      ["Responsible owner", "serviceOwnerName"],
                       ["Purchase details", "itemOrService"],
                       ["Preferred supplier", "supplierName"],
                       ["Quote or invoice reference", "quotationReference"],
                     ] as const).map(([label, key]) => {
                       const value = key === "supplierName"
                         ? canonicalSupplierDisplay(target.data["supplierId"], target.data[key], data.suppliers)
-                        : target.data[key];
+                        : key === "serviceOwnerName"
+                          ? data.members.find(member => member.id === target.data["serviceOwnerId"])?.name || target.data[key]
+                          : target.data[key];
                       return typeof value === "string" && value.trim() ? (
                         <div key={key}>
-                          <dt className="font-medium">{label}</dt>
+                          <dt className="font-medium">{key === "supplierName" && !str(target.data["supplierId"]) ? "Supplier suggestion · unlinked" : label}</dt>
                           <dd className="break-words text-muted-foreground">{value}</dd>
                         </div>
                       ) : null;
@@ -815,10 +989,38 @@ export function SharedBusinessWorkspace({
             )}
             {action === "post_expense" && (
               <>
+                <p className="text-xs text-muted-foreground">Enter the verified amount actually paid. The requested amount is shown for comparison and is not copied into actuals.</p>
                 {field("actualAmount", "Verified actual amount", "number")}
                 {field("postingRef", "Finance posting reference")}
-                {field("evidenceRef", "Receipt / invoice evidence reference")}
+                <fieldset className="space-y-2 rounded-md border border-border p-3">
+                  <legend className="px-1 text-xs font-medium">Receipt / invoice evidence</legend>
+                  {values["evidenceId"] ? (
+                    <p className="rounded-md border border-emerald-600/40 bg-emerald-600/5 px-3 py-2 text-xs text-foreground">
+                      Verified and linked: {values["evidenceRef"] || "Receipt"}
+                    </p>
+                  ) : (
+                    <>
+                      <p className="text-xs text-muted-foreground">Attach a PDF or image. The private file is read back and SHA-256 checked before actuals can be posted.</p>
+                      <input
+                        type="file"
+                        accept="application/pdf,image/jpeg,image/png,image/webp"
+                        aria-label="Receipt or invoice file"
+                        className={`${input} file:mr-3 file:rounded-md file:border file:border-input file:bg-background file:px-2 file:py-1`}
+                        onChange={(event) => setExpenseEvidenceFile(event.target.files?.[0] || null)}
+                      />
+                      <Button type="button" size="sm" variant="outline" disabled={!expenseEvidenceFile || expenseEvidenceBusy} onClick={() => void uploadExpenseEvidence()}>
+                        {expenseEvidenceBusy ? "Uploading and verifying…" : "Upload and verify receipt"}
+                      </Button>
+                    </>
+                  )}
+                </fieldset>
               </>
+            )}
+            {action === "cancel_expense" && (
+              <div className="space-y-2 rounded-lg border border-border p-3">
+                <p className="text-sm">Cancel this request while it is still awaiting review? No approved allocation will be changed.</p>
+                {field("reason", "Cancellation reason (required)")}
+              </div>
             )}
             {(action === "reject_expense" || action === "reject_allocation" || action === "reject_travel_exception") && field("reason", "Reason")}
             {action === "review_training" &&
@@ -834,7 +1036,7 @@ export function SharedBusinessWorkspace({
                   ["Critical", "High", "Normal", "Low"].map((x) => ({ value: x, label: x })),
                   true,
                 )}
-                {searchableSelect("projectId", "Project", data.projects.map((p) => ({ value: p.id, label: `${p.reference} · ${p.title}` })), true)}
+                {searchableSelect("projectId", "Project", data.projects.filter((p) => !p.isArchived).map((p) => ({ value: p.id, label: `${p.reference} · ${p.title}` })), true)}
               </>
             )}
             {action === "ticket_reply" && (
@@ -927,16 +1129,19 @@ export function SharedBusinessWorkspace({
             {action === "publish_template" && (
               <>
                 {field("title", "Title")}
-                {select(
-                  "type",
-                  "Activity",
-                  [
-                    { value: "policy", label: "Policy" },
-                    { value: "training", label: "Training" },
-                    { value: "form", label: "Form / feedback / survey" },
-                  ],
-                  true,
-                )}
+                <div className="space-y-1">
+                  <p className="text-xs font-medium">Record area</p>
+                  <div className="flex min-h-9 items-center rounded-md border border-input bg-muted/40 px-2 text-sm text-foreground">
+                    {values["type"] === "policy"
+                      ? "Policy & compliance"
+                      : values["type"] === "training"
+                        ? "Training"
+                        : "Form / survey"}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    This record stays in the HR section you opened. Use the HR tabs to create a different record type.
+                  </p>
+                </div>
                 {field("description", "Content / instructions")}
                 {field("dueDate", "First due date", "date")}
                 {field("cadenceDays", "Recurrence in days (0 = once)", "number")}
@@ -952,22 +1157,49 @@ export function SharedBusinessWorkspace({
                   )}
                 <fieldset className="rounded border border-border p-2">
                   <legend className="text-xs">Audience</legend>
-                  {data.members.map((m) => (
-                    <label className="flex gap-2 text-xs py-1" key={m.id}>
-                      <input
-                        type="checkbox"
-                        checked={audience.includes(m.id)}
-                        onChange={(e) =>
-                          setAudience(
-                            e.target.checked
-                              ? [...audience, m.id]
-                              : audience.filter((id) => id !== m.id),
-                          )
-                        }
-                      />
-                      {m.name} · {deptName(m.departmentId)}
-                    </label>
-                  ))}
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs text-muted-foreground" aria-live="polite">
+                      {data.members.length === 0
+                        ? "No employees available"
+                        : audience.length === data.members.length
+                          ? `All ${data.members.length} employees selected`
+                          : `${audience.length} of ${data.members.length} employees selected`}
+                    </span>
+                    <div className="flex gap-2">
+                      <button type="button" className="text-xs font-medium text-primary hover:underline" onClick={() => { audienceWasEdited.current = true; setAudience(data.members.map((member) => member.id)); }}>Select all</button>
+                      <button type="button" className="text-xs font-medium text-muted-foreground hover:text-foreground hover:underline" onClick={() => { audienceWasEdited.current = true; setAudience([]); }}>Clear</button>
+                    </div>
+                  </div>
+                  <input
+                    type="search"
+                    aria-label="Search employees"
+                    placeholder="Search employees by name or department…"
+                    className={`${input} mb-2`}
+                    value={audienceSearch}
+                    onChange={(event) => setAudienceSearch(event.target.value)}
+                  />
+                  <div className="max-h-48 space-y-0.5 overflow-y-auto rounded-md border border-border bg-background p-2">
+                    {data.members
+                      .filter((member) => `${member.name} ${deptName(member.departmentId)}`.toLocaleLowerCase().includes(audienceSearch.trim().toLocaleLowerCase()))
+                      .map((m) => (
+                        <label className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs hover:bg-accent" key={m.id}>
+                          <input
+                            type="checkbox"
+                            checked={audience.includes(m.id)}
+                            onChange={(e) => {
+                              audienceWasEdited.current = true;
+                              setAudience(
+                                e.target.checked
+                                  ? [...audience, m.id]
+                                  : audience.filter((id) => id !== m.id),
+                              );
+                            }}
+                          />
+                          <span>{m.name}</span><span className="text-muted-foreground">· {deptName(m.departmentId)}</span>
+                        </label>
+                      ))}
+                    {!data.members.some((member) => `${member.name} ${deptName(member.departmentId)}`.toLocaleLowerCase().includes(audienceSearch.trim().toLocaleLowerCase())) && <p className="px-2 py-3 text-xs text-muted-foreground">No employees match this search.</p>}
+                  </div>
                 </fieldset>
                 {values["type"] !== "policy" && (
                   <fieldset className="space-y-2">
@@ -1049,7 +1281,7 @@ export function SharedBusinessWorkspace({
                       onClick={() =>
                         setQuestions([
                           ...questions,
-                          { id: crypto.randomUUID(), label: "", type: "text", required: true },
+                          { id: createUuid(), label: "", type: "text", required: true },
                         ])
                       }
                     >
@@ -1197,7 +1429,7 @@ export function SharedBusinessWorkspace({
                 disabled={busy || (action === "publish_template" && !audience.length)}
                 type="submit"
               >
-                {busy ? "Saving…" : "Save"}
+                {busy ? "Saving…" : action === "edit_expense" ? "Save changes" : action === "send_back_expense" ? "Send back" : action === "resubmit_expense" ? "Resubmit for review" : action === "add_expense_remark" ? "Add remark" : "Save"}
               </Button>
             </div>
           </form>

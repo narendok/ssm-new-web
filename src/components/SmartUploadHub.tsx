@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -102,6 +102,7 @@ export function SmartUploadHub({
   onClose,
   onChoose,
   onChooseRoleProfile,
+  onStartRecordUpload,
   activeDepartmentCode,
   isAdmin = false,
   fullPage = false,
@@ -111,12 +112,16 @@ export function SmartUploadHub({
   onClose: () => void;
   onChoose: (choice: SmartUploadChoice) => void;
   onChooseRoleProfile?: ((profile: RoleUseCaseProfile) => void) | undefined;
+  onStartRecordUpload?: (() => void) | undefined;
   activeDepartmentCode?: string | undefined;
   isAdmin?: boolean | undefined;
   fullPage?: boolean | undefined;
   sidebarExpanded?: boolean | undefined;
 }) {
-  const [activeTab, setActiveTab] = useState<"standard" | "roles">("standard");
+  const [activeTab, setActiveTab] = useState<"record" | "documents" | "roles">("record");
+  useEffect(() => {
+    if (open) setActiveTab("record");
+  }, [open]);
   const departmentProfiles=ROLE_USE_CASE_PROFILES.filter(profile=>roleProfileAvailableToDepartment(profile,activeDepartmentCode,isAdmin));
   const [selectedRoleFilter, setSelectedRoleFilter] = useState<string>("ALL");
 
@@ -140,19 +145,30 @@ export function SmartUploadHub({
           <div className="flex items-center justify-between gap-2">
             <DialogTitle className="flex items-center gap-2 text-lg">
               <Upload className="size-5 text-primary" />
-              Smart Upload & Document Ingestion
+              Smart Upload for Records
             </DialogTitle>
             <div className="flex items-center rounded-lg border border-input p-0.5 text-xs">
               <button
                 type="button"
                 className={`rounded px-2.5 py-1 font-medium transition-colors ${
-                  activeTab === "standard"
+                  activeTab === "record"
                     ? "bg-primary text-primary-foreground shadow-sm"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
-                onClick={() => setActiveTab("standard")}
+                onClick={() => setActiveTab("record")}
               >
-                Standard Workflows
+                Record Smart Upload
+              </button>
+              <button
+                type="button"
+                className={`rounded px-2.5 py-1 font-medium transition-colors ${
+                  activeTab === "documents"
+                    ? "bg-primary text-primary-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+                onClick={() => setActiveTab("documents")}
+              >
+                Document workflows
               </button>
               <button
                 type="button"
@@ -163,17 +179,36 @@ export function SmartUploadHub({
                 }`}
                 onClick={() => setActiveTab("roles")}
               >
-                Role Profiles ({departmentProfiles.length})
+                Document role profiles ({departmentProfiles.length})
               </button>
             </div>
           </div>
           <DialogDescription>
-            One unified intake. Every upload preserves original file integrity, extracts structured
-            fields, matches canonical masters, and saves as Draft without automatic side effects.
+            Choose a source file, review local OCR suggestions, and save a Draft record with the original linked privately to it. Standalone document uploads remain in Documents.
           </DialogDescription>
         </DialogHeader>
 
-        {activeTab === "standard" && (
+        {activeTab === "record" && (
+          <section className="grid gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+            <div className="space-y-1">
+              <h2 className="text-sm font-semibold">Create a record from its source</h2>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Select the department record type and source file. Review OCR suggestions, then save; the original is linked only to that record and is not added as a separate Vault document.
+              </p>
+              <p className="text-[11px] text-muted-foreground">Text is extracted locally from supported text and spreadsheet files; scanned PDFs and images use on-device OCR. Review and map every suggestion before applying it.</p>
+            </div>
+            <Button type="button" onClick={onStartRecordUpload} disabled={!onStartRecordUpload} className="shrink-0">
+              <Upload className="mr-2 size-4" /> Create record from source
+            </Button>
+            {!onStartRecordUpload && <p role="note" className="text-xs text-muted-foreground sm:col-span-2">Sign in to the shared workspace with record-create permission to link a source file to a record.</p>}
+          </section>
+        )}
+
+        {activeTab === "documents" && (
+          <div className="space-y-2">
+            <p className="rounded-lg border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+              Choose a destination to open its review form. A Draft is created only after you submit there; use Record Smart Upload to link a source to a record.
+            </p>
           <div className="grid gap-2.5 sm:grid-cols-2">
             {choices.filter(choice=>smartUploadChoiceAvailable(choice.id,activeDepartmentCode,isAdmin)).map(({ id, title, destination, description, icon: Icon, badge }) => (
               <Button
@@ -200,12 +235,13 @@ export function SmartUploadHub({
                     </span>
                     <span className="mt-2 inline-flex items-center gap-1 rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-secondary-foreground">
                       <ShieldCheck className="size-3 text-emerald-600" />
-                      Saved as Draft · {badge}
+                      Draft workflow · {badge}
                     </span>
                   </span>
                 </span>
               </Button>
             ))}
+          </div>
           </div>
         )}
 

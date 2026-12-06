@@ -1,5 +1,30 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+
+test("shared task creation and reassignment carry employee membership IDs", () => {
+  const coordination = fs.readFileSync("src/components/DepartmentLeadCoordinationCenter.tsx", "utf8");
+  const operations = fs.readFileSync("src/components/SharedOperationalWorkspace.tsx", "utf8");
+  const projectWorkspace = fs.readFileSync("src/components/DepartmentProjectWorkspace.tsx", "utf8");
+
+  assert.match(coordination, /<SharedMasterSelect label="Task assignee" required[\s\S]*?teamMembers\.map\(member=>\(\{value:member\.id \|\| member\.name,label:`\$\{member\.name\} · \$\{member\.role\}`\}\)\)/);
+  assert.match(coordination, /assigneeName: teamMembers\.find\(\(member\) => \(member\.id \|\| member\.name\) === newTaskAssignee\)/);
+  assert.match(operations, /m\.id === \(patch\.fields!\["assigneeId"\] \|\| patch\.fields!\["assignee"\]\) \|\| m\.display_name === patch\.fields!\["assignee"\]/);
+  assert.match(operations, /m\.id === task\.assignee \|\| m\.display_name === task\.assignee/);
+  assert.match(projectWorkspace, /options=\{props\.team\.flatMap\(\(member\) => member\.id\?\.trim\(\) \? \[\{value:member\.id,label:member\.name\}\] : \[\]\)\}/);
+  assert.match(projectWorkspace, /assigneeId: member\?\.id \|\| assigneeId, assignee/);
+});
+
+test("task assignee filters resolve canonical membership IDs even when names collide", async () => {
+  const { resolveTaskAssigneeMemberValue } = await import("../src/lib/shared-task-assignees.ts");
+  const members = [
+    { id: "member-a", name: "Alex Morgan" },
+    { id: "member-b", name: "Alex Morgan" },
+  ];
+
+  assert.equal(resolveTaskAssigneeMemberValue("member-b", "Alex Morgan", members), "member-b");
+  assert.equal(resolveTaskAssigneeMemberValue(null, "Alex Morgan", members), "member-a");
+});
 
 test("Shared TEST task assignees come from configured department L1–L4 profiles", async () => {
   const { sharedTaskAssigneeOptions } = await import("../src/lib/shared-task-assignees.ts");

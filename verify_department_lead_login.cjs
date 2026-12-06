@@ -3,6 +3,9 @@ const path = require("path");
 
 async function run() {
   console.log("Starting verification of Department Lead Login & Session Authentication...");
+  const purchasingEmail = process.env.SSM_TEST_PURCHASING_EMAIL?.trim() || "morgan.reed@example.com";
+  const purchasingPassword = process.env.SSM_TEST_PURCHASING_PASSWORD;
+  if (!purchasingPassword) throw new Error("Set SSM_TEST_PURCHASING_PASSWORD in the process environment before running this TEST verification.");
   let browser;
   try {
     browser = await chromium.launch({
@@ -34,12 +37,12 @@ async function run() {
   console.log(`Saved screenshot: ${modalOpenPath}`);
 
   // 3. Enter Purchasing Lead credentials
-  console.log("Filling Purchasing Lead credentials (morgan.reed@example.com)...");
+  console.log(`Filling Purchasing Lead email (${purchasingEmail})...`);
   const emailInput = await page.waitForSelector('input[placeholder="e.g. morgan.reed@example.com"]');
-  await emailInput.fill("morgan.reed@example.com");
+  await emailInput.fill(purchasingEmail);
 
   const passInput = await page.waitForSelector('input[placeholder="Enter password"]');
-  await passInput.fill("Demo@PUR2026");
+  await passInput.fill(purchasingPassword);
 
   // Toggle password visibility eye icon
   const eyeBtn = await page.$('form button[type="button"]');

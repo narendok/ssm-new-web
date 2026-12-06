@@ -20,6 +20,18 @@ export interface SharedTaskAssigneeOption {
   configuredProfile: boolean;
 }
 
+/** Resolve a task's assignee to the canonical membership ID when available. */
+export function resolveTaskAssigneeMemberValue(
+  memberId: string | null | undefined,
+  displayName: string | null | undefined,
+  members: ReadonlyArray<{ id?: string | undefined; name: string }>,
+): string {
+  const linkedMemberId = memberId?.trim();
+  if (linkedMemberId && members.some((member) => member.id === linkedMemberId)) return linkedMemberId;
+  const name = displayName?.trim() || "";
+  return members.find((member) => member.name === name)?.id || name;
+}
+
 const levelNames: Record<number, string> = {
   1: "L1 · Lead",
   2: "L2 · Senior / Specialist",

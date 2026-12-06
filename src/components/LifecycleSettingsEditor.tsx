@@ -1,3 +1,4 @@
+import { createUuid } from "@/lib/id";
 import { useRef, useState } from "react";
 import { completeLifecycleDefinitions } from "@/lib/lifecycle-stage-extensions";
 import {
@@ -238,7 +239,7 @@ export function LifecycleSettingsEditor({
           signature,
           value: {
             ...structuredClone(draft),
-            id: `LC-TG-${crypto.randomUUID()}`,
+            id: `LC-TG-${createUuid()}`,
             createdAt: new Date().toISOString(),
           },
         };
@@ -783,7 +784,7 @@ export function LifecycleSettingsEditor({
                 tasks: [
                   ...stage.tasks,
                   {
-                    id: `T-${crypto.randomUUID()}`,
+                    id: `T-${createUuid()}`,
                     title: "New task",
                     description: "",
                     department: canEditAll

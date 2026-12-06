@@ -6,6 +6,10 @@ const path = require("node:path");
 const liveComponent = fs.readFileSync(path.resolve(__dirname, "../src/components/LiveInventoryWorkspace.tsx"), "utf8");
 const route = fs.readFileSync(path.resolve(__dirname, "../src/routes/index.tsx"), "utf8");
 const sharedInventory = fs.readFileSync(path.resolve(__dirname, "../src/components/SharedInventoryWorkspace.tsx"), "utf8");
+const supplyChain = fs.readFileSync(path.resolve(__dirname, "../src/components/SharedSupplyChainWorkspace.tsx"), "utf8");
+const supplyFunctions = fs.readFileSync(path.resolve(__dirname, "../src/lib/shared-inventory.functions.ts"), "utf8");
+const partRequestMigration = fs.readFileSync(path.resolve(__dirname, "../supabase/migrations/20261202063706_atomic_project_part_request.sql"), "utf8");
+const partRequirementTraceMigration = fs.readFileSync(path.resolve(__dirname, "../supabase/migrations/20261203110000_project_part_requirement_trace.sql"), "utf8");
 
 test("inventory route uses the original full workspace with quantity and assignment tabs", () => {
   assert.match(liveComponent, /Project Material Issuance/);
@@ -66,4 +70,40 @@ test("authenticated inventory follows the selected department instead of default
   assert.match(liveComponent, /useState\(\(\) =>\s*activeDepartment && activeDepartment !== "ALL" \? activeDepartment : "All"/);
   assert.match(liveComponent, /<SharedMasterSelect\s+label="Filter shared parts by department"[\s\S]*?disabled=\{Boolean\(activeDepartment && activeDepartment !== "ALL"\)\}/);
   assert.match(liveComponent, /label="Filter shared parts by category"[\s\S]*options=\{\[\{ value: "All", label: "All categories" \}, \.\.\.sharedInventoryCategoryOptions/);
+});
+
+test("shared inventory allocation and receipt use searchable canonical project, role and PO selectors", () => {
+  assert.match(liveComponent, /label="Shared inventory project" required value=\{sharedAssignProjectId\}[\s\S]*sharedInventoryProjects \?\? \[\]/);
+  assert.match(liveComponent, /label="Shared inventory assignee profile" required value=\{sharedAssignRoleId\}[\s\S]*sharedInventoryRoles \?\? \[\]/);
+  assert.match(liveComponent, /label="Approved Shared TEST PO line" required value=\{sharedStockActionOrderId\}[\s\S]*sharedInventoryReceiptOptions \?\? \[\]/);
+  assert.doesNotMatch(liveComponent, /aria-label="Shared inventory project" className[\s\S]*<option/);
+  assert.doesNotMatch(liveComponent, /aria-label="Shared inventory assignee profile" className[\s\S]*<option/);
+});
+
+test("project part creation and Purchasing review use one atomic, replay-safe shared RPC", () => {
+  assert.match(partRequestMigration, /CREATE OR REPLACE FUNCTION public\.create_project_part_request\(p_payload jsonb, p_request_id uuid\)/);
+  assert.match(partRequestMigration, /resolve_test_membership\(\)/);
+  assert.match(partRequestMigration, /member\.department_code NOT IN \('EHW','FW','SW','MECH','PUR','RND'\)/);
+  assert.match(partRequestMigration, /private\.shared_test_requests/);
+  assert.match(partRequestMigration, /mutate_shared_test_workspace\([\s\S]*?'create_record'/);
+  assert.match(partRequestMigration, /mutate_shared_test_workspace\([\s\S]*?'request_approval'/);
+  assert.match(partRequestMigration, /GRANT EXECUTE ON FUNCTION public\.create_project_part_request\(jsonb, uuid\) TO authenticated/);
+  assert.match(supplyFunctions, /"create_project_part_request",/);
+  assert.match(supplyChain, /const createPartRequestRpc = useServerFn\(createProjectPartRequest\)/);
+  const submitPartRequest = supplyChain.slice(supplyChain.indexOf("async function submitPartRequest"), supplyChain.indexOf("async function createPartRequest"));
+  assert.match(submitPartRequest, /createPartRequestRpc\(\{ data: \{ requestId: request\.requestId, payload: request\.payload \} \}\)/);
+  assert.doesNotMatch(submitPartRequest, /action: "create_record"|action: "request_approval"/);
+});
+
+test("new Purchasing part requests retain and validate the exact locked requirement source", () => {
+  assert.match(partRequirementTraceMigration, /sheet\.project_record_id\s*=\s*project_id/);
+  assert.match(partRequirementTraceMigration, /sheet\.source_record_id\s*=\s*requirement_source_record_id/);
+  assert.match(partRequirementTraceMigration, /sheet\.revision\s*=\s*requirement_revision/);
+  assert.match(partRequirementTraceMigration, /sheet\.version\s*=\s*requirement_version/);
+  assert.match(partRequirementTraceMigration, /sheet\.status\s*=\s*'Approved'/);
+  assert.match(partRequirementTraceMigration, /requirement_value_row->>'finalValue' IS DISTINCT FROM requirement_value/);
+  assert.match(supplyChain, /customerRequirementParameterId:\s*partRequestRequirement\.id/);
+  assert.match(supplyChain, /Approved requirement this Part addresses/);
+  assert.match(supplyChain, /Requirement: \{text\(record\.fields\["customerRequirementLabel"\]\)/);
+  assert.match(supplyChain, /!approvedRequirementSheet\|\|!partOptions\.length/);
 });

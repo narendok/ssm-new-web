@@ -92,8 +92,10 @@ test('Authenticated Admin All workspace can create into an explicitly authorized
     'Admin All exposes an explicit all-departments option and department selector');
   assert.match(workspaceSource, /canCreateInAnyDepartment = adminAllDepartments && data\.departments\.some/,
     'Admin All create entry is available only when at least one department grants create permission');
-  assert.match(workspaceSource, /onSmartUploadRecord=\{\(\) => adminAllDepartments[\s\S]*openCreate\("create_record", true\)/,
-    'Admin All Smart Upload opens the record form instead of failing on missing focus');
+  assert.match(workspaceSource, /onSmartUploadRecord=\{\(\) => adminAllDepartments[\s\S]*onOpenSmartUpload\?\./,
+    'Admin All Smart Upload opens the shared hub after permission checks instead of failing on missing focus');
+  assert.match(indexSource, /onOpenSmartUpload=\{\(\) => \{[\s\S]*setSmartUploadOpen\(true\)[\s\S]*setView\("smart_upload"\)/,
+    'project workspace Smart Upload routes through the same full-page hub as the sidebar');
   assert.match(workspaceSource, /aria-label="Record department"[\s\S]*data\.departments\.filter\(\(item\) => hasPermission\(item\.id, "records:create"\)\)/,
     'Admin chooses the record department from only departments where they can create');
   assert.match(workspaceSource, /Select a department where you have Create records permission/,
@@ -113,6 +115,69 @@ test('HR letter originals can be registered only while the Vault is scoped to HR
     'Vault remounts when Admin changes department so stale upload scope cannot hide or misclassify HR letters');
 });
 
+test('HR recruitment authorization failures hide stale vacancy data and mutation controls', () => {
+  const jobsSource = fs.readFileSync(path.resolve(__dirname, '../src/routes/admin/jobs.tsx'), 'utf8');
+  assert.match(jobsSource, /authorizationDenied = error instanceof Error && error\.message\.includes\("HR_ADMIN_REQUIRED"\)/,
+    'the route distinguishes an authorization failure from an empty vacancy register');
+  assert.match(jobsSource, /authorizationCheckUnavailable = error instanceof Error && error\.message\.includes\("HR_AUTH_CHECK_UNAVAILABLE"\)/,
+    'the route distinguishes a failed authorization lookup from a real role denial');
+  assert.match(jobsSource, /Recruitment access could not be verified[\s\S]*?authorization migration and database connection/,
+    'an unavailable backend authorization check points Admin to the deployment/connection check');
+  assert.match(jobsSource, /actions=\{!isLoading && !error && \(/,
+    'New Vacancy appears only after the authorized vacancy list loads successfully');
+  assert.match(jobsSource, /!isLoading && !error && showForm && \(/,
+    'a stale open form cannot remain usable while access is loading or denied');
+  assert.match(jobsSource, /\{error \? null : isLoading \?/,
+    'stale cached rows and the empty-register message are not rendered on query failure');
+  assert.match(jobsSource, /Vacancy data and editing are hidden until access is confirmed/,
+    'the authorization error explains why the vacancy list and edit actions are absent');
+});
+
+test('HR creation stays separated by record tab and starts bulk employee audience searchable with all selected', () => {
+  const hrSource = fs.readFileSync(path.resolve(__dirname, '../src/components/HRAdministrationWorkspace.tsx'), 'utf8');
+  const businessSource = fs.readFileSync(path.resolve(__dirname, '../src/components/SharedBusinessWorkspace.tsx'), 'utf8');
+
+  assert.match(hrSource, /"directory" \| "policies" \| "trainings" \| "surveys"/, 'HR record areas have distinct navigation tabs');
+  assert.match(businessSource, /type:section==="policies"\?"policy":section==="trainings"\?"training":"form"/, 'each creation action is bound to the active record tab');
+  assert.match(businessSource, /Record area[\s\S]*?This record stays in the HR section you opened/, 'the shared creation popup keeps its record type aligned with the HR tab instead of offering unrelated types');
+  assert.match(businessSource, /section !== "directory"[\s\S]*?Publish Policy[\s\S]*?Create Training[\s\S]*?Create Form \/ Survey/, 'HR tabs expose only the matching record creation action');
+  assert.match(businessSource, /onClick=\{\(\) => open\("issue_employee_letter", null, \{ memberId: m\.id/, 'employee letters are created from the selected canonical employee row');
+  assert.match(businessSource, /onClick=\{\(\) => open\("assign_employee_asset", null, \{ memberId: m\.id/, 'asset custody is assigned to one selected canonical employee');
+
+  assert.match(businessSource, /setAudience\(kind === "publish_template" \? \(query\.data\?\.members \?\? \[\]\)\.map\(\(member\) => member\.id\) : \[\]\)/, 'opening a bulk HR template selects every currently loaded member ID by default');
+  assert.match(businessSource, /action !== "publish_template" \|\| audienceWasEdited\.current \|\| !query\.data[\s\S]*?setAudience\(query\.data\.members\.map\(\(member\) => member\.id\)\)/, 'if the employee directory loads after the popup opens, all canonical employees are selected without replacing user edits');
+  assert.match(businessSource, /audienceWasEdited\.current = true/, 'manual selection, Select all, and Clear prevent late directory responses from overwriting audience choices');
+  assert.match(businessSource, /aria-label="Search employees"[\s\S]*?Search employees by name or department/, 'the audience list has a searchable employee/department filter');
+  assert.match(businessSource, /checked=\{audience\.includes\(m\.id\)\}[\s\S]*?audience\.filter\(\(id\) => id !== m\.id\)/, 'selection uses stable employee membership IDs and supports clearing individual people');
+  assert.match(businessSource, /audienceIds: audience/, 'the chosen canonical audience IDs are sent to the shared record mutation');
+  assert.match(businessSource, /All \$\{data\.members\.length\} employees selected/, 'the audience summary explicitly confirms the all-employee default when all authorized members are selected');
+});
+
+test('HR expense entry reuses the shared Finance workspace and theme-aware verified receipt flow', () => {
+  const hrSource = fs.readFileSync(path.resolve(__dirname, '../src/components/HRAdministrationWorkspace.tsx'), 'utf8');
+  const businessSource = fs.readFileSync(path.resolve(__dirname, '../src/components/SharedBusinessWorkspace.tsx'), 'utf8');
+  const financeSource = fs.readFileSync(path.resolve(__dirname, '../src/components/SharedBudgetPresentation.tsx'), 'utf8');
+  const indexSource = fs.readFileSync(path.resolve(__dirname, '../src/routes/index.tsx'), 'utf8');
+
+  assert.match(hrSource, /onClick=\{onOpenBudgets\}[\s\S]*?border-border bg-card[\s\S]*?text-foreground[\s\S]*?Budgets &amp; Expenses/, 'HR management opens the existing budget/expense workspace with semantic light/dark theme tokens');
+  assert.match(businessSource, /view==='budgets'[\s\S]*?<SharedBudgetPresentation/, 'the HR shortcut returns to the canonical shared budget and expense register instead of an HR-only duplicate');
+  assert.match(businessSource, /action === "post_expense"[\s\S]*?values\["evidenceId"\]/, 'Finance settlement requires an evidence ID before posting');
+  assert.match(financeSource, /actions\.canPost && <Button[\s\S]*?runAction\("post_expense"\)\}>Post actuals/,
+    'settlement starts with a blank verified amount instead of copying the request');
+  assert.match(businessSource, /Enter the verified amount actually paid[\s\S]*?not copied into actuals/,
+    'settlement form explains requested versus verified actual amount');
+  assert.match(businessSource, /Upload and verify receipt/, 'the settlement dialog exposes the explicit receipt upload and verification action');
+  assert.match(businessSource, /border border-input bg-background/, 'receipt input inherits the portal theme border and surface tokens in both modes');
+  assert.match(financeSource, /Verified receipt evidence[\s\S]*?onDownloadEvidence/, 'the same shared Finance detail view offers authorized access to the verified receipt');
+  assert.match(financeSource, /get\("expenseId"\)/, 'an expenseId query opens the same detail view after navigating into the canonical expense workspace');
+  assert.match(financeSource, /set\("expenseId", id\)[\s\S]*?history\.replaceState/, 'opening a permitted expense detail maintains a URL that can be shared');
+  assert.match(financeSource, /navigator\.clipboard\.writeText[\s\S]*?Copy share link/, 'the expense detail includes a copy-link action');
+  assert.match(financeSource, /enabled: Boolean\(selectedRequest\)/, 'the URL identifier alone never triggers activity reads for an unlisted or unauthorized request');
+  assert.match(financeSource, /requiredDate: addBusinessCalendarDays\(10\)/, 'new expenses default to ten calendar days from the India business date');
+  assert.match(financeSource, /expenseDueCountdown\(item\.data\["requiredDate"\]\)[\s\S]*?expenseDueCountdown\(request\.data\["requiredDate"\]\)/, 'the register and detail header both show required-date countdowns');
+  assert.match(indexSource, /if \(requestedExpenseId\) return "budgets"[\s\S]*?setView\(new URLSearchParams\(window\.location\.search\)\.has\("expenseId"\) \? "budgets" : "queue"\)/, 'a copied link returns an authenticated user to the same canonical detail workspace');
+});
+
 test('Smart Upload follows the selected Admin department view while preserving Admin identity', () => {
   const indexSource = fs.readFileSync(path.resolve(__dirname, '../src/routes/index.tsx'), 'utf8');
   assert.match(indexSource, /const activeUploadDepartmentCode =\s*persona\.kind === "admin" && adminDepartment !== "all"\s*\? adminDepartment\s*:\s*testMembership\?\.departmentCode \?\? persona\.departmentId/,
@@ -127,13 +192,18 @@ test('Smart Upload follows the selected Admin department view while preserving A
     'all-role chooser is shown only in Admin All view; authenticated identity is unchanged');
 });
 
-test('Admin Portal UI: DepartmentLeadLoginModal highlights Main Admin as top selection', () => {
+test('Admin Portal UI: DepartmentLeadLoginModal marks Admin as a browser-local preview only', () => {
   const modalSource = fs.readFileSync(path.resolve(__dirname, '../src/components/DepartmentLeadLoginModal.tsx'), 'utf8');
 
-  // Verify featured Main Admin login option
-  assert.match(modalSource, /Main Admin · Executive Portal/, 'Featured Main Admin portal section present');
-  assert.match(modalSource, /Select Main Admin →/, 'Select Main Admin button present');
-  assert.match(modalSource, /Select Login Type \/ Role Access/, 'Login Type selection header present');
+  assert.match(modalSource, /Browser-local Preview Roles/, 'sample role cards are identified as local previews');
+  assert.match(modalSource, /LOCAL PREVIEW/, 'the local admin card cannot be mistaken for a real shared admin session');
+  assert.match(modalSource, /does not authenticate or expose shared organization data/, 'local preview boundary is explicit');
+  assert.match(modalSource, /import\.meta\.env\.DEV && testMode \? <div[\s\S]*?TEST login shortcuts · local development only[\s\S]*?LOCAL_TEST_LOGIN_SHORTCUTS\.map[\s\S]*?setEmail\(credential\.email\); setPassword\(""\)/, 'localhost TEST sign-in offers account shortcuts without inventing or exposing a password');
+  assert.doesNotMatch(modalSource, /LOCAL_TEST_PASSWORD_BY_ID|Demo@(?:PUR|SAL|FIN|HR|EHW|QA|EFW|CSW|MECH|EMF|MMF|SIT|Tata|Admin)/, 'TEST passwords are not hardcoded in the browser bundle');
+  assert.doesNotMatch(modalSource, /Password: \{credential\.password\}/, 'account cards do not present placeholder values as valid TEST passwords');
+  assert.match(modalSource, /Choose an email to fill it in\. Enter the privately issued password/, 'production TEST sign-in remains an email-only directory with a private password field');
+  assert.match(modalSource, /TEST_DEPARTMENTS\.flatMap[\s\S]*?employee\.\$\{code\.toLowerCase\(\)\}@example\.com/, 'TEST chooser includes the provisioned lead and employee identities for each department');
+  assert.match(modalSource, /LOCAL_TEST_LOGIN_SHORTCUTS:[\s\S]*?TEST_ACCOUNT_DIRECTORY\.map/, 'employee and lead email shortcuts come from the account directory');
 });
 
 test('Admin Portal UI: CommonDepartmentSearchView renders all 12 departments and scattered filters are eliminated', () => {

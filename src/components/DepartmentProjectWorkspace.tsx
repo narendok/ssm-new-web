@@ -3,6 +3,7 @@ import { readLifecycleBaseline, projectLifecycleStages, recordedStageOmissions }
 import { ProjectLifecycleConfiguration } from './ProjectLifecycleConfiguration';
 import { getProjectInputs, type InputSnapshot } from '@/lib/project-inputs.functions';
 import { SharedMasterSelect } from "@/components/SharedMasterSelect";
+import { Button } from "@/components/ui/button";
 import { SalesEnquiriesAndOpportunities, defaultCustomers, defaultEnquiriesOpportunities } from "./SalesWorkspaceAndCustomerRegister";
 import { Sparkles } from "lucide-react";
 import { matchesWorkspaceDocument } from "@/lib/sidebar-selection";
@@ -18,6 +19,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { recordsForProject, documentsForProject } from "@/lib/project-workspace";
 import { recordStageLabel } from "@/lib/lifecycle-record-presentation";
 import { businessDate } from "@/lib/business-date";
+import { departmentOwnsReusableDesignAssets } from "@/lib/reusable-assets";
 import { sortTaskRecords, taskLane } from "@/lib/task-board";
 import {
   getRecordedProjectTrack,
@@ -82,6 +84,7 @@ type Props = {
   canCreateTask?: boolean | undefined;
   onOpenAssetCatalog?: (()=>void) | undefined;
   onOpenInputs?: ((sourceId?:string) => void) | undefined;
+  onOpenAnalysis?: ((projectId: string) => void) | undefined;
   onCreateDeliverable?: (() => void) | undefined;
   onCreateProject?: (() => void) | undefined;
   onOpenRecord: (id: string) => void;
@@ -96,6 +99,7 @@ type Props = {
     title: string;
     priority: TaskRecord["priority"];
     assignee: string;
+    assigneeName?: string;
     projectId: string;
     stageCode?: string;
     dueDate: string;
@@ -129,6 +133,8 @@ export function DepartmentProjectWorkspace(props: Props) {
     ...sharedDocs.filter((sd) => !props.documents.some((d) => d.id === sd.id || d.title === sd.title)),
   ];
   const isSalesDept = departmentCode.toUpperCase() === "SAL";
+  const canOpenProjectInputs = ["SAL", "EHW", "FW", "SW", "MECH"].includes(departmentCode.toUpperCase());
+  const canOpenReusableAssets = departmentOwnsReusableDesignAssets(departmentCode);
   const initialWorkspaceTab = props.initialTab === "team"
     ? "overview"
     : props.initialTab === "deliverables"
@@ -142,6 +148,7 @@ export function DepartmentProjectWorkspace(props: Props) {
     }
   }, [props.initialTab]);
   const [recordSearch, setRecordSearch] = useState(props.recordTypeFilter ?? "");
+  const [projectSearch, setProjectSearch] = useState("");
   useEffect(() => {
     setRecordSearch(props.recordTypeFilter ?? "");
   }, [props.recordTypeFilter]);
@@ -166,7 +173,6 @@ export function DepartmentProjectWorkspace(props: Props) {
   const quickSelectedTrack = quickSelectedProject ? getRecordedProjectTrack(quickSelectedProject.fields) : null;
   const quickStageOptions = quickSelectedTrack ? getApplicableStagesForTrack(quickSelectedTrack) : [];
   const quickCurrentStage = quickSelectedProject?.fields["currentStage"] || quickSelectedProject?.fields["lifecycleStage"] || quickSelectedProject?.fields["stage"] || "";
-  const workspaceProjectSelection = project?.id || (projectScope === "all" ? "all" : projectScope);
   const openProjectInputs=()=>props.onOpenInputs?.(project?.fields['sourceOpportunityId'] || project?.id);
   let inputSnapshot:InputSnapshot|undefined=inputSheets.data;
   if(!props.sharedTestMembership && typeof window!=='undefined'){
@@ -189,6 +195,10 @@ export function DepartmentProjectWorkspace(props: Props) {
     (project as { stage?: string } | undefined)?.stage ||
     "CM_01"
   );
+  const recordedCurrentStageCode = String(
+    project?.fields?.["currentStage"] || project?.fields?.["lifecycleStage"] || project?.fields?.["stage"] ||
+    (project as { stage?: string } | undefined)?.stage || ""
+  );
 
   const completedStageCodes = React.useMemo(() => {
     if (!project) return [];
@@ -206,11 +216,25 @@ export function DepartmentProjectWorkspace(props: Props) {
       enableCertification:project.fields['certificationRequired']==='true',
       omittedStageCodes:Object.keys(recordedStageOmissions(project.fields['omittedStages'])),
       completedStageCodes: effectiveCompleted,
-      inProgressStageCodes: [currentStageCode].filter(Boolean),
+      inProgressStageCodes: [recordedCurrentStageCode].filter(Boolean),
     });
     return progressiveState.stages.filter(
       (stg) => stg.status === "ready" && (stg.stageCode!=='CL_01'||!readLifecycleBaseline(project.fields['lifecycleBaseline'])||['true','false'].includes(project.fields['certificationRequired']||''))
     );
+  }, [project, track, completedStageCodes, recordedCurrentStageCode]);
+  const projectLifecycleState = React.useMemo(() => {
+    if (!project || !track) return null;
+    const baseline = readLifecycleBaseline(project.fields["lifecycleBaseline"]);
+    const state = computeProgressiveStageAndTaskState({
+      projectId: project.id,
+      track,
+      stageDefinitions: baseline ? projectLifecycleStages(baseline, track, project.fields["certificationRequired"] === "true") : undefined,
+      enableCertification: project.fields["certificationRequired"] === "true",
+      omittedStageCodes: Object.keys(recordedStageOmissions(project.fields["omittedStages"])),
+      completedStageCodes,
+      inProgressStageCodes: [currentStageCode].filter(Boolean),
+    });
+    return state.stages;
   }, [project, track, completedStageCodes, currentStageCode]);
   const all = projectScope === "all" || activeTab === "dashboard";
   const records = all ? props.records : recordsForProject(props.records, project);
@@ -244,6 +268,26 @@ export function DepartmentProjectWorkspace(props: Props) {
   const owners = new Set(taskRecords.map((record) => record.fields["assignee"]));
   const team = all ? props.team : props.team.filter((member) => owners.has(member.name));
   const shownProjects = all ? projects : project ? [project] : [];
+  const normalizedProjectSearch = projectSearch.trim().toLowerCase();
+  const visibleProjects = projects.filter(item => !normalizedProjectSearch || `${item.reference} ${item.title} ${item.status}`.toLowerCase().includes(normalizedProjectSearch));
+  const portfolioTasks = records.filter((record) => record.type === "Task");
+  const portfolioOpenTasks = portfolioTasks.filter((task) => !["completed", "cancelled"].includes(task.status.toLowerCase()));
+  const portfolioPendingApprovals = props.approvals.filter((approval) => approval.outcome === "Pending");
+  const projectScopedRecords = project ? recordsForProject(props.records, project).filter((record) => record.id !== project.id && record.status !== "Archived") : [];
+  const projectTasks = projectScopedRecords.filter((record) => record.type === "Task");
+  const projectOpenTasks = projectTasks.filter((task) => !["completed", "cancelled"].includes(task.status.toLowerCase()));
+  const projectPendingApprovals = approvals.filter((approval) => approval.outcome === "Pending");
+  const lifecycleCompletedCount = projectLifecycleState?.filter((stage) => stage.status === "completed").length ?? 0;
+  const lifecycleProgress = projectLifecycleState?.length ? Math.round((lifecycleCompletedCount / projectLifecycleState.length) * 100) : 0;
+  const lifecyclePhases = React.useMemo(() => {
+    const phases = new Map<string, typeof projectLifecycleState>();
+    for (const stage of projectLifecycleState || []) {
+      const rows = phases.get(stage.phaseCode) || [];
+      rows.push(stage);
+      phases.set(stage.phaseCode, rows);
+    }
+    return [...phases.entries()];
+  }, [projectLifecycleState]);
 
   const normalizedRecordSearch = recordSearch.trim().toLowerCase();
   const documentsForRecord = (record: TaskRecord) =>
@@ -287,32 +331,41 @@ export function DepartmentProjectWorkspace(props: Props) {
             </span>
           </div>
 
-          {activeTab !== "dashboard" && <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto pb-0.5">
-            <div className="w-44 shrink-0"><SharedMasterSelect label="Workspace project" value={workspaceProjectSelection} onChange={props.onProjectChange} options={[{value:"all",label:"All projects"},...(!all && !project ? [{value:projectScope,label:`Selected project unavailable · ${projectScope}`}]:[]),...projects.map(item=>({value:item.id,label:`${item.reference} · ${item.title}`}))]}/></div>
+          {activeTab !== "dashboard" && <div className="flex min-w-0 flex-wrap items-center gap-1.5 pb-0.5">
+            {activeTab === "overview" && <label className="relative min-w-56 flex-1 sm:max-w-md">
+              <Search className="absolute left-2.5 top-2 size-3.5 text-muted-foreground" />
+              <input type="search" aria-label="Search projects" placeholder={project ? "Switch project…" : "Search projects…"} value={projectSearch} onChange={event=>setProjectSearch(event.target.value)} className="h-8 w-full rounded-md border border-border bg-background pl-8 pr-3 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+            </label>}
+            {!all && <Button type="button" variant="outline" size="sm" onClick={()=>props.onProjectChange("all")} className="h-8 shrink-0 whitespace-nowrap border-border bg-background px-2.5 text-xs">All projects</Button>}
 
-            {props.onCreateProject && <button type="button" onClick={props.onCreateProject} className="shrink-0 whitespace-nowrap rounded-lg border border-border px-2.5 py-1 text-[11px] font-semibold">New Project</button>}
-            <button
+            {props.onCreateProject && <Button type="button" variant="outline" size="sm" onClick={props.onCreateProject} className="h-8 shrink-0 whitespace-nowrap border-border bg-background px-2.5 text-xs">New Project</Button>}
+            {canOpenProjectInputs && <Button
               type="button"
+              variant="outline"
+              size="sm"
               onClick={openProjectInputs}
               disabled={!props.onOpenInputs}
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary shadow-xs hover:bg-primary/20 transition-colors cursor-pointer whitespace-nowrap"
+              className="h-8 shrink-0 whitespace-nowrap border-2 border-primary/70 bg-primary/10 px-2.5 text-xs text-primary shadow-xs hover:border-primary hover:bg-primary/15"
               title="Open project inputs and feasibility; the input coordinator can import requirements there"
             >
-              <Sparkles className="size-3" />
+              <Sparkles className="size-3.5" />
               <span>Inputs & Feasibility</span>
-            </button>
-            <button
+            </Button>}
+            <Button
               type="button"
+              size="sm"
               onClick={props.onCreateRecord}
               disabled={props.canCreateRecord === false}
               title={props.canCreateRecord === false ? "This role does not have Create records permission in this department." : undefined}
-              className="flex shrink-0 items-center gap-1 rounded-lg bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground shadow-xs hover:bg-primary/90 transition-colors cursor-pointer whitespace-nowrap"
+              className="h-8 shrink-0 whitespace-nowrap px-2.5 text-xs"
             >
-              <Plus className="size-3" />
+              <Plus className="size-3.5" />
               <span>Add Record</span>
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               onClick={props.onSmartUploadRecord}
               disabled={props.canCreateRecord === false || !props.onSmartUploadRecord}
               title={props.canCreateRecord === false
@@ -320,12 +373,12 @@ export function DepartmentProjectWorkspace(props: Props) {
                 : !props.onSmartUploadRecord
                   ? "Sign in to the shared workspace to use Smart Upload. The local TEST DATA sample view does not upload or synchronize record files."
                   : "Start a record from a source file and attach the original to that record."}
-              className="flex shrink-0 items-center gap-1 rounded-lg border border-primary/40 bg-primary/5 px-2.5 py-1 text-[11px] font-semibold text-primary shadow-xs hover:bg-primary/10 transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
+              className="h-8 shrink-0 whitespace-nowrap border-2 border-primary/70 bg-primary/10 px-2.5 text-xs text-primary shadow-xs hover:border-primary hover:bg-primary/15"
             >
-              <FileText className="size-3" />
+              <FileText className="size-3.5" />
               <span>Smart Upload</span>
-            </button>
-            {props.onOpenAssetCatalog && <button type="button" onClick={props.onOpenAssetCatalog} className="shrink-0 whitespace-nowrap rounded-lg border border-border px-2.5 py-1 text-[11px] font-semibold">Reusable assets</button>}
+            </Button>
+            {canOpenReusableAssets && props.onOpenAssetCatalog && <Button type="button" variant="outline" size="sm" onClick={props.onOpenAssetCatalog} className="h-8 shrink-0 whitespace-nowrap border-2 border-foreground/35 bg-background px-2.5 text-xs text-foreground shadow-xs hover:border-primary/70 hover:bg-accent">Reusable assets</Button>}
           </div>}
         </div>
 
@@ -336,13 +389,49 @@ export function DepartmentProjectWorkspace(props: Props) {
         )}
       </header>
 
-      {activeTab === "overview" && project && <ProjectMasterSpecSheet project={project} records={records} documents={documents} inputSheet={inputSheet} inputEvents={inputSnapshot?.events.filter(e=>e.sheet_id===inputSheet?.id)} onOpenStageRecords={code=>{setActiveTab("records");setRecordSearch(code);}} onOpenInputs={openProjectInputs} onOpenRecord={props.onOpenRecord} onOpenDocument={props.onOpenDocument} canViewCommercial={["FIN","PUR"].includes(departmentCode.toUpperCase())}/>}
-      {activeTab === "overview" && project && props.sharedTestMembership && <ProjectLifecycleConfiguration key={project.id} projectId={project.id} scopeKey={props.sharedTestMembership.membershipId} isAdmin={props.sharedTestMembership.role==='admin'} canManageCertification={props.sharedTestMembership.role==='admin'||(props.sharedTestMembership.role==='department_lead'&&props.sharedTestMembership.departmentCode==='QA')}/>}
+      {activeTab === "overview" && (!project || normalizedProjectSearch) && <section aria-label="Department projects" className="rounded-xl border border-border bg-card p-4 shadow-xs space-y-3">
+        {!project && <div aria-label="Portfolio analytics" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {[
+            ["Projects", String(projects.length), "In your available workspace"],
+            ["Open tasks", String(portfolioOpenTasks.length), `${portfolioTasks.length - portfolioOpenTasks.length} complete or cancelled`],
+            ["Deliverables", String(workspaceDocuments.length), "Linked department files"],
+            ["Pending reviews", String(portfolioPendingApprovals.length), "Awaiting a decision"],
+          ].map(([label, value, detail]) => <div key={label} className="rounded-lg border border-border/80 bg-muted/20 px-3 py-2.5 transition-colors hover:border-primary/40">
+            <p className="text-[10px] font-mono uppercase tracking-wide text-muted-foreground">{label}</p>
+            <p className="mt-0.5 text-lg font-bold text-foreground">{value}</p>
+            <p className="truncate text-[10px] text-muted-foreground">{detail}</p>
+          </div>)}
+        </div>}
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{project ? "Switch project" : "Projects"} ({visibleProjects.length}{visibleProjects.length !== projects.length ? ` of ${projects.length}` : ""})</h2>
+          <span className="text-[11px] text-muted-foreground">{project ? "Select another project or use its scoped actions" : "Choose a project to open its workflow and actions"}</span>
+        </div>
+        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          {visibleProjects.map(item => <article key={item.id} className={`min-w-0 rounded-lg border bg-muted/20 p-3 transition-colors ${project?.id===item.id?"border-primary/60 ring-1 ring-primary/20":"border-border hover:border-primary/40"}`}>
+            <button type="button" aria-label={`Open analysis for ${item.reference} ${item.title}`} aria-pressed={project?.id===item.id} onClick={()=>{props.onProjectChange(item.id);setProjectSearch("");setActiveTab("overview");}} className="block w-full text-left">
+              <span className="font-mono text-[10px] font-bold text-primary">{item.reference}</span>
+              <strong className="mt-1 block truncate text-xs text-foreground">{item.title}</strong>
+              <span className="mt-1 block text-[11px] text-muted-foreground">{item.status}</span>
+            </button>
+            <div className="mt-2 flex flex-wrap gap-1 border-t border-border/60 pt-2" aria-label={`Quick actions for ${item.reference}`}>
+              <button type="button" title="Records" aria-label={`Records for ${item.reference}`} onClick={()=>{props.onProjectChange(item.id);setRecordSearch("");setActiveTab("records");}} className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-background px-2 text-[10px] font-medium text-foreground hover:border-primary/50 hover:bg-accent"><FileText className="size-3"/><span>Records</span></button>
+              {canOpenProjectInputs && <button type="button" title="Requirements & SOR" aria-label={`Requirements and SOR for ${item.reference}`} onClick={()=>props.onOpenInputs?.(item.id)} disabled={!props.onOpenInputs} className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-background px-2 text-[10px] font-medium text-foreground hover:border-primary/50 hover:bg-accent disabled:opacity-50"><Sparkles className="size-3"/><span>Requirements</span></button>}
+              {!canOpenProjectInputs && ["HR","HROPS","HR/OPS"].includes(departmentCode.toUpperCase()) && <button type="button" title="Documents" aria-label={`Documents for ${item.reference}`} onClick={()=>{props.onProjectChange(item.id);setActiveTab("records");}} className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-background px-2 text-[10px] font-medium text-foreground hover:border-primary/50 hover:bg-accent"><FileSpreadsheet className="size-3"/><span>Documents</span></button>}
+              <button type="button" title="Reviews" aria-label={`Reviews for ${item.reference}`} onClick={()=>{props.onProjectChange(item.id);setActiveTab("approvals");}} className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-background px-2 text-[10px] font-medium text-foreground hover:border-primary/50 hover:bg-accent"><ShieldCheck className="size-3"/><span>Reviews</span></button>
+              <button type="button" title="Analysis" aria-label={`Analysis for ${item.reference}`} onClick={()=>{props.onProjectChange(item.id);props.onOpenAnalysis?.(item.id);}} className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-background px-2 text-[10px] font-medium text-foreground hover:border-primary/50 hover:bg-accent"><ChevronRight className="size-3"/><span>Analysis</span></button>
+            </div>
+          </article>)}
+          {!visibleProjects.length && <p role="status" className="col-span-full py-5 text-center text-xs text-muted-foreground">No projects match this search.</p>}
+        </div>
+      </section>}
+
+
+
       {/* 2. Compact Project Overview Banner (if a specific project is selected) */}
       {activeTab === "overview" && project && (
         <section aria-label="Selected project overview" className="rounded-xl border border-border/80 bg-card p-3.5 shadow-xs">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/50 pb-2.5">
-            <div>
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
               <div className="flex items-center gap-2">
                 <span className="font-mono text-xs font-bold text-primary bg-primary/10 px-2 py-0.5 rounded">
                   {project.reference}
@@ -351,7 +440,7 @@ export function DepartmentProjectWorkspace(props: Props) {
                   {project.status}
                 </span>
               </div>
-              <h2 className="text-sm font-bold text-foreground mt-1">{project.title}</h2>
+              <h2 className="text-sm font-semibold text-foreground">{project.title}</h2>
             </div>
             <div className="flex items-center gap-2 text-xs">
               <span className="text-muted-foreground">Department Deliverable:</span>
@@ -397,16 +486,76 @@ export function DepartmentProjectWorkspace(props: Props) {
               <dd className="mt-0.5 font-medium text-foreground">{project.fields["quantity"] || "Not recorded"}</dd>
             </div>
           </dl>
+          <div className="mt-3 flex flex-wrap gap-1.5 border-t border-border/60 pt-3" aria-label={`Selected project actions for ${project.reference}`}>
+            <Button type="button" variant="outline" size="sm" className="h-8 border-border px-2.5 text-xs" onClick={() => { setRecordSearch(""); setActiveTab("records"); }}><FileText className="mr-1.5 size-3.5"/>Records</Button>
+            {canOpenProjectInputs && <Button type="button" variant="outline" size="sm" className="h-8 border-border px-2.5 text-xs" onClick={openProjectInputs} disabled={!props.onOpenInputs}><Sparkles className="mr-1.5 size-3.5"/>Requirements &amp; SOR</Button>}
+            {!["SAL", "EHW", "FW", "SW", "MECH"].includes(departmentCode.toUpperCase()) && ["HR", "HROPS", "HR/OPS"].includes(departmentCode.toUpperCase()) && <Button type="button" variant="outline" size="sm" className="h-8 border-border px-2.5 text-xs" onClick={() => setActiveTab("records")}><FileSpreadsheet className="mr-1.5 size-3.5"/>Documents</Button>}
+            <Button type="button" variant="outline" size="sm" className="h-8 border-border px-2.5 text-xs" onClick={() => props.onOpenApprovals ? props.onOpenApprovals() : setActiveTab("approvals")}><ShieldCheck className="mr-1.5 size-3.5"/>Reviews</Button>
+            <Button type="button" variant="outline" size="sm" className="h-8 border-border px-2.5 text-xs" onClick={() => props.onOpenAnalysis?.(project.id)} disabled={!props.onOpenAnalysis}><ChevronRight className="mr-1.5 size-3.5"/>Full analysis</Button>
+            <Button type="button" size="sm" className="h-8 px-2.5 text-xs" onClick={props.onCreateRecord} disabled={props.canCreateRecord === false}><Plus className="mr-1.5 size-3.5"/>Add record</Button>
+            <Button type="button" variant="outline" size="sm" className="h-8 border-2 border-primary/60 bg-primary/5 px-2.5 text-xs text-primary" onClick={props.onSmartUploadRecord} disabled={props.canCreateRecord === false || !props.onSmartUploadRecord}><FileText className="mr-1.5 size-3.5"/>Smart Upload</Button>
+          </div>
         </section>
       )}
 
-      {/* 3. Compact 4-Metric Workspace Summary */}
-      {(activeTab === "overview" || activeTab === "dashboard") && <section aria-label={activeTab === "dashboard" ? "Department dashboard analytics" : "Workspace summary"} className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+      {activeTab === "overview" && project && <section aria-label="Selected project analytics" className="space-y-3 rounded-xl border border-border bg-card p-3.5 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div><h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Project analytics · {project.reference}</h3><p className="mt-0.5 text-[11px] text-muted-foreground">Counts reflect linked records, documents, reviews and saved lifecycle state.</p></div>
+          <button type="button" onClick={() => props.onOpenTasks ? props.onOpenTasks() : setActiveTab("tasks")} className="text-[11px] font-semibold text-primary hover:underline">Open project task queue <ArrowRight className="ml-1 inline size-3"/></button>
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {[
+            ["Open tasks", String(projectOpenTasks.length), `${projectTasks.length - projectOpenTasks.length} complete or cancelled`],
+            ["Records", String(projectScopedRecords.filter((record) => record.type !== "Task").length), "Linked department work"],
+            ["Deliverables", String(documents.length), "Project files"],
+            ["Pending reviews", String(projectPendingApprovals.length), "Awaiting a decision"],
+          ].map(([label, value, detail]) => <div key={label} className="rounded-lg border border-border/80 bg-muted/20 px-3 py-2.5">
+            <p className="text-[10px] font-mono uppercase tracking-wide text-muted-foreground">{label}</p><p className="mt-0.5 text-lg font-bold text-foreground">{value}</p><p className="truncate text-[10px] text-muted-foreground">{detail}</p>
+          </div>)}
+        </div>
+        <div className="rounded-lg border border-border/80 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2"><Clock className="size-4 text-primary"/><div><h4 className="text-xs font-semibold text-foreground">Lifecycle workflow</h4><p className="text-[10px] text-muted-foreground">{track ? `${lifecycleCompletedCount} of ${projectLifecycleState?.length || 0} applicable stages recorded complete` : "Lifecycle track is not recorded"}</p></div></div>
+            {projectLifecycleState?.length ? <span className="font-mono text-xs font-semibold text-primary">{lifecycleProgress}%</span> : null}
+          </div>
+          {projectLifecycleState?.length ? <>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Recorded lifecycle completion" aria-valuemin={0} aria-valuemax={100} aria-valuenow={lifecycleProgress}><div className="h-full rounded-full bg-primary transition-[width] duration-700 motion-reduce:transition-none" style={{ width: `${lifecycleProgress}%` }}/></div>
+            <div className="mt-3 max-h-80 space-y-3 overflow-y-auto pr-1">
+              {lifecyclePhases.map(([phase, stages]) => <div key={phase}>
+                <div className="mb-1 flex items-center justify-between"><h5 className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{phase}</h5><span className="text-[10px] text-muted-foreground">{stages?.filter((stage) => stage.status === "completed").length || 0}/{stages?.length || 0} complete</span></div>
+                <div className="grid gap-1 sm:grid-cols-2">
+                  {stages?.map((stage) => <div key={stage.stageCode} className="flex min-w-0 items-center gap-2 rounded-md border border-border/60 bg-muted/15 px-2 py-1.5 text-[10px] transition-colors hover:border-primary/30">
+                    <span className={`size-2 shrink-0 rounded-full ${stage.status === "completed" ? "bg-emerald-500" : stage.status === "in_progress" ? "animate-pulse bg-primary" : stage.status === "ready" ? "bg-sky-500" : "bg-muted-foreground/35"}`} aria-hidden="true"/>
+                    <span className="min-w-0 flex-1 truncate"><span className="mr-1 font-mono font-semibold text-foreground">{stage.stageCode}</span>{stage.name}</span>
+                    <span className="shrink-0 text-muted-foreground">{stage.status.replaceAll("_", " ")}</span>
+                  </div>)}
+                </div>
+              </div>)}
+            </div>
+          </> : <p className="mt-2 rounded-md bg-muted/30 p-2 text-[11px] text-muted-foreground">No configured lifecycle stages are available for this project. Add or confirm the project track and lifecycle baseline to show an accurate workflow.</p>}
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
+            <p className="text-[10px] text-muted-foreground">Stage changes and reviews use the existing authorized workflow controls.</p>
+            {props.onAdvanceStage && <button type="button" onClick={() => { setSelectedTargetStage(""); setAdvanceNotes(""); setAdvanceError(""); setAdvanceModalOpen(true); }} className="rounded-md border border-primary/50 bg-primary/5 px-2.5 py-1.5 text-[10px] font-semibold text-primary hover:bg-primary/10">Advance / request review</button>}
+          </div>
+        </div>
+      </section>}
+
+      {/* Dashboard owns the count summary; Work stays project-focused. */}
+      {activeTab === "overview" && project && <details className="rounded-xl border border-border bg-card p-3">
+        <summary className="cursor-pointer text-sm font-semibold">Project specifications</summary>
+        <div className="mt-3"><ProjectMasterSpecSheet project={project} records={records} documents={documents} inputSheet={inputSheet} inputEvents={inputSnapshot?.events.filter(e=>e.sheet_id===inputSheet?.id)} onOpenStageRecords={code=>{setActiveTab("records");setRecordSearch(code);}} onOpenInputs={openProjectInputs} onOpenRecord={props.onOpenRecord} onOpenDocument={props.onOpenDocument} canViewCommercial={["FIN","PUR"].includes(departmentCode.toUpperCase())}/></div>
+      </details>}
+      {activeTab === "overview" && project && props.sharedTestMembership && <details className="rounded-xl border border-border bg-card p-3">
+        <summary className="cursor-pointer text-sm font-semibold">Lifecycle configuration</summary>
+        <div className="mt-3"><ProjectLifecycleConfiguration key={project.id} projectId={project.id} scopeKey={props.sharedTestMembership.membershipId} isAdmin={props.sharedTestMembership.role==='admin'} canManageCertification={props.sharedTestMembership.role==='admin'||(props.sharedTestMembership.role==='department_lead'&&props.sharedTestMembership.departmentCode==='QA')}/></div>
+      </details>}
+
+      {activeTab === "dashboard" && <section aria-label="Department dashboard counts" className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
         {[
           ["Department progress", `${progress}%`, `${completed} of ${work.length} records complete`],
           ["Tasks", String(dashboardTaskRecords.length), `${dashboardTaskRecords.length - dashboardCompletedTasks} open · ${dashboardCompletedTasks} completed · manage in Tasks`],
-          ["Project deliverables", String(documents.length), activeTab === "dashboard" ? "All department files" : "Selected project files only"],
-          ...(props.dashboardAudience === "member" && activeTab === "dashboard" ? [] : [["Pending approvals", String(dashboardPendingApprovals.length), "Human decisions required"]]),
+          ["Project deliverables", String(documents.length), "All department files"],
+          ...(props.dashboardAudience === "member" ? [] : [["Pending approvals", String(dashboardPendingApprovals.length), "Human decisions required"]]),
         ].map(([label, value, detail]) => (
           <div key={label} className="rounded-xl border border-border/80 bg-card p-3 shadow-xs">
             <p className="text-[11px] font-mono uppercase text-muted-foreground">{label}</p>
@@ -420,21 +569,50 @@ export function DepartmentProjectWorkspace(props: Props) {
         <section aria-label="Department daily focus" className="rounded-xl border border-border bg-card p-3 shadow-xs">
           <div className="mb-2 flex items-center justify-between gap-2">
             <h2 className="text-xs font-bold uppercase tracking-wide">Today and planned · priority order</h2>
-            <button type="button" onClick={() => props.onOpenTasks ? props.onOpenTasks() : setActiveTab("tasks")} className="text-[11px] font-semibold text-primary hover:underline">
-              Open full task list
-            </button>
+            <div className="flex shrink-0 items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={props.onSmartUploadRecord}
+                disabled={props.canCreateRecord === false || !props.onSmartUploadRecord}
+                title={props.canCreateRecord === false
+                  ? "This role does not have Create records permission in this department."
+                  : !props.onSmartUploadRecord
+                    ? "Sign in to the shared workspace to create a record from a source file. Local TEST DATA cannot sync uploads."
+                    : "Create a record from a source file and link the original to that record."}
+                className="h-8 whitespace-nowrap border-2 border-primary/70 bg-primary/10 px-2.5 text-xs text-primary shadow-xs hover:border-primary hover:bg-primary/15"
+              >
+                <FileText className="size-3.5" />
+                <span>Smart Upload</span>
+              </Button>
+              <button type="button" onClick={() => props.onOpenTasks ? props.onOpenTasks() : setActiveTab("tasks")} className="text-[11px] font-semibold text-primary hover:underline">
+                Open full task list
+              </button>
+            </div>
           </div>
           <TaskChecklistView
             tasks={[...todayTasks, ...plannedTasks]}
             teamMembers={props.team}
-            onUpdateAssignee={(taskId, assignee) => { void props.onUpdateTask(taskId, { fields: { assignee } }, "Task assigned"); }}
+            onUpdateAssignee={(taskId, assigneeId, assigneeName) => {
+              const member = props.team.find((candidate) =>
+                candidate.id === assigneeId || candidate.name === assigneeName || candidate.name === assigneeId,
+              );
+              const canonicalMemberId = member?.id || assigneeId;
+              const displayName = member?.name || assigneeName || assigneeId;
+              void props.onUpdateTask(
+                taskId,
+                { fields: { assigneeId: canonicalMemberId, assignee: displayName } },
+                "Task assigned",
+              );
+            }}
             onUpdateStatus={(taskId, status, notes) => { void props.onUpdateTask(taskId, { status, ...(notes ? { notes } : {}) }, "Task status updated"); }}
             onOpenTask={props.onOpenTask || ((task) => props.onOpenRecord(task.id))}
             departmentLead={lead}
             readOnly={false}
             hidePriority
-            dashboardAudience={props.dashboardAudience}
-            dashboardMemberId={props.dashboardMemberId}
+            {...(props.dashboardAudience ? { dashboardAudience: props.dashboardAudience } : {})}
+            {...(props.dashboardMemberId ? { dashboardMemberId: props.dashboardMemberId } : {})}
             onToggleTaskTimer={props.onToggleTaskTimer}
             onSaveReviewDue={(taskId, dueDate) => props.onUpdateTask(taskId, { fields: { dueDate } }, "Task review date updated")}
             hideCompleted
@@ -463,9 +641,9 @@ export function DepartmentProjectWorkspace(props: Props) {
               } finally { setQuickTaskSaving(false); }
             }}>
               <label className="grid gap-1 text-[10px] text-muted-foreground">Task<input aria-label="New task title" value={quickTaskTitle} onChange={(event) => setQuickTaskTitle(event.target.value)} className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground" placeholder="Describe the work" /></label>
-              <label className="grid gap-1 text-[10px] text-muted-foreground">Project<select aria-label="New task project" value={quickTaskProject} onChange={(event) => { const nextProject = projects.find((item) => item.id === event.target.value); setQuickTaskProject(event.target.value); setQuickTaskStageCode(nextProject?.fields["currentStage"] || nextProject?.fields["lifecycleStage"] || nextProject?.fields["stage"] || ""); }} className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"><option value="">Select project</option>{projects.map((item) => <option key={item.id} value={item.id}>{item.reference} · {item.title}</option>)}</select></label>
+              <div className="grid gap-1 text-[10px] text-muted-foreground"><span>Project</span><SharedMasterSelect label="New task project" value={quickTaskProject} required options={projects.map((item) => ({value:item.id,label:`${item.reference} · ${item.title}`}))} onChange={(projectId) => { const nextProject = projects.find((item) => item.id === projectId); setQuickTaskProject(projectId); setQuickTaskStageCode(nextProject?.fields["currentStage"] || nextProject?.fields["lifecycleStage"] || nextProject?.fields["stage"] || ""); }} /></div>
               <label className="grid gap-1 text-[10px] text-muted-foreground">Lifecycle stage<select aria-label="New task lifecycle stage" value={quickTaskStageCode} onChange={(event) => setQuickTaskStageCode(event.target.value)} disabled={!quickTaskProject} className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"><option value="">Choose stage</option>{quickStageOptions.map((stage) => <option key={stage.stageCode} value={stage.stageCode}>{stage.stageCode} · {stage.name}</option>)}</select></label>
-              <label className="grid gap-1 text-[10px] text-muted-foreground">Team member<select aria-label="New task assignee" value={quickTaskAssignee} onChange={(event) => setQuickTaskAssignee(event.target.value)} className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"><option value="">Choose assignee</option>{[...new Set(props.team.map((member) => member.name).filter(Boolean))].map((name) => <option key={name} value={name}>{name}</option>)}</select></label>
+              <div className="grid gap-1 text-[10px] text-muted-foreground"><span>Team member</span><SharedMasterSelect label="New task assignee" value={quickTaskAssignee} required options={props.team.flatMap((member) => member.id?.trim() ? [{value:member.id,label:member.name}] : [])} onChange={setQuickTaskAssignee} /></div>
               <label className="grid gap-1 text-[10px] text-muted-foreground">Review due<input type="date" aria-label="New task review due date" value={quickTaskDueDate} onChange={(event) => setQuickTaskDueDate(event.target.value)} className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground" /></label>
               <div className="flex gap-1"><button type="submit" disabled={quickTaskSaving} className="h-8 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground disabled:opacity-60">{quickTaskSaving ? "Saving…" : "Assign"}</button><button type="button" disabled={quickTaskSaving} onClick={() => setQuickTaskOpen(false)} className="h-8 rounded-md border border-border px-2 text-xs">Cancel</button></div>
               {quickTaskError && <p role="alert" className="text-xs text-destructive sm:col-span-full">{quickTaskError}</p>}
@@ -510,36 +688,7 @@ export function DepartmentProjectWorkspace(props: Props) {
       {/* SUBVIEW 1: OVERVIEW */}
       {activeTab === "overview" && (
         <div className="space-y-4">
-          {all && (
-            <section aria-label="Department projects" className="rounded-xl border border-border bg-card p-4 shadow-xs space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Active Department Projects ({projects.length})
-                </h3>
-                <span className="text-[11px] text-muted-foreground">Click a project to scope work</span>
-              </div>
-              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                {projects.length ? (
-                  projects.map((item) => (
-                    <button
-                      key={item.id}
-                      onClick={() => props.onProjectChange(item.reference)}
-                      className="rounded-lg border border-border bg-muted/20 p-3 text-left transition-all hover:border-primary/50 hover:bg-muted/40 cursor-pointer"
-                    >
-                      <span className="font-mono text-[10px] font-bold text-primary bg-primary/10 px-1.5 py-0.5 rounded">
-                        {item.reference}
-                      </span>
-                      <strong className="block text-xs text-foreground mt-1.5 truncate">{item.title}</strong>
-                      <p className="mt-1 text-[11px] text-muted-foreground truncate">{item.status}</p>
-                    </button>
-                  ))
-                ) : (
-                  <p className="text-xs text-muted-foreground">No projects linked to this department yet.</p>
-                )}
-              </div>
-            </section>
-          )}
-
+          {project && <>
           {/* Compact Previews for Deliverables & Approvals */}
           <div className="grid gap-4 lg:grid-cols-2">
             <section aria-label="Project documents" className="rounded-xl border border-border bg-card p-4 shadow-xs space-y-3">
@@ -616,6 +765,7 @@ export function DepartmentProjectWorkspace(props: Props) {
               {!team.length && <p className="text-[11px] text-muted-foreground">No team members recorded in this scope.</p>}
             </div>
           </details>
+          </>}
         </div>
       )}
 
@@ -646,8 +796,11 @@ export function DepartmentProjectWorkspace(props: Props) {
             projectScope={projectScope}
             onProjectScopeChange={props.onProjectChange}
             onCreateTask={props.onCreateTask}
-            onUpdateTaskAssignee={(id, assignee) =>
-              props.onUpdateTask(id, { fields: { assignee } }, "Task reassigned")
+            onUpdateTaskAssignee={(id, assigneeId, displayName) => {
+              const member = props.team.find((candidate) => (candidate.id || candidate.name) === assigneeId || candidate.name === displayName);
+              const assignee = member?.name || displayName || assigneeId;
+              props.onUpdateTask(id, { fields: { assigneeId: member?.id || assigneeId, assignee } }, `Task reassigned to ${assignee}`);
+            }
             }
             onUpdateTaskStatus={(id, status) =>
               props.onUpdateTask(

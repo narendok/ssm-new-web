@@ -35,7 +35,7 @@ const DEMO_LOGIN_CREDENTIALS: DepartmentCredential[] = [
     departmentName: "Purchasing & Supply Chain Management",
     leadName: "Morgan Reed",
     email: "morgan.reed@example.com",
-    password: "Demo@PUR2026",
+    password: "LOCAL_PREVIEW_ONLY",
     roleTitle: "Purchasing & SCM Lead",
     badgeTone: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30",
   },
@@ -45,7 +45,7 @@ const DEMO_LOGIN_CREDENTIALS: DepartmentCredential[] = [
     departmentName: "Sales & Business Development",
     leadName: "Priya Sharma",
     email: "priya.sharma@example.com",
-    password: "Demo@SAL2026",
+    password: "LOCAL_PREVIEW_ONLY",
     roleTitle: "Sales & BD Lead",
     badgeTone: "bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/30",
   },
@@ -55,7 +55,7 @@ const DEMO_LOGIN_CREDENTIALS: DepartmentCredential[] = [
     departmentName: "Accounts & Finance",
     leadName: "Priya Voss",
     email: "priya.voss@example.com",
-    password: "Demo@FIN2026",
+    password: "LOCAL_PREVIEW_ONLY",
     roleTitle: "Finance & Accounts Lead",
     badgeTone: "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30",
   },
@@ -65,7 +65,7 @@ const DEMO_LOGIN_CREDENTIALS: DepartmentCredential[] = [
     departmentName: "Embedded Hardware Engineering",
     leadName: "Avery Vale",
     email: "avery.vale@example.com",
-    password: "Demo@EHW2026",
+    password: "LOCAL_PREVIEW_ONLY",
     roleTitle: "Hardware Engineering Lead",
     badgeTone: "bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 border-cyan-500/30",
   },
@@ -75,7 +75,7 @@ const DEMO_LOGIN_CREDENTIALS: DepartmentCredential[] = [
     departmentName: "Quality Assurance & APQP",
     leadName: "Jordan Blake",
     email: "jordan.blake@example.com",
-    password: "Demo@QA2026",
+    password: "LOCAL_PREVIEW_ONLY",
     roleTitle: "QA & APQP Lead",
     badgeTone: "bg-purple-500/15 text-purple-600 dark:text-purple-400 border-purple-500/30",
   },
@@ -85,7 +85,7 @@ const DEMO_LOGIN_CREDENTIALS: DepartmentCredential[] = [
     departmentName: "Firmware Engineering",
     leadName: "Devon Lane",
     email: "devon.lane@example.com",
-    password: "Demo@EFW2026",
+    password: "LOCAL_PREVIEW_ONLY",
     roleTitle: "Firmware Lead",
     badgeTone: "bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/30",
   },
@@ -95,7 +95,7 @@ const DEMO_LOGIN_CREDENTIALS: DepartmentCredential[] = [
     departmentName: "Cloud & Application Software",
     leadName: "Siddharth Roy",
     email: "siddharth.roy@example.com",
-    password: "Demo@CSW2026",
+    password: "LOCAL_PREVIEW_ONLY",
     roleTitle: "Cloud & Application Software Lead",
     badgeTone: "bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 border-cyan-500/30",
   },
@@ -105,7 +105,7 @@ const DEMO_LOGIN_CREDENTIALS: DepartmentCredential[] = [
     departmentName: "Mechanical Engineering",
     leadName: "Samira Holt",
     email: "samira.holt@example.com",
-    password: "Demo@MECH2026",
+    password: "LOCAL_PREVIEW_ONLY",
     roleTitle: "Mechanical Engineering Lead",
     badgeTone: "bg-teal-500/15 text-teal-600 dark:text-teal-400 border-teal-500/30",
   },
@@ -115,7 +115,7 @@ const DEMO_LOGIN_CREDENTIALS: DepartmentCredential[] = [
     departmentName: "Electronics Manufacturing",
     leadName: "Casey Rowan",
     email: "casey.rowan@example.com",
-    password: "Demo@EMF2026",
+    password: "LOCAL_PREVIEW_ONLY",
     roleTitle: "Electronics Manufacturing Lead",
     badgeTone: "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30",
   },
@@ -125,7 +125,7 @@ const DEMO_LOGIN_CREDENTIALS: DepartmentCredential[] = [
     departmentName: "Mechanical Manufacturing",
     leadName: "Mechanical Manufacturing Lead (Interim)",
     email: "mmf.lead@example.com",
-    password: "Demo@MMF2026",
+    password: "LOCAL_PREVIEW_ONLY",
     roleTitle: "Mechanical Manufacturing Lead",
     badgeTone: "bg-amber-600/15 text-amber-600 dark:text-amber-400 border-amber-600/30",
   },
@@ -135,19 +135,19 @@ const DEMO_LOGIN_CREDENTIALS: DepartmentCredential[] = [
     departmentName: "Production & Automated EOL Testing (Historical)",
     leadName: "Mina Cross",
     email: "mina.cross@example.com",
-    password: "Demo@TST2026",
+    password: "LOCAL_PREVIEW_ONLY",
     roleTitle: "Testing & EOL Lead (Preserved)",
     badgeTone: "bg-orange-500/15 text-orange-600 dark:text-orange-400 border-orange-500/30",
   },
-  { id: "sit", departmentCode: "SIT", departmentName: "Service & IT", leadName: "Kai Morgan", email: "kai.morgan@example.com", password: "Demo@SIT2026", roleTitle: "Service & IT Lead", badgeTone: "bg-primary/15 text-primary border-primary/30" },
-  { id: "hrops", departmentCode: "HR", departmentName: "HR & Operations", leadName: "Taylor Quinn", email: "taylor.quinn@example.com", password: "Demo@HR2026", roleTitle: "HR & Operations Lead", badgeTone: "bg-primary/15 text-primary border-primary/30" },
+  { id: "sit", departmentCode: "SIT", departmentName: "Service & IT", leadName: "Kai Morgan", email: "kai.morgan@example.com", password: "LOCAL_PREVIEW_ONLY", roleTitle: "Service & IT Lead", badgeTone: "bg-primary/15 text-primary border-primary/30" },
+  { id: "hrops", departmentCode: "HR", departmentName: "HR & Operations", leadName: "Taylor Quinn", email: "taylor.quinn@example.com", password: "LOCAL_PREVIEW_ONLY", roleTitle: "HR & Operations Lead", badgeTone: "bg-primary/15 text-primary border-primary/30" },
   {
     id: "admin",
     departmentCode: "ADMIN",
     departmentName: "Executive Administration & MD",
     leadName: "Executive Admin",
     email: "admin@example.com",
-    password: "Admin@Demo2026",
+    password: "LOCAL_PREVIEW_ONLY",
     roleTitle: "Managing Director / Admin",
     badgeTone: "bg-primary/15 text-primary border-primary/30",
   },
@@ -157,7 +157,7 @@ const DEMO_LOGIN_CREDENTIALS: DepartmentCredential[] = [
     departmentName: "Tata Motors Fleet Solutions",
     leadName: "Rohan Verma",
     email: "rohan.verma@example.com",
-    password: "Tata@Client2026",
+    password: "LOCAL_PREVIEW_ONLY",
     roleTitle: "Tata Motors Fleet Operations Manager",
     badgeTone: "bg-blue-600/15 text-blue-700 dark:text-blue-300 border-blue-600/30",
   },
@@ -177,17 +177,45 @@ export const DEPARTMENT_CREDENTIALS: DepartmentCredential[] = DEMO_LOGIN_CREDENT
     : credential;
 });
 
-/** Existing synthetic employees only; permissions come from server membership. */
-export const EMPLOYEE_TEST_CREDENTIALS: DepartmentCredential[] = DEPARTMENT_CREDENTIALS
-  .filter((lead) => !["TST", "ADMIN", "OEM"].includes(lead.departmentCode))
-  .map((lead) => ({
-    ...lead,
-    id: `employee-${lead.departmentCode.toLowerCase()}`,
-    leadName: `${lead.departmentCode} TEST Employee`,
-    email: `employee.${lead.departmentCode.toLowerCase()}@example.com`,
-    password: `Demo@${lead.departmentCode}EMP2026`,
-    roleTitle: `${lead.departmentCode} Employee`,
-  }));
+const TEST_DEPARTMENTS = [
+  ["SAL", "Sales & Business Development"],
+  ["EHW", "Embedded Hardware Engineering"],
+  ["FW", "Firmware"],
+  ["SW", "Cloud & Application Software"],
+  ["MECH", "Mechanical Engineering"],
+  ["PUR", "Purchasing & Supply Chain"],
+  ["QA", "Quality Assurance"],
+  ["EMF", "Electronics Manufacturing"],
+  ["MMF", "Mechanical Manufacturing"],
+  ["FIN", "Accounts & Finance"],
+  ["SIT", "Service & IT Infrastructure"],
+  ["HR", "HR & Operations"],
+] as const;
+
+// Safe account identifiers only. Real passwords stay in the private provisioning runtime.
+const TEST_ACCOUNT_DIRECTORY = [
+  { name: "Executive Admin", email: "admin@example.com", role: "Admin", department: "All departments" },
+  { name: "Rohan Verma", email: "rohan.verma@example.com", role: "Viewer", department: "Client" },
+  ...TEST_DEPARTMENTS.flatMap(([code, department]) => {
+    const lead = DEPARTMENT_CREDENTIALS.find((credential) => credential.departmentCode === code);
+    return [
+      ...(lead ? [{ name: lead.leadName, email: lead.email, role: "Department lead", department }] : []),
+      { name: `TEST ${department} Employee`, email: `employee.${code.toLowerCase()}@example.com`, role: "Team member", department },
+    ];
+  }),
+];
+
+type TestAccountShortcut = {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  department: string;
+};
+
+const LOCAL_TEST_LOGIN_SHORTCUTS: TestAccountShortcut[] = import.meta.env.DEV
+  ? TEST_ACCOUNT_DIRECTORY.map((account) => ({ ...account, id: account.email }))
+  : [];
 
 export type DepartmentLeadLoginModalProps = {
   isOpen: boolean;
@@ -226,7 +254,9 @@ export function DepartmentLeadLoginModal({
 
   const handleAutofill = (cred: DepartmentCredential) => {
     setEmail(cred.email);
-    setPassword(cred.password);
+    // Preview credentials are local-only. Never prefill their placeholder into
+    // the real TEST sign-in form, where it looks like a usable shared password.
+    setPassword(demoMode ? cred.password : "");
     setErrorMessage(null);
   };
 
@@ -261,7 +291,7 @@ export function DepartmentLeadLoginModal({
         c.password === trimmedPass
     );
 
-    if (matched) {
+    if (demoMode && matched) {
       setSuccessMessage(`Demo preview opened as ${matched.leadName} (${matched.roleTitle})`);
       setTimeout(() => {
         onLoginSuccess(matched.id, matched);
@@ -451,7 +481,7 @@ export function DepartmentLeadLoginModal({
                       Password
                     </label>
                     <span className="text-[10px] text-muted-foreground font-mono">
-                      {demoMode ? "Standard format: Demo@[DEPT]2026" : "TEST account password"}
+                      {demoMode ? "Browser-local preview only" : "Organization-provisioned password"}
                     </span>
                   </div>
                   <div className="relative">
@@ -485,19 +515,19 @@ export function DepartmentLeadLoginModal({
                 </button>
               </form>
 
-              {/* Quick-Autofill Credentials Roster (Visible to Admin or Unauthenticated users only) */}
-              <div className="pt-2 border-t border-border/70 space-y-3">
+              {/* Sample roles are only for browser-local preview; shared TEST credentials never ship in client code. */}
+              {demoMode ? <div className="pt-2 border-t border-border/70 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
                     <Sparkles className="size-3.5 text-amber-500" />
-                    <span>Select Login Type / Role Access</span>
+                    <span>Browser-local Preview Roles</span>
                   </span>
                   <span className="text-[10px] text-muted-foreground font-mono">
-                    Select a login type to sign in
+                    Local sample accounts
                   </span>
                 </div>
 
-                {/* 1. Featured Executive Admin / Main Admin Selection */}
+                <p className="text-xs text-muted-foreground">Local password for every preview account, including Admin: <code className="font-semibold text-foreground">{DEPARTMENT_CREDENTIALS.find((credential) => credential.id === "admin")?.password}</code></p>
                 {(() => {
                   const adminCred = DEPARTMENT_CREDENTIALS.find((c) => c.id === "admin");
                   if (!adminCred) return null;
@@ -507,14 +537,14 @@ export function DepartmentLeadLoginModal({
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                           <span className="rounded bg-primary/20 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-primary border border-primary/30">
-                            MASTER ACCESS
+                            LOCAL PREVIEW
                           </span>
-                          <span className="text-xs font-bold text-foreground">Main Admin · Executive Portal</span>
+                          <span className="text-xs font-bold text-foreground">Admin layout preview</span>
                         </div>
-                        <span className="text-[10px] text-muted-foreground font-mono">Full Department Access</span>
+                        <span className="text-[10px] text-muted-foreground font-mono">Sample data only</span>
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        Sign in as Managing Director / Executive Admin to inspect any department with one-click department access.
+                        Preview sample layouts only. This does not authenticate or expose shared organization data.
                       </p>
                       <button
                         type="button"
@@ -532,7 +562,7 @@ export function DepartmentLeadLoginModal({
                             <p className="text-[10px] font-mono text-muted-foreground">{adminCred.email}</p>
                           </div>
                         </div>
-                        <span className="text-[10px] font-mono font-semibold text-primary">Select Main Admin →</span>
+                        <span className="text-[10px] font-mono font-semibold text-primary">Preview Admin →</span>
                       </button>
                     </div>
                   );
@@ -540,7 +570,7 @@ export function DepartmentLeadLoginModal({
 
                 {/* 2. Department Leads Directory */}
                 <div className="pt-2">
-                  <p className="text-xs font-bold text-foreground mb-2">Department Lead Credentials</p>
+                  <p className="text-xs font-bold text-foreground mb-2">Department Preview Layouts</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                     {DEPARTMENT_CREDENTIALS.filter(c => c.departmentCode !== "TST" && c.id !== "admin").map((cred) => (
                       <button
@@ -562,28 +592,54 @@ export function DepartmentLeadLoginModal({
                             <span className="font-mono text-[9px] text-muted-foreground">{cred.departmentCode}</span>
                           </div>
                           <p className="font-mono text-[10px] text-muted-foreground truncate">{cred.email}</p>
-                          <p className="font-mono text-[9px] text-primary/80 font-medium mt-0.5">Password: {cred.password}</p>
                         </div>
                       </button>
                     ))}
                   </div>
                 </div>
-                {testMode && !demoMode && <>
-                  <p className="text-xs font-bold text-foreground">Department employee TEST accounts</p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                    {EMPLOYEE_TEST_CREDENTIALS.map((cred) => <button key={cred.id} type="button"
-                      onClick={() => handleAutofill(cred)}
-                      className={`flex items-start gap-2.5 rounded-lg border p-2.5 text-left transition-all hover:border-primary/50 hover:bg-accent/40 ${email.toLowerCase() === cred.email.toLowerCase() ? "border-primary bg-primary/5" : "border-border/80 bg-card/60"}`}>
-                      <span className={`grid size-7 shrink-0 place-items-center rounded-md border font-mono text-[10px] font-bold ${cred.badgeTone}`}>{cred.departmentCode}</span>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-semibold text-foreground">{cred.leadName}</p>
-                        <p className="truncate font-mono text-[10px] text-muted-foreground">{cred.email}</p>
-                        <p className="mt-0.5 font-mono text-[9px] text-primary/80">Password: {cred.password}</p>
-                      </div>
-                    </button>)}
-                  </div>
-                </>}
-              </div>
+              </div> : import.meta.env.DEV && testMode ? <div className="border-t border-border/70 pt-4 space-y-3">
+                <div>
+                  <p className="text-xs font-semibold text-foreground">TEST login shortcuts · local development only</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Choose a lead, employee, admin, or client account to fill its email. Enter the privately provisioned password; the shared backend verifies the actual role.</p>
+                </div>
+                <div className="grid max-h-56 grid-cols-1 gap-1.5 overflow-y-auto sm:grid-cols-2">
+                  {LOCAL_TEST_LOGIN_SHORTCUTS.map((credential) => (
+                    <button
+                      key={credential.id}
+                      type="button"
+                      onClick={() => { setEmail(credential.email); setPassword(""); setErrorMessage(null); }}
+                      className={`flex min-w-0 items-start gap-2 rounded-md border px-2.5 py-2 text-left transition-colors hover:border-primary/50 hover:bg-accent/40 ${email.toLowerCase() === credential.email ? "border-primary bg-primary/5" : "border-border/80 bg-card/60"}`}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-xs font-medium text-foreground">{credential.name} · {credential.role}</span>
+                        <span className="block truncate font-mono text-[10px] text-muted-foreground">{credential.email}</span>
+                      </span>
+                      <span className="shrink-0 text-[9px] text-muted-foreground">{credential.department}</span>
+                    </button>
+                  ))}
+                </div>
+              </div> : <div className="border-t border-border/70 pt-4 space-y-3">
+                <div>
+                  <p className="text-xs font-semibold text-foreground">TEST accounts</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Choose an email to fill it in. Enter the privately issued password; the shared backend confirms whether the account is active and which role it has.</p>
+                </div>
+                <div className="grid max-h-56 grid-cols-1 gap-1.5 overflow-y-auto sm:grid-cols-2">
+                  {TEST_ACCOUNT_DIRECTORY.map((account) => (
+                    <button
+                      key={account.email}
+                      type="button"
+                      onClick={() => { setEmail(account.email); setErrorMessage(null); }}
+                      className={`flex min-w-0 items-start gap-2 rounded-md border px-2.5 py-2 text-left transition-colors hover:border-primary/50 hover:bg-accent/40 ${email.toLowerCase() === account.email ? "border-primary bg-primary/5" : "border-border/80 bg-card/60"}`}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-xs font-medium text-foreground">{account.name}</span>
+                        <span className="block truncate font-mono text-[10px] text-muted-foreground">{account.email}</span>
+                      </span>
+                      <span className="shrink-0 text-[9px] text-muted-foreground">{account.department}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>}
             </>
           )}
         </div>

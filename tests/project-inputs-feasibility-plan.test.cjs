@@ -96,6 +96,13 @@ test('shared feasibility UI scopes assessments and task timelines to the selecte
   assert.match(workspace, /aria-label="Feasibility department role"/);
   assert.match(workspace, /departmentCode: estimateDept/);
   assert.match(workspace, /p\.lead === estimateDept \|\| p\.reviewers\.includes\(estimateDept\)/);
+  assert.match(workspace, /const members =\s*people\.data\?\.members\.filter\([\s\S]*?m\.department_id === people\.data\?\.departments\.find\(\(d\) => d\.code === estimateDept\)\?\.id/);
+  assert.match(workspace, /<SharedMasterSelect label="Responsible member" value=\{responseDraft\.ownerId\} options=\{members\.map\(\(member\) => \(\{ value: member\.id, label: member\.display_name \|\| member\.id \}\)\)\}/,
+    'a missing profile name still leaves a selectable canonical member ID');
+  assert.match(workspace, /onChange=\{\(ownerId\) => \{ setAssessmentDraftDirty\(true\); setAssessmentDrafts\(\(prev\) => \(\{ \.\.\.prev, \[p\.id\]: \{ \.\.\.responseDraft, ownerId \} \}\)\); \}\}/,
+    'changing the selected member stores its canonical member ID in the assessment draft');
+  assert.doesNotMatch(workspace, /<select className=\{field\} value=\{responseDraft\.ownerId\}/,
+    'responsible members use the searchable picker while retaining the selected member ID');
   assert.match(migration, /private\.can_manage_department_feasibility\(a\.organization_id,d\.id,a\.membership_id\)/);
   assert.match(migration, /role\.hierarchy_level IS NULL OR role\.hierarchy_level=1/);
   assert.match(migration, /p_estimate->>'departmentCode'/);
@@ -104,4 +111,19 @@ test('shared feasibility UI scopes assessments and task timelines to the selecte
   const explicitLeadGuard = fs.readFileSync(path.join(__dirname, '../supabase/migrations/20261113034559_require_explicit_l1_for_department_feasibility.sql'), 'utf8');
   assert.match(explicitLeadGuard, /role\.hierarchy_level=1/);
   assert.doesNotMatch(explicitLeadGuard, /hierarchy_level IS NULL/);
+});
+
+test('shared saved requirement sheets render canonical source summaries outside the coordination projection', () => {
+  const workspace = fs.readFileSync(path.join(__dirname, '../src/components/ProjectInputsWorkspace.tsx'), 'utf8');
+  const migration = fs.readFileSync(path.join(__dirname, '../supabase/migrations/20261202210000_project_input_source_summaries.sql'), 'utf8');
+  assert.match(workspace, /saved\.source_record \?\? saved\.project_record/);
+  assert.match(workspace, /Linked source unavailable/);
+  assert.match(migration, /private\.project_input_visible\(s\.id\)/);
+  assert.match(migration, /private\.can_manage_department_feasibility\(/);
+  assert.match(migration, /'source_record',[\s\S]*?'project_record'/);
+  assert.match(migration, /'reference', r\.reference,[\s\S]*?'title', r\.title,[\s\S]*?'type', r\.record_type/);
+  assert.doesNotMatch(migration, /'fields'\s*,\s*r\.fields/, 'the read path exposes only linked display metadata, not record payloads');
+  const archivedMigration = fs.readFileSync(path.join(__dirname, '../supabase/migrations/20261202213000_include_archived_project_input_sources.sql'), 'utf8');
+  assert.match(archivedMigration, /r\.archived_at IS NOT NULL/);
+  assert.match(workspace, /source && "archived" in source && source\.archived && <p className="text-\[10px\] text-muted-foreground">Archived source/);
 });

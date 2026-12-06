@@ -23,6 +23,24 @@ export type ProjectAssetUse = {
   createdAt: string;
   createdBy: string;
 };
+
+export type ReusableDesignAssetKind = ReusableAssetRevision["kind"];
+
+/** Design-asset authoring is exposed only to departments that own these revisioned families. */
+export function reusableDesignAssetKindsForDepartment(departmentCode?: string): ReusableDesignAssetKind[] {
+  const code = (departmentCode || "").trim().toUpperCase();
+  if (!code || code === "ALL") return ["PCB", "Harness", "Enclosure / CAD", "Firmware / Library"];
+  if (code === "EHW") return ["PCB", "Harness", "Enclosure / CAD"];
+  if (code === "MECH") return ["Harness", "Enclosure / CAD"];
+  if (["FW", "EFW"].includes(code)) return ["Firmware / Library"];
+  if (["SW", "CSW"].includes(code)) return ["Firmware / Library"];
+  // Generic documents are governed by the department's document profile, not this design-asset library.
+  return [];
+}
+
+export function departmentOwnsReusableDesignAssets(departmentCode?: string): boolean {
+  return reusableDesignAssetKindsForDepartment(departmentCode).length > 0;
+}
 export function validateReusableAsset(
   asset: ReusableAssetRevision,
   context: {

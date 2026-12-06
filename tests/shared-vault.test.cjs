@@ -1,5 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const {vaultProjectId,vaultRelatedRecords,attachmentRevisionOptions,vaultDisplayDocuments}=require('../src/lib/shared-vault.ts');
+const {vaultProjectId,vaultRelatedRecords,attachmentRevisionOptions,vaultDisplayDocuments,parseVaultDraftSnapshot}=require('../src/lib/shared-vault.ts');
 const {verifyControlledFileBytes}=require('../src/lib/controlled-file-integrity.ts');
 test('Vault uses explicit canonical project links, never filenames or approval guesses',()=>{
   const projects=[{id:'p',reference:'HLPL-P-01',type:'Project',fields:{}}];
@@ -24,4 +24,14 @@ test('Private upload completion rejects altered content even with equal byte len
   await verifyControlledFileBytes(bytes,{size_bytes:4,checksum});
   await assert.rejects(verifyControlledFileBytes(new TextEncoder().encode('fake').buffer,{size_bytes:4,checksum}),/content does not match/);
   await assert.rejects(verifyControlledFileBytes(bytes,{size_bytes:3,checksum}),/byte length/);
+});
+test('shared Vault auto-draft retains the exact locked requirements revision and edited body',()=>{
+  const snapshot={templateType:'EHW-PRS',templateVersion:'v1',catalogueFamilyId:'D08',sourceRecordId:'project-1',projectRecordId:'project-1',sourceReference:'enquiry-1',projectReference:'HLPL-P-01',releaseStatus:'Unissued',completionPercentage:20,missingFields:['schematicReference'],sections:[{title:'Locked Customer Requirements · Rev 2',rows:[['System voltage','12 V','Sheet sheet-1 · Rev 2 · locked']]}],requirementBaseline:{sheetId:'sheet-1',sourceRecordId:'enquiry-1',projectRecordId:'project-1',revision:2,version:5,scope:'Client'},documentBody:'Draft content from approved requirements'};
+  const parsed=parseVaultDraftSnapshot(snapshot);
+  assert.deepEqual(parsed.requirementBaseline,snapshot.requirementBaseline);
+  assert.equal(parsed.documentBody,snapshot.documentBody);
+  assert.equal(parseVaultDraftSnapshot({...snapshot,requirementBaseline:{...snapshot.requirementBaseline,scope:'Unknown'}}),undefined);
+  const bomSnapshot={...snapshot,sourceRecordId:'bom-record-1',bomSource:{recordId:'bom-record-1',reference:'HLPL-P-01-EHW-BOM-01',revision:'02',lifecycle:'tentative'}};
+  assert.deepEqual(parseVaultDraftSnapshot(bomSnapshot).bomSource,bomSnapshot.bomSource);
+  assert.equal(parseVaultDraftSnapshot({...bomSnapshot,bomSource:{...bomSnapshot.bomSource,recordId:'another-record'}}),undefined);
 });

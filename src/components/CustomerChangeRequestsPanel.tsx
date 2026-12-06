@@ -1,3 +1,4 @@
+import { createUuid } from "@/lib/id";
 import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -199,7 +200,7 @@ export function CustomerChangeRequestsPanel({
     setNotice("");
     try {
       await mutate({
-        data: customerChangeMutationSchema.parse({ action, payload, operationId: crypto.randomUUID() }),
+        data: customerChangeMutationSchema.parse({ action, payload, operationId: createUuid() }),
       });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey }),

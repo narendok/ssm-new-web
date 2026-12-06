@@ -96,8 +96,8 @@ test("Phase 1: SmartUploadHub dialog contains both standard workflows and role-s
     path.resolve(__dirname, "../src/components/SmartUploadHub.tsx"),
     "utf8",
   );
-  assert.match(component, /Standard Workflows/);
-  assert.match(component, /Role Profiles \(\{departmentProfiles\.length\}\)/);
+  assert.match(component, /Document workflows/);
+  assert.match(component, /Document role profiles \(\{departmentProfiles\.length\}\)/);
   assert.doesNotMatch(component, /Role Profiles \(25 Roles\)/);
   assert.match(component, /Customer SOR \/ requirements/);
   assert.match(component, /Project BOM \/ parts list/);
@@ -105,6 +105,9 @@ test("Phase 1: SmartUploadHub dialog contains both standard workflows and role-s
   assert.match(component, /Supplier invoice/);
   assert.match(component, /Goods receipt \/ delivery evidence/);
   assert.match(component, /Guarded Intake Boundary/);
+  assert.match(component, /Text is extracted locally from supported text and spreadsheet files; scanned PDFs and images use on-device OCR/);
+  assert.match(component, /Draft workflow · \{badge\}/, "destination cards must not claim a Draft exists before submit");
+  assert.match(component, /A Draft is created only after you submit there/);
 });
 
 // ============================================================================

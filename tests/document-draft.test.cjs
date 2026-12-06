@@ -7,7 +7,7 @@ const filename = path.resolve(__dirname, '../src/lib/document-draft.ts');
 const compiled = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const draftModule = { exports: {} };
 new Function('module', 'exports', compiled)(draftModule, draftModule.exports);
-const { buildDocumentDraft, restoreDocumentDraftSnapshot } = draftModule.exports;
+const { buildDocumentDraft, appendDraftSourceSection, restoreDocumentDraftSnapshot } = draftModule.exports;
 
 test('operational templates resolve from real hub IDs and retain sourced unissued snapshots', () => {
   const cases = [
@@ -106,6 +106,39 @@ test('draft snapshots retain source values and identify missing fields independe
   assert.equal(draft.snapshot.source.fields.lineItems, 'verified items');
   assert.ok(draft.missingFields.includes('mpn'));
   assert.equal(draft.snapshot.releaseStatus, 'Unissued');
+});
+
+test('approved requirement and BOM sections are part of the same previewable unissued draft snapshot', () => {
+  const base = buildDocumentDraft('Tentative Bill of Materials', 'HLPL-SLCT-EHW-BOM-TENTATIVE-01', undefined, undefined, 'BOM');
+  const requirementRows = [['System voltage', '24 V', 'Customer Requirements sheet-1 · Rev 2 · locked']];
+  const bomRows = [['Controller · 1 each', 'Part ID part-1 · MPN CTRL-1', 'Linked requirement · system_voltage']];
+  const withSources = appendDraftSourceSection(
+    appendDraftSourceSection(base, 'Locked Customer Requirements · Rev 2', requirementRows),
+    'Linked BOM · BOM-TEST · Rev 03',
+    bomRows,
+  );
+  requirementRows[0][1] = 'mutated after build';
+  assert.equal(withSources.sections.at(-2).rows[0][1], '24 V');
+  assert.deepEqual(withSources.sections.at(-1).rows[0], bomRows[0]);
+  assert.equal(withSources.snapshot.releaseStatus, 'Unissued');
+  const persisted = {
+    templateType: withSources.type,
+    templateVersion: withSources.templateVersion,
+    catalogueFamilyId: withSources.catalogueFamilyId,
+    sourceRecordId: null,
+    projectRecordId: null,
+    requirementBaseline: { sheetId: 'sheet-1', sourceRecordId: 'enquiry-1', projectRecordId: 'project-1', revision: 2, version: 4, scope: 'Client' },
+    bomSource: { recordId: 'bom-1', reference: 'BOM-01', revision: '03', lifecycle: 'tentative', updatedAt: '2026-12-04T12:00:00.000Z' },
+    releaseStatus: 'Unissued',
+    completionPercentage: withSources.completionPercentage,
+    missingFields: withSources.missingFields,
+    sections: withSources.sections.map(section => ({ title: section.title, rows: section.rows })),
+  };
+  const restored = restoreDocumentDraftSnapshot(persisted);
+  assert.deepEqual(restored.sections, withSources.sections);
+  assert.deepEqual(restored.snapshot.requirementBaseline, persisted.requirementBaseline);
+  assert.deepEqual(restored.snapshot.bomSource, persisted.bomSource);
+  assert.equal(appendDraftSourceSection(base, 'empty', []).sections, base.sections);
 });
 
 test('persisted vault draft restores the exact sourced rows and stays unissued for print preview', () => {

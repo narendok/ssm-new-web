@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
-import { ProjectPhaseTimeline } from './ProjectPhaseTimeline';
-import { readLifecycleBaseline } from '@/lib/lifecycle-baseline';
+import { getDefaultStageDurationDays, projectLifecycleStages, readLifecycleBaseline, defaultLifecycleRevision, COMPANY_PHASES, type CompanyPhase } from '@/lib/lifecycle-baseline';
+import { getRecordedProjectTrack, recordedCompletedStageCodes } from '@/lib/canonical-lifecycle';
 import { PROJECT_INPUT_PARAMETERS } from "@/lib/project-inputs";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import {
   FolderKanban,
   Search,
@@ -17,6 +19,8 @@ import {
   FileText,
   Building,
   Check,
+  ArrowLeftRight,
+  ChevronDown,
 } from "lucide-react";
 import { ResponsiveFilterBar, CompactFilterSelect } from "@/components/ResponsiveFilterBar";
 import {
@@ -24,6 +28,7 @@ import {
   savedLifecycleHistory,
   analysisComplete,
   approvedInput,
+  taskDueDateTimeline,
   type AnalysisRecord,
   type AnalysisDocument,
 } from "@/lib/project-analysis-data";
@@ -38,26 +43,36 @@ export function ProjectAnalysisOverview({
   records,
   documents,
   onOpenProject,
-  showReferenceScenarios = true,
   renderProjectInputs,
+  onShowProgress,
+  sampleProjectId,
+  onOpenSampleRequirements,
   initialProjectId = "all",
   initialTab = "inputs",
   showProjectSelector = true,
+  viewerDepartmentCode,
+  canSwitchAnalysisDepartment = false,
 }: {
   projects: AnalysisRecord[];
   records: AnalysisRecord[];
   documents: AnalysisDocument[];
   onOpenProject?: ((project: AnalysisRecord) => void) | undefined;
-  showReferenceScenarios?: boolean;
-  renderProjectInputs?: ((projectId:string)=>ReactNode) | undefined;
-  initialProjectId?: string;
-  initialTab?: "analysis" | "scenarios" | "inputs";
+  onOpenSampleRequirements?: ((id: string) => void) | undefined;
+  sampleProjectId?: string | undefined;
+  onShowProgress?: ((id: string) => void) | undefined;
+  renderProjectInputs?: ((projectId: string, openAnalysis: (id: string) => void) => ReactNode) | undefined;
+  initialProjectId?: string | undefined;
+  initialTab?: "analysis" | "scenarios" | "inputs" | undefined;
   showProjectSelector?: boolean;
+  viewerDepartmentCode?: string | null;
+  canSwitchAnalysisDepartment?: boolean;
 }) {
   const [projectId, setProjectId] = useState(initialProjectId);
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<"analysis" | "scenarios" | "inputs">(initialTab);
   const [selectedScenarioId, setSelectedScenarioId] = useState<string>("all");
+  const [analysisLens, setAnalysisLens] = useState<"project" | "department">("project");
+  const [analysisDepartment, setAnalysisDepartment] = useState(viewerDepartmentCode || "");
 
   const visible = projects.filter(
     (p) =>
@@ -92,33 +107,15 @@ export function ProjectAnalysisOverview({
 
   return (
     <div className="space-y-4">
-      <header className="flex items-start justify-between gap-3 border-b border-border/40 pb-3">
+      {tab !== "inputs" && <header className="flex items-start justify-between gap-3 border-b border-border/40 pb-3">
         <div>
-          <h1 className="text-xl font-semibold">Project Analysis</h1>
-          <p className="text-xs text-muted-foreground">
-            One shared feasibility sheet per enquiry or project; overview tracks lifecycle progress and dependencies.
-          </p>
+          <h1 className="text-xl font-semibold">{tab === "scenarios" ? "Lifecycle Scenarios" : "Project Analysis"}</h1>
         </div>
-        <div className="flex gap-1 rounded-lg bg-muted p-1 text-xs">
-          <button
-            className={`rounded px-3 py-1.5 font-medium transition-colors ${tab === "analysis" ? "bg-background shadow-xs text-foreground" : "text-muted-foreground hover:text-foreground"}`}
-            onClick={() => setTab("analysis")}
-          >
-            Readiness & Dependencies
-          </button>
-          <button className={`rounded px-3 py-1.5 font-medium ${tab === "inputs" ? "bg-background shadow-xs" : "text-muted-foreground"}`} onClick={()=>setTab("inputs")}>Project Inputs & Feasibility</button>
-          {showReferenceScenarios && <button
-            className={`rounded px-3 py-1.5 font-medium flex items-center gap-1.5 transition-colors ${tab === "scenarios" ? "bg-background shadow-xs text-primary font-semibold" : "text-muted-foreground hover:text-foreground"}`}
-            onClick={() => setTab("scenarios")}
-          >
-            <Layers className="size-3.5" />
-            Lifecycle Scenarios (§14.14)
-          </button>}
-        </div>
-      </header>
+      </header>}
 
       {tab !== "inputs" && (
         <ResponsiveFilterBar label="Project analysis filters">
+          {tab === "analysis" && sampleProjectId && <Button size="sm" variant="outline" onClick={() => { setQuery(""); setProjectId(sampleProjectId); }}>Open sample project</Button>}
           <div className="filter-search">
             <Search />
             <input
@@ -143,7 +140,23 @@ export function ProjectAnalysisOverview({
         </ResponsiveFilterBar>
       )}
 
-      {tab === "inputs" ? (renderProjectInputs ? renderProjectInputs(projectId) : <section className="space-y-3"><h2 className="font-semibold">Project Input & Feasibility Template</h2><p className="text-xs text-muted-foreground">Sign in to the shared TEST workspace to save requirements and department assessments against an enquiry or project.</p><div className="overflow-auto rounded border"><table className="w-full text-xs"><thead><tr>{["Section / parameter","Input to confirm","Primary review","Supporting reviews","Dependent teams"].map(t=><th className="p-2 text-left" key={t}>{t}</th>)}</tr></thead><tbody>{PROJECT_INPUT_PARAMETERS.map(p=><tr key={p.id} className="border-t"><td className="p-2">{p.section}<strong className="block">{p.label}</strong></td><td className="p-2">{p.hint}</td><td className="p-2">{p.lead}</td><td className="p-2">{p.reviewers.join(", ")}</td><td className="p-2">{p.consumers.join(", ")}</td></tr>)}</tbody></table></div></section>) : tab === "scenarios" ? (
+      {tab === "analysis" && projectId !== "all" && (
+        <section className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-card px-3 py-2" aria-label="Project analysis view mode">
+          <span className="mr-1 text-xs font-semibold text-muted-foreground">View</span>
+          <button type="button" aria-pressed={analysisLens === "project"} className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${analysisLens === "project" ? "border-primary bg-primary/10 text-primary" : "border-border bg-background hover:bg-muted"}`} onClick={() => setAnalysisLens("project")}>Overall project</button>
+          {viewerDepartmentCode && <button type="button" aria-pressed={analysisLens === "department" && analysisDepartment === viewerDepartmentCode} className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${analysisLens === "department" && analysisDepartment === viewerDepartmentCode ? "border-primary bg-primary/10 text-primary" : "border-border bg-background hover:bg-muted"}`} onClick={() => { setAnalysisDepartment(viewerDepartmentCode); setAnalysisLens("department"); }}>My department · {viewerDepartmentCode}</button>}
+          {canSwitchAnalysisDepartment && <>
+            <label htmlFor="project-analysis-department" className="sr-only">Department view</label>
+            <select id="project-analysis-department" className="h-8 rounded-md border border-border bg-background px-2 text-xs" value={analysisDepartment || "all"} onChange={(event) => { const value = event.target.value; setAnalysisDepartment(value === "all" ? "" : value); setAnalysisLens(value === "all" ? "project" : "department"); }}>
+              <option value="all">All permitted departments</option>
+              {Array.from(new Set(analyses.flatMap((analysis) => analysis.departments.map((department) => department.code)))).sort().map((code) => <option key={code} value={code}>{code}</option>)}
+            </select>
+          </>}
+          <span className="ml-auto text-[10px] text-muted-foreground">Details follow your authorized project records.</span>
+        </section>
+      )}
+
+      {tab === "inputs" ? (renderProjectInputs ? renderProjectInputs(projectId, (id) => { if (onShowProgress) { onShowProgress(id); return; } setProjectId(id); setQuery(""); setAnalysisLens("project"); setTab("analysis"); }) : <section className="space-y-3"><h2 className="font-semibold">Project Input & Feasibility Template</h2><p className="text-xs text-muted-foreground">Sign in to the shared TEST workspace to save requirements and department assessments against an enquiry or project.</p><div className="overflow-auto rounded border"><table className="w-full text-xs"><thead><tr>{["Section / parameter","Input to confirm","Primary review","Supporting reviews","Dependent teams"].map(t=><th className="p-2 text-left" key={t}>{t}</th>)}</tr></thead><tbody>{PROJECT_INPUT_PARAMETERS.map(p=><tr key={p.id} className="border-t"><td className="p-2">{p.section}<strong className="block">{p.label}</strong></td><td className="p-2">{p.hint}</td><td className="p-2">{p.lead}</td><td className="p-2">{p.reviewers.join(", ")}</td><td className="p-2">{p.consumers.join(", ")}</td></tr>)}</tbody></table></div></section>) : tab === "scenarios" ? (
         <div className="space-y-6">
           <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 text-xs space-y-2">
             <div className="flex items-center justify-between">
@@ -434,6 +447,7 @@ export function ProjectAnalysisOverview({
             Counts describe permitted saved records, not certified lifecycle completion. Unmapped
             requirements remain unknown.
           </p>
+          {projectId === "all" && analyses.length > 0 && <>
           <section className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
             <h2 className="text-sm font-semibold">Department work records</h2>
             <div className="flex flex-wrap gap-2">
@@ -500,9 +514,15 @@ export function ProjectAnalysisOverview({
               </div>
             ))}
           </section>
+          </>}
           <div className="grid gap-3">
-            {analyses.map((a) => (
-              <article
+            {analyses.map((a) => {
+              const departmentCode = projectId !== "all" && analysisLens === "department" ? analysisDepartment : "";
+              const scopedWork = departmentCode ? a.work.filter((record) => (record.fields["department"] || record.area || "").toUpperCase() === departmentCode.toUpperCase()) : a.work;
+              const scopedTasks = scopedWork.filter((record) => record.type === "Task");
+              const scopedDependencies = departmentCode ? a.dependencies.filter((dependency) => [dependency.provider, dependency.waiting].some((value) => value.toUpperCase() === departmentCode.toUpperCase())) : a.dependencies;
+              const scopedDocuments = departmentCode ? a.documents.filter((document) => document.linkedRecordRefs?.some((reference) => scopedWork.some((record) => record.id === reference))) : a.documents;
+              return <article
                 key={a.project.id}
                 className="rounded-xl border border-border/70 bg-card p-4 space-y-3 text-xs"
               >
@@ -513,8 +533,66 @@ export function ProjectAnalysisOverview({
                   </div>
                   <span className="rounded border border-border px-2 py-1">{a.project.status}</span>
                 </div>
-                <ProjectPhaseTimeline fields={a.project.fields}/>
+                {a.project.id === sampleProjectId && onOpenSampleRequirements && <Button size="sm" variant="outline" onClick={() => onOpenSampleRequirements(a.project.id)}>Open sample requirements</Button>}
+                {onOpenProject && a.project.id !== sampleProjectId && (
+                  <button
+                    className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 hover:bg-secondary"
+                    onClick={() => onOpenProject(a.project)}
+                  >
+                    Open workspace
+                    <ArrowRight className="size-3" />
+                  </button>
+                )}
+                <ProjectFlowDiagram key={`${a.project.id}:${departmentCode || "all"}`} fields={a.project.fields} tasks={scopedTasks} departmentCode={departmentCode || undefined}/>
+                <details className="rounded-lg border border-border p-3">
+                  <summary className="cursor-pointer font-semibold">Schedule and task dates</summary>
+                  <div className="mt-3 space-y-3">
+                    <ProjectLifecycleGantt fields={a.project.fields} allowSampleSchedule={Boolean(sampleProjectId)}/>
+                    <ProjectTaskDateTimeline tasks={scopedTasks}/>
+                  </div>
+                </details>
                 <p className="text-xs text-muted-foreground">Project task totals cover all departments. Task details follow your department access.</p>
+                <details className="group rounded-lg border border-border/80 bg-muted/20">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-3 p-3 [&::-webkit-details-marker]:hidden">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <ArrowLeftRight className="size-4 shrink-0 text-primary" />
+                      <span className="min-w-0">
+                        <span className="block font-semibold">Cross-team handoffs</span>
+                        <span className="block text-[11px] text-muted-foreground">Saved project dependencies and their current next steps</span>
+                      </span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <span className="rounded border border-border/80 px-2 py-1 tabular-nums">
+                        {scopedDependencies.length} linked · {scopedDependencies.filter((dependency) => dependency.blocked).length} blocked
+                      </span>
+                      <ChevronDown className="size-4 text-muted-foreground transition-transform group-open:rotate-180" />
+                    </span>
+                  </summary>
+                  <div className="space-y-2 border-t border-border/70 p-3">
+                    {scopedDependencies.length ? scopedDependencies.map((dependency) => (
+                      <div key={dependency.id} className="grid gap-2 rounded-md border border-border/70 bg-background/70 p-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+                        <div className="min-w-0">
+                          <p className="font-medium">{dependency.needed}</p>
+                          <p className="mt-0.5 text-[11px] text-muted-foreground">
+                            {dependency.provider} / {dependency.owner} <ArrowRight className="mx-1 inline size-3" /> {dependency.waiting} · {dependency.waitingRecord}
+                          </p>
+                          <p className="mt-1 text-[11px]">Next: {dependency.nextAction}</p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                          <span className={`rounded border px-2 py-1 ${dependency.blocked ? "border-amber-500/40 text-amber-700 dark:text-amber-300" : "border-emerald-500/40 text-emerald-700 dark:text-emerald-300"}`}>
+                            {dependency.state}
+                          </span>
+                          <span className="text-muted-foreground">Milestone: {dependency.milestone}</span>
+                        </div>
+                      </div>
+                    )) : (
+                      <p className="rounded-md border border-dashed border-border/80 px-3 py-2 text-[11px] text-muted-foreground">
+                        No explicit project dependency links are saved yet. This is not a confirmation that the project has no blockers.
+                      </p>
+                    )}
+                    <p className="text-[10px] text-muted-foreground">This view reads saved record links. Handoff acknowledgements and donor/receiver sign-off are not configured in the shared project data yet.</p>
+                  </div>
+                </details>
                 <dl className="grid grid-cols-2 gap-3">
                   {[
                     [
@@ -526,9 +604,9 @@ export function ProjectAnalysisOverview({
                     ["Target", a.project.fields["targetDate"] || "Not recorded"],
                     [
                       "Tasks completed",
-                      `${a.project.fields["projectCompletedTaskCount"] ?? a.tasks.filter((r) => analysisComplete(r.status)).length} / ${a.project.fields["projectTaskCount"] ?? a.tasks.length}`,
+                      `${departmentCode ? scopedTasks.filter((r) => analysisComplete(r.status)).length : a.project.fields["projectCompletedTaskCount"] ?? scopedTasks.filter((r) => analysisComplete(r.status)).length} / ${departmentCode ? scopedTasks.length : a.project.fields["projectTaskCount"] ?? scopedTasks.length}`,
                     ],
-                    ["Linked documents", a.documents.length],
+                    ["Linked documents", scopedDocuments.length],
                   ].map(([label, value]) => (
                     <div key={label}>
                       <dt className="text-muted-foreground">{label}</dt>
@@ -545,22 +623,13 @@ export function ProjectAnalysisOverview({
                 {a.project.fields["stageRemark"] && <p className="text-muted-foreground">{a.project.fields["stageRemark"]}</p>}
                 {a.project.fields["nextAction"] && <p><strong>Next action:</strong> {a.project.fields["nextAction"]}</p>}
                 {savedLifecycleHistory(a.project.fields["stageHistory"]).length > 0 && <details>
-                  <summary className="cursor-pointer font-medium">Saved stage history {a.project.fields["fixtureRunId"] ? "· TEST sample" : ""}</summary>
+                  <summary className="cursor-pointer font-medium">Stage history</summary>
                   <div className="mt-2 space-y-2">{savedLifecycleHistory(a.project.fields["stageHistory"]).map(step => <div key={step.id} className="rounded border border-border/60 p-2 space-y-1">
                     <p className="font-medium">{step.name} · {step.status.replaceAll("_"," ")}</p><p className="text-muted-foreground">{step.startDate}{step.endDate ? ` → ${step.endDate}` : ""}</p><p>{step.remark}</p>{step.nextAction && <p>Next: {step.nextAction}</p>}
                   </div>)}</div>
                 </details>}
-                {onOpenProject && (
-                  <button
-                    className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 hover:bg-secondary"
-                    onClick={() => onOpenProject(a.project)}
-                  >
-                    Open project workspace
-                    <ArrowRight className="size-3" />
-                  </button>
-                )}
-              </article>
-            ))}
+              </article>;
+            })}
           </div>
           {!analyses.length && (
             <p className="text-sm text-muted-foreground">No permitted projects match this view.</p>
@@ -568,5 +637,199 @@ export function ProjectAnalysisOverview({
         </>
       )}
     </div>
+  );
+}
+
+function ProjectFlowDiagram({ fields, tasks, departmentCode }: { fields: Record<string, string>; tasks: AnalysisRecord[]; departmentCode?: string | undefined }) {
+  const revision = readLifecycleBaseline(fields["lifecycleBaseline"]) ?? defaultLifecycleRevision();
+  const track = getRecordedProjectTrack(fields);
+  const applicableStages = track ? projectLifecycleStages(revision, track, fields["certificationRequired"] === "true") : [];
+  const completed = new Set(recordedCompletedStageCodes(fields["completedStages"]));
+  const currentStageCode = fields["currentStage"] || fields["lifecycleStage"] || "";
+  const mappedCurrent = revision.stages.find((stage) => stage.code === currentStageCode)?.phase;
+  const savedPhase = fields["companyPhase"];
+  const currentPhase = COMPANY_PHASES.some(([code]) => code === savedPhase) ? savedPhase as CompanyPhase : mappedCurrent;
+  const phaseOptions = COMPANY_PHASES.map(([code, title]) => {
+    const phaseStages = applicableStages.filter((stage) => stage.phase === code);
+    const doneCount = phaseStages.filter((stage) => completed.has(stage.code)).length;
+    const state = code === currentPhase ? "Current" : !track ? "Not recorded" : !phaseStages.length ? "Not applicable" : doneCount === phaseStages.length ? "Complete" : doneCount ? "In progress" : "Planned";
+    const stageCodes = new Set(revision.stages.filter((stage) => stage.phase === code).map((stage) => stage.code));
+    const phaseTasks = tasks.filter((task) => {
+      const stage = task.fields["stageCode"] || task.fields["stage"] || task.fields["lifecycleStage"] || "";
+      return stageCodes.has(stage) || stage === code;
+    });
+    return { code, title, state, phaseStages, doneCount, phaseTasks };
+  });
+  const [selectedPhase, setSelectedPhase] = useState<CompanyPhase>(currentPhase || phaseOptions[0]?.code || "TG_0");
+  const [expanded, setExpanded] = useState(false);
+  const [fullScreenDialog, setFullScreenDialog] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const phaseIndex = COMPANY_PHASES.findIndex(([code]) => code === selectedPhase);
+  useEffect(() => {
+    if (!playing) return;
+    const next = COMPANY_PHASES[phaseIndex + 1];
+    const timer = window.setTimeout(() => {
+      if (next) setSelectedPhase(next[0]);
+      else setPlaying(false);
+    }, 1400);
+    return () => window.clearTimeout(timer);
+  }, [playing, phaseIndex]);
+  const selected = phaseOptions.find((phase) => phase.code === selectedPhase) || phaseOptions[0];
+  const totalStages = applicableStages.length;
+  const completedStages = applicableStages.filter((stage) => completed.has(stage.code)).length;
+  const completion = totalStages ? Math.round(completedStages / totalStages * 100) : 0;
+
+  const flow = (fullScreen: boolean) => <section className="rounded-xl border border-border bg-card p-4" aria-label="Project lifecycle block diagram">
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div><h3 className="font-semibold">Project flow · TG_0 → TG_9</h3><p className="text-[11px] text-muted-foreground">Select a phase to see its tasks.</p></div>
+      <div className="text-right"><span className="rounded border border-border/80 px-2 py-1 text-[11px]">{track ? `${completion}% recorded` : "Track not recorded"}</span>{departmentCode && <p className="mt-1 text-[10px] text-muted-foreground">{departmentCode} work view</p>}</div>
+    </div>
+    <div className="mb-3 flex flex-wrap gap-2">
+      <Button type="button" size="sm" variant="outline" onClick={() => {
+        if (!playing && phaseIndex === COMPANY_PHASES.length - 1) setSelectedPhase(COMPANY_PHASES[0][0]);
+        setPlaying(!playing);
+      }}>{playing ? "Pause walkthrough" : "Play walkthrough"}</Button>
+      {!fullScreen && <DialogTrigger asChild><Button type="button" size="sm" variant="outline">Open workflow</Button></DialogTrigger>}
+    </div>
+    <div className={fullScreen ? "grid items-start gap-3 md:grid-cols-[minmax(15rem,22rem)_minmax(0,1fr)]" : "space-y-3"}>
+    <ol aria-label="Lifecycle phases" className={fullScreen ? "grid grid-cols-2 gap-2 md:grid-cols-1" : "grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5"}>
+      {phaseOptions.map((phase, index) => {
+        const active = selectedPhase === phase.code;
+        const tone = phase.state === "Complete" ? "border-emerald-500/50 bg-emerald-500/5" : phase.state === "Current" ? "border-primary bg-primary/10" : phase.state === "In progress" ? "border-sky-500/50 bg-sky-500/5" : phase.state === "Not applicable" ? "border-border/60 bg-muted/30 text-muted-foreground" : "border-border bg-background";
+        return <li key={phase.code}>
+          <button type="button" aria-pressed={active} onClick={() => { setPlaying(false); setSelectedPhase(phase.code); }} className={`h-full min-h-24 w-full rounded-lg border p-3 text-left transition-colors hover:border-primary/60 ${tone} ${active ? "ring-1 ring-primary/40" : ""}`}>
+            <span className="flex items-center justify-between gap-2"><strong className="font-mono text-[11px]">{phase.code.replace("TG_", "TG-")}</strong><span className="text-[10px] tabular-nums text-muted-foreground">{index + 1}/10</span></span>
+            <span className="mt-1 block text-[11px] font-medium leading-snug">{phase.title}</span>
+            <span className="mt-2 flex items-center justify-between gap-2"><span className="text-[10px] font-semibold">{phase.state}</span><span className="text-[10px] text-muted-foreground">{phase.phaseTasks.length} task{phase.phaseTasks.length === 1 ? "" : "s"}</span></span>
+          </button>
+        </li>;
+      })}
+    </ol>
+    {selected && <div className="mt-3 rounded-lg border border-border/70 bg-muted/20 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold">{selected.code.replace("TG_", "TG-")} · {selected.title}</p><span className="rounded border border-border/80 px-2 py-1 text-[10px]">{selected.state}</span></div>
+      <p className="mt-1 text-[10px] text-muted-foreground">{track ? `${selected.doneCount} of ${selected.phaseStages.length} applicable stages recorded complete` : "Pin a track and baseline to calculate phase completion."} · {selected.phaseTasks.length} saved task{selected.phaseTasks.length === 1 ? "" : "s"}{departmentCode ? ` visible for ${departmentCode}` : " visible in this project view"}.</p>
+      {selected.phaseTasks.length ? <ul className="mt-2 space-y-1.5">{(fullScreen ? selected.phaseTasks : selected.phaseTasks.slice(0, 5)).map((task) => <li key={task.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-border/50 pt-1.5"><span className="min-w-0 font-medium">{task.title}</span><span className="shrink-0 text-[10px] text-muted-foreground">{task.status}{task.fields["assignee"] ? ` · ${task.fields["assignee"]}` : ""}</span></li>)}</ul> : <p className="mt-2 rounded border border-dashed border-border/70 px-2 py-1.5 text-[10px] text-muted-foreground">No saved task is explicitly mapped to this phase.</p>}
+    </div>}
+    </div>
+  </section>;
+
+  return <Dialog open={expanded} onOpenChange={(open) => {
+    setExpanded(open);
+    if (!open) setFullScreenDialog(false);
+    setPlaying(false);
+  }}>
+    {flow(false)}
+    {expanded && <DialogContent className={fullScreenDialog
+      ? "h-dvh max-h-dvh max-w-none content-start overflow-y-auto rounded-none p-4 sm:rounded-none"
+      : "max-h-[80dvh] w-[calc(100%-1.5rem)] max-w-3xl content-start overflow-y-auto p-4"}>
+      <div className="pr-10">
+        <DialogTitle>Project workflow</DialogTitle>
+        <DialogDescription>Browse recorded phase status and tasks.</DialogDescription>
+      </div>
+      <div><Button type="button" size="sm" variant="outline" onClick={() => setFullScreenDialog((value) => !value)}>{fullScreenDialog ? "Compact view" : "Full screen"}</Button></div>
+      {flow(true)}
+    </DialogContent>}
+  </Dialog>;
+}
+
+function ProjectTaskDateTimeline({ tasks }: { tasks: AnalysisRecord[] }) {
+  if (!tasks.length) return null;
+  const { dated, undated } = taskDueDateTimeline(tasks);
+  const firstDate = dated[0]?.dueDate ?? "";
+  const lastDate = dated.at(-1)?.dueDate ?? "";
+  const firstDay = firstDate ? Date.parse(`${firstDate}T00:00:00Z`) : 0;
+  const lastDay = lastDate ? Date.parse(`${lastDate}T00:00:00Z`) : 0;
+  const span = Math.max(86_400_000, lastDay - firstDay);
+  return (
+    <section className="rounded-xl border border-border bg-card p-4 space-y-3" aria-label="Project task due-date timeline">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <h3 className="font-semibold">Saved task due dates</h3>
+          <p className="text-xs text-muted-foreground">Calendar milestones from the project’s saved Tasks; no dates are inferred.</p>
+        </div>
+        <p className="text-[11px] text-muted-foreground">{dated.length} dated · {undated.length} without a valid due date</p>
+      </div>
+      {dated.length > 0 ? (
+        <div className="overflow-x-auto">
+          <div className="min-w-[620px]">
+            <div className="mb-2 grid grid-cols-[minmax(220px,1fr)_minmax(300px,1.3fr)] gap-3 text-[10px] text-muted-foreground">
+              <span>Task · stage · owner</span>
+              <div className="flex justify-between border-b border-border pb-1"><span>{firstDate}</span><span>{lastDate}</span></div>
+            </div>
+            <ol className="min-w-0 max-h-72 space-y-1 overflow-x-hidden overflow-y-auto">
+              {dated.map(({ task, dueDate, stage, owner }) => {
+                const position = ((Date.parse(`${dueDate}T00:00:00Z`) - firstDay) / span) * 100;
+                return <li key={task.id} className="grid grid-cols-[minmax(220px,1fr)_minmax(300px,1.3fr)] items-center gap-3 text-xs">
+                  <div className="min-w-0">
+                    <p className="truncate font-medium" title={task.title}>{task.title}</p>
+                    <p className="truncate text-[10px] text-muted-foreground">{stage} · {owner}</p>
+                  </div>
+                  <div className="relative flex h-7 items-center rounded-sm bg-muted/50 px-2">
+                    <div className="absolute inset-x-2 top-1/2 border-t border-border" />
+                    <span className="absolute top-1/2 size-2.5 -translate-y-1/2 rounded-full border-2 border-background bg-primary" style={{ left: `calc(8px + (100% - 16px) * ${position / 100})` }} title={`${dueDate} · ${task.status}`} />
+                    <span className="relative ml-auto rounded bg-card/90 px-1 text-[10px]">{dueDate} · {task.status}</span>
+                  </div>
+                </li>;
+              })}
+            </ol>
+          </div>
+        </div>
+      ) : (
+        <p className="rounded-md border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">No saved task due dates yet. Add dates in Tasks to place milestones on this timeline.</p>
+      )}
+      {undated.length > 0 && <p className="text-[11px] text-muted-foreground">Unscheduled tasks stay off the calendar timeline until a valid due date is saved.</p>}
+    </section>
+  );
+}
+
+function ProjectLifecycleGantt({ fields, allowSampleSchedule }: { fields: Record<string, string>; allowSampleSchedule?: boolean }) {
+  const pinnedBaseline = readLifecycleBaseline(fields["lifecycleBaseline"]);
+  const baseline = pinnedBaseline ?? (allowSampleSchedule ? defaultLifecycleRevision() : undefined);
+  const track = getRecordedProjectTrack(fields);
+  if (!baseline || !track) return <p className="text-xs text-muted-foreground">A lifecycle track and saved schedule are needed to show the Gantt chart.</p>;
+  const certification = fields["certificationRequired"] === "true";
+  const stages = projectLifecycleStages(baseline, track, certification);
+  if (!stages.length) return null;
+  const currentStage = fields["currentStage"] || fields["lifecycleStage"] || "";
+  const completed = new Set(recordedCompletedStageCodes(fields["completedStages"]));
+  const rows = stages.map((stage) => ({
+    stage,
+    duration: getDefaultStageDurationDays(baseline, stage),
+  }));
+  const currentPosition = rows.findIndex(({ stage }) => stage.code === currentStage);
+  const closurePosition = rows.findIndex(({ stage }) => stage.code === "CL_03");
+  const stageOrderNeedsReview = currentPosition >= 0 && closurePosition >= 0 && currentPosition > closurePosition;
+  const total = rows.reduce((sum, row) => sum + row.duration, 0);
+  let elapsed = 0;
+  return (
+    <section className="rounded-xl border border-border bg-card p-4" aria-label="Project lifecycle Gantt chart">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <div><h3 className="font-semibold">Project lifecycle Gantt</h3><p className="text-xs text-muted-foreground">Planned sequence · relative working days · {pinnedBaseline ? baseline.id : "Sample schedule from default stage durations"}</p></div>
+        <div className="flex flex-wrap gap-3 text-[11px] text-muted-foreground"><span><i className="mr-1 inline-block size-2 rounded-sm bg-emerald-500"/>Complete</span><span><i className="mr-1 inline-block size-2 rounded-sm bg-primary"/>Current</span><span><i className="mr-1 inline-block size-2 rounded-sm bg-muted-foreground/40"/>Planned</span></div>
+      </div>
+      {stageOrderNeedsReview && <p role="status" className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">The recorded current stage appears after the closure stage in this project’s pinned sequence. This chart reflects the saved baseline; review the lifecycle mapping if this is not an intentional reopen.</p>}
+      <div className="overflow-x-auto">
+        <div className="min-w-[720px]">
+          <div className="mb-1 grid grid-cols-[230px_minmax(460px,1fr)] gap-3 text-[10px] text-muted-foreground"><span>Applicable lifecycle stages</span><div className="flex justify-between border-b border-border pb-1"><span>Day 1</span><span>Day {Math.max(1,Math.round(total/2))}</span><span>Day {total}</span></div></div>
+          <ol className="space-y-1.5">
+            {rows.map(({ stage, duration }) => {
+              const offset = elapsed;
+              elapsed += duration;
+              const isDone = completed.has(stage.code);
+              const isCurrent = !isDone && stage.code === currentStage;
+              const barTone = isDone ? "bg-emerald-500" : isCurrent ? "bg-primary" : "bg-muted-foreground/40";
+              return <li key={stage.code} className="grid grid-cols-[230px_minmax(460px,1fr)] items-center gap-3 text-xs">
+                <div className="min-w-0"><strong className="font-mono">{stage.code}</strong><span className="ml-2">{stage.name}</span><span className="ml-2 text-muted-foreground">{duration}d</span></div>
+                <div className="relative h-6 rounded-sm bg-muted/50">
+                  <div className={`absolute inset-y-0.5 rounded-sm ${barTone}`} style={{ left: `${offset/total*100}%`, width: `${Math.max(duration/total*100,1.2)}%` }} title={`${stage.code}: planned day ${offset+1}–${offset+duration}`} />
+                  <span className="absolute inset-y-0 flex items-center px-2 text-[10px] font-medium text-foreground">{isDone ? "Complete" : isCurrent ? "Current stage" : "Planned"} · day {offset+1}–{offset+duration}</span>
+                </div>
+              </li>;
+            })}
+          </ol>
+        </div>
+      </div>
+      <p className="mt-2 text-[11px] text-muted-foreground">This is a lifecycle plan based on the pinned stage durations, not a saved task due-date schedule. Use Tasks for assigned dates and completion evidence.</p>
+    </section>
   );
 }

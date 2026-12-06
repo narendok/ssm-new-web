@@ -1,3 +1,4 @@
+import { createUuid } from "@/lib/id";
 import { isDecisionVisible } from "@/lib/decision-log-policy";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { BookOpen, Briefcase, Building2, FolderKanban, Layers, Search } from "lucide-react";
@@ -91,7 +92,7 @@ export function OfficialDecisionLogModal({
   const [conditions, setConditions] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const requestId=useRef(crypto.randomUUID());
+  const requestId=useRef(createUuid());
   const [rejectId,setRejectId]=useState(""),[rejectReason,setRejectReason]=useState("");
   const own = departmentCode(persona?.departmentId);
   const kind = persona?.kind ?? "client";
@@ -118,7 +119,7 @@ export function OfficialDecisionLogModal({
         .includes(query.toLowerCase()),
   );
   function open(next: Scope) {
-    requestId.current=crypto.randomUUID();
+    requestId.current=createUuid();
     setScope(next);
     setProject(next === "common" ? "" : (activeProject ?? ""));
     setStage("");

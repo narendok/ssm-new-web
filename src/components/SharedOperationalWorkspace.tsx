@@ -1,3 +1,4 @@
+import { createUuid } from "@/lib/id";
 import { SharedLifecycleWorkspace } from './SharedLifecycleWorkspace';
 import { stageUploadAllowed } from '@/lib/stage-upload-access';
 import { attachReusableRevisionToRecord, getLifecycleWorkspace } from '@/lib/lifecycle-workspace.functions';
@@ -55,9 +56,13 @@ type SharedOperationalWorkspaceProps = {
   recordTypeFilter?: string | null | undefined;
   onClearRecordTypeFilter?: (() => void) | undefined;
   onOpenInputs?: ((sourceId?: string) => void) | undefined;
+  onOpenAnalysis?: ((projectId: string) => void) | undefined;
   onOpenVault?: ((documentId?: string, projectId?: string) => void) | undefined;
   onOpenTasks: () => void;
   onOpenApprovals?: (() => void) | undefined;
+  smartRecordUploadRequested?: boolean | undefined;
+  onSmartRecordUploadRequestHandled?: (() => void) | undefined;
+  onOpenSmartUpload?: (() => void) | undefined;
 };
 type SharedOperationalWorkspaceContentProps = SharedOperationalWorkspaceProps & {
   sharedData: SharedTestSnapshot;
@@ -106,9 +111,13 @@ function SharedOperationalWorkspaceContent({
   recordTypeFilter,
   onClearRecordTypeFilter,
   onOpenInputs,
+  onOpenAnalysis,
   onOpenVault,
   onOpenTasks,
   onOpenApprovals,
+  smartRecordUploadRequested,
+  onSmartRecordUploadRequestHandled,
+  onOpenSmartUpload,
   sharedData,
   refreshShared,
 }: SharedOperationalWorkspaceContentProps) {
@@ -166,6 +175,8 @@ function SharedOperationalWorkspaceContent({
   const [recordOcrError, setRecordOcrError] = useState("");
   const [recordOcrPairs, setRecordOcrPairs] = useState<RecordSourcePair[]>([]);
   const [recordOcrTargets, setRecordOcrTargets] = useState<Record<string, string>>({});
+  const [recordOcrRequested, setRecordOcrRequested] = useState(false);
+  const [recordSourcePreviewUrl, setRecordSourcePreviewUrl] = useState("");
   const [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false),
@@ -184,6 +195,15 @@ function SharedOperationalWorkspaceContent({
     createDocumentRequestId = useRef<string | null>(null),
     createReuseRequestId = useRef<string|null>(null),
     retry = useRef<{ signature: string; id: string } | null>(null);
+  useEffect(() => {
+    if (!recordFile) {
+      setRecordSourcePreviewUrl("");
+      return;
+    }
+    const previewUrl = URL.createObjectURL(recordFile);
+    setRecordSourcePreviewUrl(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [recordFile]);
   async function save(action: SharedTestAction, payload: Record<string, SharedJson>) {
     if (lock.current) return false;
     lock.current = true;
@@ -191,7 +211,7 @@ function SharedOperationalWorkspaceContent({
     setError("");
     const signature = JSON.stringify([action, payload]);
     if (retry.current?.signature !== signature)
-      retry.current = { signature, id: crypto.randomUUID() };
+      retry.current = { signature, id: createUuid() };
     try {
       await write({ data: { action, payload, requestId: retry.current.id } });
       retry.current = null;
@@ -229,7 +249,7 @@ function SharedOperationalWorkspaceContent({
   );
 
   async function handleSharedSupplierCreated(supplier: SupplierRecordItem) {
-    const requestId = supplier.operationId || crypto.randomUUID();
+    const requestId = supplier.operationId || createUuid();
     const controlledRef = `HLPL-SUP-${requestId.slice(0, 8).toUpperCase()}`;
     const res = (await write({
       data: {
@@ -272,7 +292,7 @@ function SharedOperationalWorkspaceContent({
   }
 
   async function handleSharedPartCreated(part: PartRecordItem) {
-    const requestId = part.operationId || crypto.randomUUID();
+    const requestId = part.operationId || createUuid();
     const controlledRef = `HLPL-PRT-${requestId.slice(0, 8).toUpperCase()}`;
     const res = (await write({
       data: {
@@ -398,7 +418,7 @@ function SharedOperationalWorkspaceContent({
   const projectApplies=projectLinkMode!=="none";
   const projectRequired=projectLinkMode==="required";
   useEffect(() => {
-    if (form !== "create_record" || !recordSmartUpload || !recordFile) {
+    if (form !== "create_record" || !recordSmartUpload || !recordFile || !recordOcrRequested) {
       setRecordOcrText(""); setRecordOcrProgress(""); setRecordOcrError(""); setRecordOcrPairs([]); setRecordOcrTargets({});
       return;
     }
@@ -420,19 +440,22 @@ function SharedOperationalWorkspaceContent({
         setRecordOcrError(error instanceof Error ? error.message : "Local extraction is unavailable. Fill the form manually; the source remains selected.");
       });
     return () => { active = false; };
-  }, [form, recordSmartUpload, recordFile]);
+  }, [form, recordSmartUpload, recordFile, recordOcrRequested]);
   useEffect(() => {
     if (!recordOcrPairs.length || !spec) return;
     const fields = [
       { key: "__record_title", label: "Record title" },
       ...recordFields(spec, values["record_type"] || "").filter(field => !field.master && !field.readOnly && !field.options?.length && field.key !== "projectId"),
     ];
-    setRecordOcrTargets(previous => Object.fromEntries(recordOcrPairs.map(pair => [
-      pair.id,
-      previous[pair.id] && fields.some(field => field.key === previous[pair.id])
-        ? previous[pair.id]
-        : pair.label.trim().toLowerCase() === "title" ? "__record_title" : suggestRecordFieldKey(pair.label, fields),
-    ])));
+    setRecordOcrTargets(previous => Object.fromEntries(recordOcrPairs.map(pair => {
+      const previousTarget = previous[pair.id];
+      return [
+        pair.id,
+        previousTarget && fields.some(field => field.key === previousTarget)
+          ? previousTarget
+          : pair.label.trim().toLowerCase() === "title" ? "__record_title" : suggestRecordFieldKey(pair.label, fields),
+      ];
+    })));
   }, [recordOcrPairs, values["record_type"], dept?.code]);
   const projectStageCandidates=[selectedProjectRecord?.fields["currentStage"],selectedProjectRecord?.fields["lifecycleStage"],selectedProjectRecord?.stage].map(value=>typeof value==="string"?value:"").filter(Boolean);
   const projectStageCode=projectStageCandidates.find(code=>configuredRecordStages.some(stage=>stage.code===code))||"";
@@ -489,7 +512,7 @@ function SharedOperationalWorkspaceContent({
     try {
       let linkedRecord = persistedRecord;
       if (!linkedRecord) {
-        createRecordRequestId.current ||= crypto.randomUUID();
+        createRecordRequestId.current ||= createUuid();
         const result = await write({ data: {
           action: "create_record", payload, requestId: createRecordRequestId.current,
         } }) as { id?: string } | null;
@@ -501,12 +524,12 @@ function SharedOperationalWorkspaceContent({
 
       if(reuseRevisionId){
         if(recordFile)throw new Error('Choose one original: upload a new file or reuse an existing revision.');
-        createReuseRequestId.current ||= crypto.randomUUID();
+        createReuseRequestId.current ||= createUuid();
         await attachReuse({data:{recordId:linkedRecord.id,projectId:values['projectId']!,assetRevisionId:reuseRevisionId,assessment:reuseAssessment,requestId:createReuseRequestId.current}});
       } else if (recordFile && attachmentSpec) {
         let documentId = attachmentDocumentId;
         if (!documentId) {
-          createDocumentRequestId.current ||= crypto.randomUUID();
+          createDocumentRequestId.current ||= createUuid();
           const registered = await registerDocument({ data: {
             requestId: createDocumentRequestId.current,
             payload: {
@@ -685,7 +708,7 @@ function SharedOperationalWorkspaceContent({
         return locations.length ? <SharedMasterSelect label={field.label} options={locations} required={!!field.required} value={values[field.key]||''} onChange={value=>setValues(previous=>({...previous,[field.key]:value}))}/> : <input aria-label={field.label} className={fieldClass} required={!!field.required} placeholder="Record work location" value={values[field.key]||''} onChange={e=>setValues(previous=>({...previous,[field.key]:e.target.value}))}/>;
       }
       const options = field.master === "people"
-        ? data.members.filter(m=>m.department_id===selectedDepartment).map(m=>({value:m.id,label:m.display_name || m.id}))
+        ? [...data.members].sort((a,b)=>(a.display_name || a.id).localeCompare(b.display_name || b.id)).map(m=>({value:m.id,label:`${m.display_name || m.id}${m.department_id ? ` · ${data.departments.find(department=>department.id===m.department_id)?.code || "Department"}` : ""}`}))
         : field.master === "projects"
             ? sharedMasterOptions(data.records, ["Project"])
             : field.master === "products"
@@ -694,8 +717,8 @@ function SharedOperationalWorkspaceContent({
       const selectedValue = field.master === "products"
         ? values["productId"] || values["product_id"] || productDirectory.find(product => [product.id, product.reference, product.title].includes(values[field.key] || ""))?.id || ""
         : values[field.key] || "";
-      return <div className="flex items-center gap-2"><div className="min-w-0 flex-1"><SharedMasterSelect label={field.label} options={options} required={!!field.required} value={selectedValue}
-        onChange={id=>setValues(previous=>({...previous,[field.key]:id,...(field.master==="products" ? {productId:id} : field.master==="projects" ? {projectId:id,projectCode:data.records.find(record=>record.id===id)?.reference || ""} : {})}))}/></div></div>;
+      return <div className="space-y-1"><div className="flex items-center gap-2"><div className="min-w-0 flex-1"><SharedMasterSelect label={field.label} options={options} required={!!field.required} value={selectedValue}
+        onChange={id=>setValues(previous=>({...previous,[field.key]:id,...(field.master==="products" ? {productId:id} : field.master==="projects" ? {projectId:id,projectCode:data.records.find(record=>record.id===id)?.reference || ""} : {})}))}/></div></div>{field.master === "people" && <p className="text-[11px] text-muted-foreground">Search across all available employees. No owner is assigned until you choose one.</p>}</div>;
     }
     if (field.options) {
       return (
@@ -832,6 +855,7 @@ function SharedOperationalWorkspaceContent({
       data.departments.find(d => d.id === selectedDepartment), configuredRoles, m.id,
     ))
     .map((m) => ({
+      id: m.id,
       name: m.display_name || m.id,
       area: (data.departments.find((d)=>d.id===selectedDepartment)?.code || data.departments.find((d)=>d.id===m.department_id)?.code || actor.department_code || "home").toLowerCase(),
       role: m.role,
@@ -857,12 +881,29 @@ function SharedOperationalWorkspaceContent({
       ? `Evidence revision ${a.evidence_revision}`
       : "Evidence not recorded",
   }));
+  // The ordinary workspace register is department-filtered. For review detail only,
+  // include source rows referenced by approvals visible to this reviewer so cross-department
+  // reviewers can inspect provenance without widening the create-approval picker.
+  const reviewAuthority = dept?.code || actor.department_code || "";
+  const approvalSourceIds = new Set(approvals
+    .filter((approval) => actor.role === "admin" || approval.department === reviewAuthority || approval.approverAuthority === reviewAuthority)
+    .map((approval) => approval.recordId)
+    .filter(Boolean));
+  const approvalSourceRecords = data.records
+    .filter((record) => approvalSourceIds.has(record.id))
+    .map((record) => ({
+      id: record.id,
+      reference: record.reference,
+      title: record.title,
+      fields: Object.fromEntries(Object.entries(record.fields).filter((entry): entry is [string, string] => typeof entry[1] === "string")),
+    }));
   function openCreate(kind: "create_project" | "create_record", smartUpload = false) {
     setForm(kind);
     setRecordSmartUpload(smartUpload);
     recordSmartUploadPickerPending.current = smartUpload;
     setRecordId("");
     setRecordFile(null);
+    setRecordOcrRequested(false);
     setRecordOcrText(""); setRecordOcrProgress(""); setRecordOcrError(""); setRecordOcrPairs([]); setRecordOcrTargets({});
     setReuseRevisionId('');setReuseAssessment('');createReuseRequestId.current=null;
     setPersistedRecord(null);
@@ -888,6 +929,21 @@ function SharedOperationalWorkspaceContent({
     });
     setError("");
   }
+  useEffect(() => {
+    if (!smartRecordUploadRequested) return;
+    if (adminAllDepartments ? !canCreateInAnyDepartment : !canCreateRecords) {
+      setError("This role does not have Create records permission in the selected department.");
+      onSmartRecordUploadRequestHandled?.();
+      return;
+    }
+    if (!selectedDepartment) {
+      setError("Choose a department before starting Record Smart Upload.");
+      onSmartRecordUploadRequestHandled?.();
+      return;
+    }
+    openCreate("create_record", true);
+    onSmartRecordUploadRequestHandled?.();
+  }, [smartRecordUploadRequested, adminAllDepartments, canCreateInAnyDepartment, canCreateRecords, selectedDepartment, onSmartRecordUploadRequestHandled]);
   function openRecord(id: string) {
     const r = data.records.find((r) => r.id === id);
     if (!r) {
@@ -949,7 +1005,7 @@ function SharedOperationalWorkspaceContent({
       }
       const matches = data.members.filter(
         (m) =>
-          m.display_name === patch.fields!["assignee"] && memberHasDepartmentScope(
+          (m.id === (patch.fields!["assigneeId"] || patch.fields!["assignee"]) || m.display_name === patch.fields!["assignee"]) && memberHasDepartmentScope(
             data.departments.find(d => d.id === task.department_id), configuredRoles, m.id,
           ),
       );
@@ -1041,6 +1097,7 @@ function SharedOperationalWorkspaceContent({
           projects={projectRows}
           departments={data.departments.map(department=>({id:department.id,code:department.code,name:department.name}))}
           records={records}
+          approvalSourceRecords={approvalSourceRecords}
           currentUser={actor.display_name}
           userRole={actor.role === "member" ? "Employee" : "Lead"}
           persona={{
@@ -1103,12 +1160,15 @@ function SharedOperationalWorkspaceContent({
           recordTypeFilter={recordTypeFilter}
           onClearRecordTypeFilter={onClearRecordTypeFilter}
           onOpenInputs={onOpenInputs}
+          onOpenAnalysis={onOpenAnalysis}
           onProjectChange={setScope}
           initialTab={
             view === "assignee" || view === "queue"
               ? "tasks"
               : view === "summary"
                 ? "dashboard"
+              : view === "sales_pipeline"
+                ? "sales-pipeline"
               : view === "records"
                 ? "records"
                 : view === "deliverables"
@@ -1123,11 +1183,11 @@ function SharedOperationalWorkspaceContent({
               ? openCreate("create_record")
               : setError("This role does not have Create records permission for the selected department.")}
           onSmartUploadRecord={() => adminAllDepartments
-            ? canCreateInAnyDepartment ? openCreate("create_record", true) : setError("This role does not have Create records permission in any department.")
+            ? canCreateInAnyDepartment ? onOpenSmartUpload?.() : setError("This role does not have Create records permission in any department.")
             : !selectedDepartment
               ? setError("Choose a department focus before creating a department record.")
             : canCreateRecords
-              ? openCreate("create_record", true)
+              ? onOpenSmartUpload?.()
               : setError("This role does not have Create records permission for the selected department.")}
           canCreateRecord={adminAllDepartments ? canCreateInAnyDepartment : canCreateRecords}
           canCreateTask={canAssignTasks}
@@ -1170,8 +1230,12 @@ function SharedOperationalWorkspaceContent({
             }
             const matches = data.members.filter(
               (m) =>
-                m.display_name === task.assignee &&
-                (!selectedDepartment || m.department_id === selectedDepartment),
+                (m.id === task.assignee || m.display_name === task.assignee) &&
+                (!selectedDepartment || memberHasDepartmentScope(
+                  data.departments.find((department) => department.id === selectedDepartment),
+                  configuredRoles,
+                  m.id,
+                )),
             );
             if (task.assignee && matches.length !== 1) {
               setError("Choose one verified member.");
@@ -1327,14 +1391,12 @@ function SharedOperationalWorkspaceContent({
                 ))}
                 {form === "create_record" && (
                   <>
-                    <label className="grid gap-1 text-xs">
-                      Record type
-                      <select aria-label="Record type" className={fieldClass} required disabled={Boolean(persistedRecord)} value={values["record_type"] || ""}
-                        onChange={(e) => { if (!recordSmartUpload) setRecordFile(null); const nextType=e.target.value; const nextMode=projectLinkModeForRecordType(dept?.code || actor.department_code || '',nextType,configuredRecordStages); setValues(previous=>({...previous,title:values["title"] || "",reference:values["reference"] || "",projectId:nextMode==="none"?"":previous.projectId||"",revision:values["revision"]||"01",notes:values["notes"]||"",record_type:nextType,procurementTrack:procurementTrack(nextType)||""})); }}>
-                        <option value="">Choose record type…</option>
-                        {(spec?.types || []).map(type => {const m=type.match(/^Stage evidence · ((?:G\d|HW|FW|SW)_\d+)$/);const bound=m?configuredRecordStages.find(s=>s.code===m[1]):undefined;return <option key={type} value={type}>{bound?`${bound.code} · ${bound.name} evidence`:type}</option>})}
-                      </select>
-                    </label>
+                    <fieldset className="grid gap-1.5 text-xs sm:col-span-2">
+                      <legend className="mb-1">Record type · choose an applicable type for {dept?.name || "this department"}</legend>
+                      <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-md border border-border/80 bg-muted/20 p-2" aria-label="Available record types">
+                        {(spec?.types || []).map(type => {const m=type.match(/^Stage evidence · ((?:G\d|HW|FW|SW)_\d+)$/);const bound=m?configuredRecordStages.find(s=>s.code===m[1]):undefined;const selected=values["record_type"]===type;return <button key={type} type="button" aria-pressed={selected} disabled={Boolean(persistedRecord)} className={`min-h-8 rounded-md border px-2.5 py-1 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 ${selected?"border-primary bg-primary text-primary-foreground":"border-border bg-background hover:bg-accent"}`} onClick={() => { if (!recordSmartUpload) setRecordFile(null); const nextType=type; const nextMode=projectLinkModeForRecordType(dept?.code || actor.department_code || '',nextType,configuredRecordStages); setValues(previous=>({...previous,title:values["title"] || "",reference:values["reference"] || "",projectId:nextMode==="none"?"":previous["projectId"]||"",revision:values["revision"]||"01",notes:values["notes"]||"",record_type:nextType,procurementTrack:procurementTrack(nextType)||""})); }}>{bound?`${bound.code} · ${bound.name}`:type}</button>})}
+                      </div>
+                    </fieldset>
                     {projectApplies && <label className="grid gap-1 text-xs">
                       Project · {projectRequired ? "required" : "optional"} ({projectRows.length} available)
                       <SharedMasterSelect label="Project" required={projectRequired} disabled={Boolean(persistedRecord)} options={projectRows.map(p=>({value:p.id,label:`${p.reference} · ${p.title}`}))} value={values["projectId"] || ""} onChange={id=>{
@@ -1364,39 +1426,53 @@ function SharedOperationalWorkspaceContent({
                           type="file"
                           accept={recordSmartUpload ? `${attachmentSpec.accept},.pdf,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff,.heic,.heif,.txt,.csv,.tsv,.json,.docx,.xlsx,.xlsm,.doc,.xls,.zip,.step,.stp,.stl,.3mf,.dxf,.bin,.hex,.elf,.sch,.dsn` : attachmentSpec.accept}
                           disabled={busy || Boolean(attachmentDocumentId) || Boolean(persistedRecord) || !attachmentAllowedAtStage}
-                          onChange={event => {setRecordFile(event.target.files?.[0] || null);setReuseRevisionId('');}}
+                          onChange={event => {setRecordFile(event.target.files?.[0] || null);setRecordOcrRequested(false);setReuseRevisionId('');}}
                         />
                         {recordFile && <span className="text-muted-foreground">Selected: {recordFile.name} · {(recordFile.size / 1024).toFixed(1)} KB</span>}
                         {recordSmartUpload && <span className="text-muted-foreground">PDF and common images use local OCR; TXT, CSV, TSV, JSON, DOCX, and XLSX are read locally. Older DOC/XLS files can be attached for manual entry.</span>}
                         <span className="text-muted-foreground">{attachmentAllowedAtStage?`Save creates the Draft record and privately links this source file to it. A file does not advance the project or count as approval or release.`:!projectStageCode?"Upload is locked because the selected project has no canonical current-stage code. You can still save the draft record now.":`Upload is locked until the project reaches ${attachmentSpec.stageCode} (or the immediately following stage). Current project stage: ${projectStageCode}.`}</span>
-                      </label><label className="grid gap-1">Or reuse an existing original revision<select aria-label="Reuse an existing original revision" className={fieldClass} disabled={busy||Boolean(persistedRecord)||!values['projectId']||!attachmentAllowedAtStage} value={reuseRevisionId} onChange={e=>{setReuseRevisionId(e.target.value);setRecordFile(null);}}><option value="">Upload a new file / no reuse</option>{reuseOptions.data?.assets.map(a=><option key={a.id} value={a.id}>{String(a.definition['title'])} · r{String(a.definition['revision'])} · {String(a.definition['status'])}</option>)}</select></label>{reuseOptions.error&&<p role="alert">Reusable revisions could not be loaded. {attachmentAllowedAtStage?"You can still upload a new original file.":"New uploads remain locked until the selected project’s phase and stage allow this record."}</p>}{reuseRevisionId&&<label className="grid gap-1">Intended use / compatibility<textarea aria-label="Record reuse compatibility" className={fieldClass} required minLength={5} disabled={Boolean(persistedRecord)} value={reuseAssessment} onChange={e=>setReuseAssessment(e.target.value)}/><span>Links the exact original revision for evaluation. Stock and source files remain unchanged.</span></label>}</div>
+                      </label><div className="grid gap-1"><SharedMasterSelect label="Reuse an existing original revision" value={reuseRevisionId} disabled={busy||Boolean(persistedRecord)||!values['projectId']||!attachmentAllowedAtStage} options={[{value:"",label:"Upload a new file / no reuse"},...(reuseOptions.data?.assets ?? []).map(asset=>({value:asset.id,label:`${String(asset.definition['title'])} · r${String(asset.definition['revision'])} · ${String(asset.definition['status'])}`}))]} onChange={value=>{setReuseRevisionId(value);setRecordFile(null);}} /></div>{reuseOptions.error&&<p role="alert">Reusable revisions could not be loaded. {attachmentAllowedAtStage?"You can still upload a new original file.":"New uploads remain locked until the selected project’s phase and stage allow this record."}</p>}{reuseRevisionId&&<label className="grid gap-1">Intended use / compatibility<textarea aria-label="Record reuse compatibility" className={fieldClass} required minLength={5} disabled={Boolean(persistedRecord)} value={reuseAssessment} onChange={e=>setReuseAssessment(e.target.value)}/><span>Links the exact original revision for evaluation. Stock and source files remain unchanged.</span></label>}</div>
                     )}
-                    {recordSmartUpload && recordFile && <section className="grid gap-2 rounded-md border border-border/70 bg-muted/20 p-3 text-xs" aria-label="OCR field review">
-                      <p className="font-medium">Source fields · local review</p>
-                      <p>OCR and extraction run in this browser. Review each value, map it to a form field, then apply it. Project links must still be selected from the authorized project list.</p>
-                      {recordOcrProgress && <p role="status">{recordOcrProgress}</p>}
-                      {recordOcrError && <p role="status" className="text-amber-700">{recordOcrError}</p>}
-                      {recordOcrPairs.length > 0 && <>
-                        <div className="grid max-h-64 gap-2 overflow-auto">
-                          {recordOcrPairs.slice(0, 30).map(pair => <div key={pair.id} className="grid gap-1 rounded border bg-background p-2 sm:grid-cols-[1fr_12rem]">
-                            <label className="grid gap-1"><span className="font-medium">{pair.label}</span><input className={fieldClass} aria-label={`OCR value ${pair.label}`} value={pair.value} readOnly /></label>
-                            <label className="grid gap-1"><span>Map to field</span><select className={fieldClass} aria-label={`Map ${pair.label} to a record field`} value={recordOcrTargets[pair.id] || ""} onChange={event => setRecordOcrTargets(previous => ({ ...previous, [pair.id]: event.target.value }))}>
-                              <option value="">Do not map</option><option value="__record_title">Record title</option>
-                              {spec && recordFields(spec, values["record_type"] || "").filter(field => !field.master && !field.readOnly && !field.options?.length && field.key !== "projectId").map(field => <option key={field.key} value={field.key}>{field.label}</option>)}
-                            </select></label>
-                          </div>)}
-                        </div>
-                        <Button type="button" variant="secondary" disabled={!Object.values(recordOcrTargets).some(Boolean) || Boolean(persistedRecord)} onClick={() => setValues(previous => {
-                          const next = { ...previous };
-                          for (const pair of recordOcrPairs) {
-                            const key = recordOcrTargets[pair.id];
-                            if (key === "__record_title") next.title = pair.value;
-                            else if (key) next[key] = pair.value;
-                          }
-                          return next;
-                        })}>Apply mapped values to form</Button>
-                      </>}
-                      {recordOcrText && <details><summary className="cursor-pointer">Review full recognized text ({recordOcrText.length} characters)</summary><pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-background p-2">{recordOcrText.slice(0, 12000)}</pre></details>}
+                    {recordSmartUpload && recordFile && <section className="grid gap-3 rounded-md border border-border/70 bg-muted/20 p-3 text-xs lg:grid-cols-2" aria-label="OCR field review">
+                      <div className="grid content-start gap-2">
+                        <p className="font-medium">Extract and map · local review</p>
+                        <p>Extraction starts only when requested. Review each value and mapping before applying it. Project links must still be selected from the authorized project list.</p>
+                        {!recordOcrRequested && <Button type="button" variant="outline" disabled={busy} onClick={() => setRecordOcrRequested(true)}>Extract fields from file</Button>}
+                        {recordOcrProgress && <p role="status">{recordOcrProgress}</p>}
+                        {recordOcrError && <p role="status" className="text-amber-700">{recordOcrError}</p>}
+                        {recordOcrPairs.length > 0 && <>
+                          <div className="grid max-h-64 gap-2 overflow-auto">
+                            {recordOcrPairs.slice(0, 30).map(pair => <div key={pair.id} className="grid gap-1 rounded border border-border bg-background p-2 sm:grid-cols-[1fr_12rem]">
+                              <label className="grid gap-1"><span className="font-medium">{pair.label}</span><input className={fieldClass} aria-label={`OCR value ${pair.label}`} value={pair.value} readOnly /></label>
+                              <label className="grid gap-1"><span>Map to field</span><select className={fieldClass} aria-label={`Map ${pair.label} to a record field`} value={recordOcrTargets[pair.id] || ""} onChange={event => setRecordOcrTargets(previous => ({ ...previous, [pair.id]: event.target.value }))}>
+                                <option value="">Do not map</option><option value="__record_title">Record title</option>
+                                {spec && recordFields(spec, values["record_type"] || "").filter(field => !field.master && !field.readOnly && !field.options?.length && field.key !== "projectId").map(field => <option key={field.key} value={field.key}>{field.label}</option>)}
+                              </select></label>
+                            </div>)}
+                          </div>
+                          <Button type="button" variant="secondary" disabled={!Object.values(recordOcrTargets).some(Boolean) || Boolean(persistedRecord)} onClick={() => setValues(previous => {
+                            const next = { ...previous };
+                            for (const pair of recordOcrPairs) {
+                              const key = recordOcrTargets[pair.id];
+                              if (key === "__record_title") next["title"] = pair.value;
+                              else if (key) next[key] = pair.value;
+                            }
+                            return next;
+                          })}>Apply mapped values to form</Button>
+                        </>}
+                        {recordOcrText && <details><summary className="cursor-pointer">Review full recognized text ({recordOcrText.length} characters)</summary><pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-background p-2">{recordOcrText.slice(0, 12000)}</pre></details>}
+                      </div>
+                      <div className="grid content-start gap-2">
+                        <p className="font-medium">Source and proposed draft preview</p>
+                        <p className="rounded border border-border bg-background px-2 py-1.5"><span className="font-medium">Draft · not saved</span>{values["title"] ? ` · ${values["title"]}` : ` · ${values["record_type"] || "Record"}`}</p>
+                        {recordSourcePreviewUrl && recordFile.type === "application/pdf" && <iframe title="Selected source document preview" src={recordSourcePreviewUrl} className="h-72 w-full rounded border border-border bg-background" />}
+                        {recordSourcePreviewUrl && recordFile.type.startsWith("image/") && <img alt="Selected source document preview" src={recordSourcePreviewUrl} className="max-h-72 w-full rounded border border-border bg-background object-contain" />}
+                        {(!recordFile.type.startsWith("image/") && recordFile.type !== "application/pdf") && <p className="rounded border border-border bg-background p-3">Source selected: {recordFile.name}. Inline preview is unavailable for this file type; the extracted text and proposed draft values remain reviewable.</p>}
+                        <dl className="grid gap-1 rounded border border-border bg-background p-2">
+                          {Object.entries(values).filter(([key, value]) => key !== "projectId" && value.trim()).slice(0, 8).map(([key, value]) => <div key={key} className="grid grid-cols-[minmax(6rem,0.7fr)_1fr] gap-2"><dt className="truncate text-muted-foreground">{key === "title" ? "Record title" : key}</dt><dd className="break-words">{value}</dd></div>)}
+                          {!Object.entries(values).some(([key, value]) => key !== "projectId" && value.trim()) && <p className="text-muted-foreground">Mapped form values will appear here before saving.</p>}
+                        </dl>
+                      </div>
                     </section>}
                   </>
                 )}

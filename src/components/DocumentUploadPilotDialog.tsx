@@ -1,3 +1,4 @@
+import { createUuid } from "@/lib/id";
 import { useEffect, useRef, useState } from "react";
 import {
   Dialog,
@@ -182,8 +183,8 @@ export function DocumentUploadPilotDialog({
         departments,
         sourcePackages: packages,
         actor,
-        documentId: crypto.randomUUID(),
-        fileId: crypto.randomUUID(),
+        documentId: createUuid(),
+        fileId: createUuid(),
         checksum: extractionResult?.checksum || "0".repeat(64),
         timestamp: new Date().toISOString(),
       };

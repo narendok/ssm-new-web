@@ -23,10 +23,20 @@ export function SharedProjectAnalysis({
   membership,
   onOpenProject,
   initialSourceId,
+  initialProjectId,
+  initialTab,
+  onShowProgress,
+  initialSorFile,
+  onInitialSorFileConsumed,
 }: {
   membership: TestMembership;
   onOpenProject?: ((project: AnalysisRecord) => void) | undefined;
   initialSourceId?: string | undefined;
+  initialProjectId?: string | undefined;
+  onShowProgress?: ((id: string) => void) | undefined;
+  initialTab?: "analysis" | "inputs" | "scenarios" | undefined;
+  initialSorFile?: File | undefined;
+  onInitialSorFileConsumed?: (()=>void) | undefined;
 }) {
   const load = useServerFn(getCoordination);
   const query = useQuery({
@@ -63,11 +73,16 @@ export function SharedProjectAnalysis({
         </div>
       )}
       <ProjectAnalysisOverview
-        showReferenceScenarios={false}
-        renderProjectInputs={projectId=><ProjectInputsWorkspace key={`${projectId}:${initialSourceId || ""}`} membership={membership} sources={serverRecords} initialSourceId={projectId === "all" ? initialSourceId : projectId}/>}
+        key={`shared-project-analysis:${initialProjectId ?? "all"}:${initialSourceId ?? ""}:${initialTab ?? "inputs"}`}
+        initialProjectId={initialProjectId}
+        initialTab={initialTab}
+        onShowProgress={onShowProgress}
+        renderProjectInputs={(projectId, openAnalysis)=><ProjectInputsWorkspace key={`${projectId}:${initialSourceId || ""}`} membership={membership} sources={serverRecords} initialSourceId={projectId === "all" ? initialSourceId : projectId} initialSorFile={initialSorFile} onInitialSorFileConsumed={onInitialSorFileConsumed} onOpenAnalysis={openAnalysis}/>}
         projects={serverRecords.filter((r) => r.type === "Project" && isSelectableMasterStatus(r.status))}
         records={serverRecords}
         documents={serverDocuments}
+        viewerDepartmentCode={membership.departmentCode}
+        canSwitchAnalysisDepartment={membership.role === "admin"}
         onOpenProject={onOpenProject}
       />
     </div>

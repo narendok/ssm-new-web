@@ -10,33 +10,141 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as CareersRouteImport } from './routes/careers'
+import { Route as AdminActivityRouteImport } from './routes/admin/activity'
+import { Route as AdminApplicationsRouteImport } from './routes/admin/applications'
+import { Route as AdminCertificatesRouteImport } from './routes/admin/certificates'
+import { Route as AdminEmailsRouteImport } from './routes/admin/emails'
+import { Route as AdminJobsRouteImport } from './routes/admin/jobs'
+import { Route as AdminOfferLettersRouteImport } from './routes/admin/offer-letters'
+import { Route as VerifyCertificateNoRouteImport } from './routes/verify.$certificateNo'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CareersRoute = CareersRouteImport.update({
+  id: '/careers',
+  path: '/careers',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminActivityRoute = AdminActivityRouteImport.update({
+  id: '/admin/activity',
+  path: '/admin/activity',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminApplicationsRoute = AdminApplicationsRouteImport.update({
+  id: '/admin/applications',
+  path: '/admin/applications',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminCertificatesRoute = AdminCertificatesRouteImport.update({
+  id: '/admin/certificates',
+  path: '/admin/certificates',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminEmailsRoute = AdminEmailsRouteImport.update({
+  id: '/admin/emails',
+  path: '/admin/emails',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminJobsRoute = AdminJobsRouteImport.update({
+  id: '/admin/jobs',
+  path: '/admin/jobs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminOfferLettersRoute = AdminOfferLettersRouteImport.update({
+  id: '/admin/offer-letters',
+  path: '/admin/offer-letters',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VerifyCertificateNoRoute = VerifyCertificateNoRouteImport.update({
+  id: '/verify/$certificateNo',
+  path: '/verify/$certificateNo',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/careers': typeof CareersRoute
+  '/admin/activity': typeof AdminActivityRoute
+  '/admin/applications': typeof AdminApplicationsRoute
+  '/admin/certificates': typeof AdminCertificatesRoute
+  '/admin/emails': typeof AdminEmailsRoute
+  '/admin/jobs': typeof AdminJobsRoute
+  '/admin/offer-letters': typeof AdminOfferLettersRoute
+  '/verify/$certificateNo': typeof VerifyCertificateNoRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/careers': typeof CareersRoute
+  '/admin/activity': typeof AdminActivityRoute
+  '/admin/applications': typeof AdminApplicationsRoute
+  '/admin/certificates': typeof AdminCertificatesRoute
+  '/admin/emails': typeof AdminEmailsRoute
+  '/admin/jobs': typeof AdminJobsRoute
+  '/admin/offer-letters': typeof AdminOfferLettersRoute
+  '/verify/$certificateNo': typeof VerifyCertificateNoRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/careers': typeof CareersRoute
+  '/admin/activity': typeof AdminActivityRoute
+  '/admin/applications': typeof AdminApplicationsRoute
+  '/admin/certificates': typeof AdminCertificatesRoute
+  '/admin/emails': typeof AdminEmailsRoute
+  '/admin/jobs': typeof AdminJobsRoute
+  '/admin/offer-letters': typeof AdminOfferLettersRoute
+  '/verify/$certificateNo': typeof VerifyCertificateNoRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/careers'
+    | '/admin/activity'
+    | '/admin/applications'
+    | '/admin/certificates'
+    | '/admin/emails'
+    | '/admin/jobs'
+    | '/admin/offer-letters'
+    | '/verify/$certificateNo'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/careers'
+    | '/admin/activity'
+    | '/admin/applications'
+    | '/admin/certificates'
+    | '/admin/emails'
+    | '/admin/jobs'
+    | '/admin/offer-letters'
+    | '/verify/$certificateNo'
+  id:
+    | '__root__'
+    | '/'
+    | '/careers'
+    | '/admin/activity'
+    | '/admin/applications'
+    | '/admin/certificates'
+    | '/admin/emails'
+    | '/admin/jobs'
+    | '/admin/offer-letters'
+    | '/verify/$certificateNo'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  CareersRoute: typeof CareersRoute
+  AdminActivityRoute: typeof AdminActivityRoute
+  AdminApplicationsRoute: typeof AdminApplicationsRoute
+  AdminCertificatesRoute: typeof AdminCertificatesRoute
+  AdminEmailsRoute: typeof AdminEmailsRoute
+  AdminJobsRoute: typeof AdminJobsRoute
+  AdminOfferLettersRoute: typeof AdminOfferLettersRoute
+  VerifyCertificateNoRoute: typeof VerifyCertificateNoRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +156,75 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/careers': {
+      id: '/careers'
+      path: '/careers'
+      fullPath: '/careers'
+      preLoaderRoute: typeof CareersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/activity': {
+      id: '/admin/activity'
+      path: '/admin/activity'
+      fullPath: '/admin/activity'
+      preLoaderRoute: typeof AdminActivityRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/applications': {
+      id: '/admin/applications'
+      path: '/admin/applications'
+      fullPath: '/admin/applications'
+      preLoaderRoute: typeof AdminApplicationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/certificates': {
+      id: '/admin/certificates'
+      path: '/admin/certificates'
+      fullPath: '/admin/certificates'
+      preLoaderRoute: typeof AdminCertificatesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/emails': {
+      id: '/admin/emails'
+      path: '/admin/emails'
+      fullPath: '/admin/emails'
+      preLoaderRoute: typeof AdminEmailsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/jobs': {
+      id: '/admin/jobs'
+      path: '/admin/jobs'
+      fullPath: '/admin/jobs'
+      preLoaderRoute: typeof AdminJobsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/offer-letters': {
+      id: '/admin/offer-letters'
+      path: '/admin/offer-letters'
+      fullPath: '/admin/offer-letters'
+      preLoaderRoute: typeof AdminOfferLettersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/verify/$certificateNo': {
+      id: '/verify/$certificateNo'
+      path: '/verify/$certificateNo'
+      fullPath: '/verify/$certificateNo'
+      preLoaderRoute: typeof VerifyCertificateNoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  CareersRoute: CareersRoute,
+  AdminActivityRoute: AdminActivityRoute,
+  AdminApplicationsRoute: AdminApplicationsRoute,
+  AdminCertificatesRoute: AdminCertificatesRoute,
+  AdminEmailsRoute: AdminEmailsRoute,
+  AdminJobsRoute: AdminJobsRoute,
+  AdminOfferLettersRoute: AdminOfferLettersRoute,
+  VerifyCertificateNoRoute: VerifyCertificateNoRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

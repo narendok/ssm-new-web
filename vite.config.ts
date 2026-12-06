@@ -12,7 +12,7 @@ import path from "node:path";
 // optimization, leaving stale optimized-dependency URLs on the next startup.
 // Keep the optimizer cache in one stable, workspace-local location so the
 // browser and Vite do not mix optimized modules from old and new cache roots.
-const viteCacheDir = path.join(process.cwd(), ".vite-cache");
+const viteCacheDir = process.env["SSM_VITE_CACHE_DIR"] || path.join(process.cwd(), ".vite-cache");
 
 export default defineConfig({
   vite: {

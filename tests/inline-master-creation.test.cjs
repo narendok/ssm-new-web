@@ -127,6 +127,15 @@ test("§14.12 & §14.14: Transactional PGlite behavioral verification of inline 
   await db.exec(fs.readFileSync(path.join(root,"supabase/migrations/20261111162011_role_scoped_document_registration.sql"),"utf8"));
   await db.exec(fs.readFileSync(path.join(root,"supabase/migrations/20261111162044_shared_document_draft_snapshots.sql"),"utf8"));
   await db.exec(fs.readFileSync(path.join(root,"supabase/migrations/20261113044537_exact_document_project_link_aliases.sql"),"utf8"));
+  await db.exec(fs.readFileSync(path.join(root,"supabase/migrations/20261202100000_validate_document_requirement_baseline.sql"),"utf8"));
+  await db.exec(`
+    ALTER TABLE public.project_input_sheets ADD COLUMN department_estimates jsonb NOT NULL DEFAULT '{}'::jsonb;
+    CREATE FUNCTION private.can_manage_department_feasibility(uuid,uuid,uuid)
+      RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+    REVOKE ALL ON FUNCTION private.can_manage_department_feasibility(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated;
+  `);
+  await db.exec(fs.readFileSync(path.join(root,"supabase/migrations/20261202210000_project_input_source_summaries.sql"),"utf8"));
+  await db.exec(fs.readFileSync(path.join(root,"supabase/migrations/20261202213000_include_archived_project_input_sources.sql"),"utf8"));
 
   const admin = uuid(1),
     purLead = uuid(2),
@@ -315,6 +324,17 @@ test("§14.12 & §14.14: Transactional PGlite behavioral verification of inline 
   assert.equal(employeeDocRow.metadata.draftSnapshot.templateType,'BOM');assert.equal(employeeDocRow.metadata.draftSnapshot.releaseStatus,'Unissued');
   assert.equal(employeeDocRow.metadata.draftSnapshot.ingestionReview.fields[0].provenance.row,2);
   assert.equal(employeeDocRow.metadata.draftSnapshot.ingestionReview.checksum,'a'.repeat(64));
+  const baselineSheetId=crypto.randomUUID();
+  await db.query("INSERT INTO project_input_sheets(id,organization_id,source_record_id,project_record_id,scope,input_owner_id,revision,version,status) VALUES($1,$2,$3,$3,'Client',$4,2,5,'Approved')",[baselineSheetId,org,project,mids[admin]]);
+  const baselineSnapshot={...generatedSnapshot,sourceRecordId:project,projectRecordId:project,sourceReference:project,requirementBaseline:{sheetId:baselineSheetId,sourceRecordId:project,projectRecordId:project,revision:2,version:5,scope:'Client'},documentBody:'Draft body from the frozen source'};
+  const baselineDoc=await registerDoc(hwLead,{title:'TEST baseline-derived project document',documentType:'BOM',scope:'internal',projectId:project,recordId:project,draftSnapshot:baselineSnapshot});
+  const baselineDocRow=(await db.query('SELECT metadata FROM documents WHERE id=$1',[baselineDoc.id])).rows[0];
+  assert.equal(baselineDocRow.metadata.draftSnapshot.requirementBaseline.sheetId,baselineSheetId);
+  assert.equal(baselineDocRow.metadata.draftSnapshot.documentBody,'Draft body from the frozen source');
+  await assert.rejects(registerDoc(hwLead,{title:'TEST stale baseline document',documentType:'BOM',scope:'internal',projectId:project,recordId:project,draftSnapshot:{...baselineSnapshot,requirementBaseline:{...baselineSnapshot.requirementBaseline,version:4}}}),/DOCUMENT_REQUIREMENTS_BASELINE_NOT_LOCKED/);
+  await db.query("UPDATE project_input_sheets SET status='Draft' WHERE id=$1",[baselineSheetId]);
+  await assert.rejects(registerDoc(hwLead,{title:'TEST draft baseline document',documentType:'BOM',scope:'internal',projectId:project,recordId:project,draftSnapshot:baselineSnapshot}),/DOCUMENT_REQUIREMENTS_BASELINE_NOT_LOCKED/);
+  await db.query("DELETE FROM project_input_sheets WHERE id=$1",[baselineSheetId]);
   const aliasSource=(await call(hwLead,"create_record",{
     title:"TEST alias-linked schematic",reference:"HLPL-RFT-EHW-SCH-ALIAS",record_type:"Schematic",project_id:project,
     fields:{revision:"01",stage:"HW_01"},
@@ -908,7 +928,7 @@ test("§14.12 & §14.14: Transactional PGlite behavioral verification of inline 
       assert.equal((await db.query("SELECT notes FROM operational_records WHERE id=$1",[created.id])).rows[0].notes,"Verified edit roundtrip",label);
     }
   }
-  assert.equal(coverage,91,"All current catalogue entries, including the QA Certificate record, exercised");
+  assert.equal(coverage,Object.values(formSpecs).reduce((count,spec)=>count+spec.types.length,0),"All current catalogue entries, including the QA Certificate record, exercised");
 
   async function sheetCall(user,action,payload){return asUser(user,async()=> (await db.query("SELECT mutate_project_input_sheet($1,$2::jsonb) result",[action,JSON.stringify(payload)])).rows[0].result);}
   let sheet=await sheetCall(salLead,"create",{sourceId:project,scope:"Client"});
@@ -938,6 +958,7 @@ test("§14.12 & §14.14: Transactional PGlite behavioral verification of inline 
   sheet=await sheetCall(salLead,"revise",{sheetId:sheet.id,expectedVersion:sheet.version,reason:"Client requested new power range"});assert.equal(sheet.revision,2);assert.equal(sheet.parameter_values.system_voltage.responses.EHW.reviewedBy,"");
   await assert.rejects(asUser(hwLead,()=>db.query("UPDATE project_input_sheets SET status='Approved' WHERE id=$1",[sheet.id])),/permission denied/);
   const readable=await asUser(hwLead,async()=> (await db.query("SELECT get_project_input_sheets() result")).rows[0].result);assert.ok(readable.sheets.some(s=>s.id===sheet.id));
+  const linkedSheet=readable.sheets.find(s=>s.id===sheet.id);assert.equal(linkedSheet.source_record.id,project);assert.equal(linkedSheet.source_record.reference,"HLPL-RFT-01");assert.equal(linkedSheet.source_record.title,"Rugged Fleet Tracker Mass Production");assert.equal(linkedSheet.project_record.id,project,"linked display summaries retain canonical project IDs");
 
   sheet=await sheetCall(hwLead,"add_parameter",{sheetId:sheet.id,expectedVersion:sheet.version,label:"Extra sensor isolation",hint:"Confirm isolation voltage and evidence",reviewers:"QA"});
   const custom=sheet.custom_parameters[0];assert.equal(custom.lead,"EHW");assert.deepEqual(custom.reviewers,["QA"]);
@@ -949,6 +970,10 @@ test("§14.12 & §14.14: Transactional PGlite behavioral verification of inline 
 
   const intakeId=(await db.query("INSERT INTO operational_records(organization_id,department_id,area,record_type,reference,title,fields,created_by,updated_by,is_demo) VALUES($1,$2,'sales','Enquiry','HLPL-INPUT-ENQ-01','Input sheet pre-project test','{\"revision\":\"01\"}'::jsonb,$3,$3,true) RETURNING id",[org,dSal,salLead])).rows[0].id;
   let pre=await sheetCall(salLead,"create",{sourceId:intakeId,scope:"Internal"});assert.equal(pre.project_record_id,null);
+  await db.query("UPDATE operational_records SET archived_at=now() WHERE id=$1",[intakeId]);
+  const archivedSourceRead=await asUser(salLead,async()=> (await db.query("SELECT get_project_input_sheets() result")).rows[0].result);
+  const archivedSourceSheet=archivedSourceRead.sheets.find(s=>s.id===pre.id);assert.equal(archivedSourceSheet.source_record.id,intakeId);assert.equal(archivedSourceSheet.source_record.archived,true,"soft-archived linked sources remain identifiable as historical references");
+  await db.query("UPDATE operational_records SET archived_at=NULL WHERE id=$1",[intakeId]);
   for(const p of params)pre=await sheetCall(salLead,"input",{sheetId:pre.id,expectedVersion:pre.version,parameterId:p.id,required:false,exclusionReason:"Explicitly excluded in isolated linkage test"});
   pre=await sheetCall(admin,"approve",{sheetId:pre.id,expectedVersion:pre.version});
   const accepted=await call(salLead,"create_project",{title:"Accepted after input approval",reference:"HLPL-INPUT-ACCEPTED-01"});

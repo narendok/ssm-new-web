@@ -5,7 +5,6 @@ export const TEST_ORGANIZATION_NAME = "TEST ONLY · SSM-new1 synthetic workspace
 
 type TestIdentity = {
   email: string;
-  password: string;
   name: string;
   role: Database["public"]["Enums"]["app_role"];
   departmentCode: string | null;
@@ -27,23 +26,22 @@ const departmentDefinitions = [
 ] as const;
 
 export const testIdentities: TestIdentity[] = [
-  { email: "admin@example.com", password: "Admin@Demo2026", name: "TEST Executive Admin", role: "admin", departmentCode: null },
-  { email: "rohan.verma@example.com", password: "Tata@Client2026", name: "TEST Client Viewer", role: "viewer", departmentCode: "CLIENT" },
-  { email: "priya.sharma@example.com", password: "Demo@SAL2026", name: "Priya Sharma", role: "department_lead", departmentCode: "SAL" },
-  { email: "avery.vale@example.com", password: "Demo@EHW2026", name: "Avery Vale", role: "department_lead", departmentCode: "EHW" },
-  { email: "devon.lane@example.com", password: "Demo@EFW2026", name: "Devon Lane", role: "department_lead", departmentCode: "FW" },
-  { email: "siddharth.roy@example.com", password: "Demo@CSW2026", name: "Siddharth Roy", role: "department_lead", departmentCode: "SW" },
-  { email: "samira.holt@example.com", password: "Demo@MECH2026", name: "Samira Holt", role: "department_lead", departmentCode: "MECH" },
-  { email: "morgan.reed@example.com", password: "Demo@PUR2026", name: "Morgan Reed", role: "department_lead", departmentCode: "PUR" },
-  { email: "jordan.blake@example.com", password: "Demo@QA2026", name: "Jordan Blake", role: "department_lead", departmentCode: "QA" },
-  { email: "casey.rowan@example.com", password: "Demo@EMF2026", name: "Casey Rowan", role: "department_lead", departmentCode: "EMF" },
-  { email: "mmf.lead@example.com", password: "Demo@MMF2026", name: "Mechanical Manufacturing Lead (Interim)", role: "department_lead", departmentCode: "MMF" },
-  { email: "priya.voss@example.com", password: "Demo@FIN2026", name: "Priya Voss", role: "department_lead", departmentCode: "FIN" },
-  { email: "kai.morgan@example.com", password: "Demo@SIT2026", name: "Kai Morgan", role: "department_lead", departmentCode: "SIT" },
-  { email: "taylor.quinn@example.com", password: "Demo@HR2026", name: "Taylor Quinn", role: "department_lead", departmentCode: "HR" },
+  { email: "admin@example.com", name: "TEST Executive Admin", role: "admin", departmentCode: null },
+  { email: "rohan.verma@example.com", name: "TEST Client Viewer", role: "viewer", departmentCode: "CLIENT" },
+  { email: "priya.sharma@example.com", name: "Priya Sharma", role: "department_lead", departmentCode: "SAL" },
+  { email: "avery.vale@example.com", name: "Avery Vale", role: "department_lead", departmentCode: "EHW" },
+  { email: "devon.lane@example.com", name: "Devon Lane", role: "department_lead", departmentCode: "FW" },
+  { email: "siddharth.roy@example.com", name: "Siddharth Roy", role: "department_lead", departmentCode: "SW" },
+  { email: "samira.holt@example.com", name: "Samira Holt", role: "department_lead", departmentCode: "MECH" },
+  { email: "morgan.reed@example.com", name: "Morgan Reed", role: "department_lead", departmentCode: "PUR" },
+  { email: "jordan.blake@example.com", name: "Jordan Blake", role: "department_lead", departmentCode: "QA" },
+  { email: "casey.rowan@example.com", name: "Casey Rowan", role: "department_lead", departmentCode: "EMF" },
+  { email: "mmf.lead@example.com", name: "Mechanical Manufacturing Lead (Interim)", role: "department_lead", departmentCode: "MMF" },
+  { email: "priya.voss@example.com", name: "Priya Voss", role: "department_lead", departmentCode: "FIN" },
+  { email: "kai.morgan@example.com", name: "Kai Morgan", role: "department_lead", departmentCode: "SIT" },
+  { email: "taylor.quinn@example.com", name: "Taylor Quinn", role: "department_lead", departmentCode: "HR" },
   ...departmentDefinitions.map(([departmentCode, departmentName]) => ({
     email: `employee.${departmentCode.toLowerCase()}@example.com`,
-    password: `Demo@${departmentCode}EMP2026`,
     name: `TEST ${departmentName} Employee`,
     role: "member" as const,
     departmentCode,
@@ -57,19 +55,52 @@ function getAdmin() {
   return createClient<Database>(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
+function getTestIdentityPasswords() {
+  const raw = process.env["SSM_TEST_IDENTITY_PASSWORDS"];
+  if (!raw) {
+    throw new Error("Set SSM_TEST_IDENTITY_PASSWORDS to a JSON object of TEST account emails and privately managed passwords before provisioning.");
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error("SSM_TEST_IDENTITY_PASSWORDS must be valid JSON.");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("SSM_TEST_IDENTITY_PASSWORDS must be a JSON object keyed by TEST account email.");
+  }
+  const passwords = parsed as Record<string, unknown>;
+  const missing = testIdentities.filter(
+    (identity) => typeof passwords[identity.email] !== "string" || !(passwords[identity.email] as string).trim(),
+  );
+  if (missing.length) {
+    throw new Error(`SSM_TEST_IDENTITY_PASSWORDS is missing ${missing.length} TEST account password(s).`);
+  }
+  return passwords as Record<string, string>;
+}
+
+function getIdentityPassword(passwords: Record<string, string>, email: string): string {
+  const password = passwords[email];
+  if (typeof password !== "string" || !password.trim()) {
+    throw new Error("SSM_TEST_IDENTITY_PASSWORDS is missing a required TEST account password.");
+  }
+  return password;
+}
+
 export async function provisionTestIdentities() {
   const admin = getAdmin();
+  const passwords = getTestIdentityPasswords();
   const users = new Map<string, string>();
   for (const identity of testIdentities) {
     const { data: listed, error: listError } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
     if (listError) throw listError;
     let user = listed.users.find((candidate) => candidate.email?.toLowerCase() === identity.email);
     if (!user) {
-      const { data, error } = await admin.auth.admin.createUser({ email: identity.email, password: identity.password, email_confirm: true });
+      const { data, error } = await admin.auth.admin.createUser({ email: identity.email, password: getIdentityPassword(passwords, identity.email), email_confirm: true });
       if (error || !data.user) throw error ?? new Error("Unable to create a TEST identity.");
       user = data.user;
     } else {
-      const { error } = await admin.auth.admin.updateUserById(user.id, { password: identity.password, email_confirm: true });
+      const { error } = await admin.auth.admin.updateUserById(user.id, { password: getIdentityPassword(passwords, identity.email), email_confirm: true });
       if (error) throw error;
     }
     users.set(identity.email, user.id);

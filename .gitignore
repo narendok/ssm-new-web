@@ -45,3 +45,7 @@ temp/
 
 # Disposable Vite optimizer cache
 .vite-cache*/
+
+# Local browser/build scratch and Supabase CLI cache
+/.tmp/
+/supabase/.temp/

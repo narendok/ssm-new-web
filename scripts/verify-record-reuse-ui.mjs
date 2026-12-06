@@ -4,12 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
 const artifactDir = path.join(os.tmpdir(), "ssm-one-web-test-artifacts", "lifecycle");
-const source = fs.readFileSync(
-  new URL("../src/lib/test-auth-provision.server.ts", import.meta.url),
-  "utf8",
-);
-const fixture = source.match(/email: "([^"]+)", password: "([^"]+)", name: "TEST Executive Admin"/);
-if (!fixture) throw Error("TEST admin fixture unavailable");
+const testAdminEmail = process.env.SSM_TEST_ADMIN_EMAIL?.trim() || "admin@example.com";
+const testAdminPassword = process.env.SSM_TEST_ADMIN_PASSWORD;
+if (!testAdminPassword) throw Error("Set SSM_TEST_ADMIN_PASSWORD in the process environment before running this TEST verification.");
 const receipt = JSON.parse(
   fs.readFileSync(
     path.join(artifactDir, "upload-receipt.json"),
@@ -26,8 +23,8 @@ try {
     .getByRole("button", { name: "Sign in to TEST workspace", exact: true })
     .first()
     .click();
-  await page.getByRole("textbox", { name: "TEST email", exact: true }).fill(fixture[1]);
-  await page.getByLabel("TEST password", { exact: true }).fill(fixture[2]);
+  await page.getByRole("textbox", { name: "TEST email", exact: true }).fill(testAdminEmail);
+  await page.getByLabel("TEST password", { exact: true }).fill(testAdminPassword);
   await page.locator('button[type="submit"]').click();
   await expect(page.getByText("Shared TEST data", { exact: true })).toBeVisible({ timeout: 30000 });
   const title = `Northstar reused harness design review ${Date.now()}`;

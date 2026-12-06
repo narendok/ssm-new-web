@@ -10,8 +10,10 @@ test("business RPCs persist scope, serialize reservations, reject invalid identi
   t.after(() => db.close());
   await db.exec(`CREATE ROLE anon;CREATE ROLE authenticated;CREATE ROLE service_role;CREATE SCHEMA auth;
  CREATE TABLE auth.users(id uuid PRIMARY KEY,email text);CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+ CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT jsonb_build_object('sub',nullif(current_setting('request.jwt.claim.sub',true),''),'role',nullif(current_setting('request.jwt.claim.role',true),'')) $$;
  GRANT USAGE ON SCHEMA public,auth TO authenticated,anon,service_role;
- CREATE SCHEMA storage;CREATE TABLE storage.objects(id uuid DEFAULT gen_random_uuid(),bucket_id text,name text);CREATE PUBLICATION supabase_realtime;`);
+ CREATE SCHEMA storage;CREATE TABLE storage.buckets(id text PRIMARY KEY,name text NOT NULL,public boolean NOT NULL DEFAULT false,file_size_limit bigint,allowed_mime_types text[]);
+ CREATE TABLE storage.objects(id uuid DEFAULT gen_random_uuid(),bucket_id text,name text,metadata jsonb DEFAULT '{}'::jsonb);CREATE PUBLICATION supabase_realtime;`);
   for (const name of [
     "20260927075123_ac4fb50c-cb14-4750-a34f-24a69522d4b0",
     "20260927075232_f91de181-c465-45aa-948c-2fd7979633e6",
@@ -140,6 +142,7 @@ test("business RPCs persist scope, serialize reservations, reject invalid identi
   await db.exec(fs.readFileSync(path.join(root, "supabase/migrations/20261120222032_admin_expense_department_scope.sql"), "utf8"));
   await db.exec(fs.readFileSync(path.join(root, "supabase/migrations/20261120233000_internal_budget_allocation_department.sql"), "utf8"));
   await db.exec(fs.readFileSync(path.join(root, "supabase/migrations/20261120234000_enforce_active_travel_caps.sql"), "utf8"));
+  await db.exec(fs.readFileSync(path.join(root, "supabase/migrations/20261203022551_link_expense_service_owner_member.sql"), "utf8"));
   await db.exec(fs.readFileSync(path.join(root, "supabase/migrations/20261121120000_nullable_travel_policy_effective_date.sql"), "utf8"));
   await db.exec(`CREATE TABLE private.controlled_original_verifications(
     file_id uuid PRIMARY KEY REFERENCES public.controlled_document_files(id), organization_id uuid NOT NULL,
@@ -153,6 +156,76 @@ test("business RPCs persist scope, serialize reservations, reject invalid identi
         WHERE f.id=p_file)
     $$;`);
   await db.exec(fs.readFileSync(path.join(root, "supabase/migrations/20261121021829_employee_profile_links.sql"), "utf8"));
+  await db.exec(fs.readFileSync(path.join(root, "supabase/migrations/20261128175628_shared_project_bom_lifecycle_and_cost_review.sql"), "utf8"));
+  await db.exec(fs.readFileSync(path.join(root, "supabase/migrations/20261202063706_atomic_project_part_request.sql"), "utf8"));
+  await db.exec(fs.readFileSync(path.join(root, "supabase/migrations/20261025091500_harden_downstream_master_guards.sql"), "utf8"));
+  await db.exec(fs.readFileSync(path.join(root, "supabase/migrations/20261112144226_shared_customer_directory_links.sql"), "utf8"));
+  await db.exec(fs.readFileSync(path.join(root, "supabase/migrations/20261112153643_unify_selectable_master_status.sql"), "utf8"));
+  await db.exec(fs.readFileSync(path.join(root, "supabase/migrations/20261114111545_shared_inventory_part_catalog.sql"), "utf8"));
+  await db.exec(fs.readFileSync(path.join(root, "supabase/migrations/20261114114212_harden_shared_inventory_part_catalog.sql"), "utf8"));
+  await db.exec(fs.readFileSync(path.join(root, "supabase/migrations/20261129150336_project_bom_requires_project_completion.sql"), "utf8"));
+  await db.exec(fs.readFileSync(path.join(root, "supabase/migrations/20261129152156_guard_bom_status_release_transition.sql"), "utf8"));
+  await db.exec(`CREATE TABLE public.project_input_sheets(
+    id uuid PRIMARY KEY, organization_id uuid NOT NULL, source_record_id uuid NOT NULL,
+    project_record_id uuid, scope text NOT NULL, revision integer NOT NULL,
+    version integer NOT NULL, status text NOT NULL, parameter_values jsonb NOT NULL DEFAULT '{}'::jsonb,
+    updated_at timestamptz NOT NULL DEFAULT now()
+  )`);
+  await db.exec(fs.readFileSync(path.join(root, "supabase/migrations/20261202184000_guard_bom_requirement_baseline.sql"), "utf8"));
+  await db.exec(fs.readFileSync(path.join(root, "supabase/migrations/20261203110000_project_part_requirement_trace.sql"), "utf8"));
+  await db.exec(fs.readFileSync(path.join(root, "supabase/migrations/20261202083120_enforce_bom_release_gates.sql"), "utf8"));
+  await db.exec(`CREATE TABLE public.shared_inventory_kit_issues(
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid NOT NULL REFERENCES public.organizations(id),
+    bom_record_id uuid NOT NULL REFERENCES public.operational_records(id), project_id uuid NOT NULL REFERENCES public.operational_records(id),
+    build_quantity integer NOT NULL, request_id uuid NOT NULL, request_hash text NOT NULL, actor_id uuid NOT NULL REFERENCES auth.users(id)
+  )`);
+  await db.exec(fs.readFileSync(path.join(root, "supabase/migrations/20261202090408_guard_bom_kit_issue_provenance.sql"), "utf8"));
+  await db.exec(fs.readFileSync(path.join(root, "supabase/migrations/20261205103000_shared_expense_activity_log.sql"), "utf8"));
+  await db.exec(fs.readFileSync(path.join(root, "supabase/migrations/20261205110000_requester_cancel_pending_expense.sql"), "utf8"));
+  await db.exec(fs.readFileSync(path.join(root, "supabase/migrations/20261205120000_expense_return_edit_resubmit.sql"), "utf8"));
+  await db.exec(fs.readFileSync(path.join(root, "supabase/migrations/20261205132400_expense_evidence_attachments.sql"), "utf8"));
+  const bomFunctions = (await db.query(`SELECT proname FROM pg_proc
+    WHERE pronamespace IN ('public'::regnamespace,'private'::regnamespace)
+      AND proname IN ('release_shared_project_bom','update_shared_part_costing')`)).rows.map((row) => row.proname).filter((name, index, all) => all.indexOf(name) === index).sort();
+  assert.deepEqual(bomFunctions, ["release_shared_project_bom", "update_shared_part_costing"]);
+  const releaseGuard=(await db.query("SELECT pg_get_functiondef('private.assert_project_bom_release_ready(public.operational_records)'::regprocedure) AS definition")).rows[0].definition;
+  assert.match(releaseGuard,/PROJECT_NOT_COMPLETE/);
+  assert.match(releaseGuard,/BOM_PART_NOT_PURCHASING_APPROVED/);
+  assert.doesNotMatch(releaseGuard,/PURCHASING_BOM_REVIEW_REQUIRED/);
+  const bomTrigger=(await db.query("SELECT pg_get_functiondef('private.guard_shared_bom_release()'::regprocedure) AS definition")).rows[0].definition;
+  assert.match(bomTrigger,/NEW\.status::text\s*<>\s*'released'/);
+  assert.match(bomTrigger,/assert_project_bom_release_ready/);
+  const bomRequirementGuard=(await db.query("SELECT pg_get_functiondef('private.assert_project_bom_requirement_baseline(public.operational_records)'::regprocedure) AS definition")).rows[0].definition;
+  assert.match(bomRequirementGuard,/BOM_APPROVED_REQUIREMENT_BASELINE_REQUIRED/);
+  assert.match(bomRequirementGuard,/BOM_REQUIREMENT_BASELINE_NOT_CURRENTLY_APPROVED/);
+  assert.match(bomRequirementGuard,/candidate\.project_record_id=project_id/);
+  const bomBaselineTrigger=(await db.query("SELECT pg_get_functiondef('private.guard_project_bom_requirement_baseline()'::regprocedure) AS definition")).rows[0].definition;
+  assert.match(bomBaselineTrigger,/assert_project_bom_requirement_baseline/);
+  assert.match(bomBaselineTrigger,/NEW\.status::text <> 'released'/);
+  const bomReleaseTrigger=(await db.query("SELECT pg_get_functiondef('private.guard_shared_bom_release()'::regprocedure) AS definition")).rows[0].definition;
+  assert.match(bomReleaseTrigger,/assert_project_bom_release_ready/);
+  assert.match(bomReleaseTrigger,/TG_OP = 'UPDATE'/);
+  const bomReleaseTriggerDefinition=(await db.query("SELECT pg_get_triggerdef(oid) AS definition FROM pg_trigger WHERE tgname='guard_shared_bom_release'")).rows[0].definition;
+  assert.match(bomReleaseTriggerDefinition,/INSERT OR UPDATE ON public\.operational_records/);
+  const kitRead=(await db.query("SELECT pg_get_functiondef('private.read_shared_inventory_kit_boms()'::regprocedure) AS definition")).rows[0].definition;
+  assert.match(kitRead,/bomLifecycleState/);
+  assert.match(kitRead,/customerRequirementSheetId/);
+  assert.match(kitRead,/sheet\.status='Approved'/);
+  const kitIssueTrigger=(await db.query("SELECT pg_get_functiondef('private.guard_shared_inventory_kit_issue_release()'::regprocedure) AS definition")).rows[0].definition;
+  assert.match(kitIssueTrigger,/assert_project_bom_requirement_baseline/);
+  assert.match(kitIssueTrigger,/assert_project_bom_release_ready/);
+  const projectId=uuid(70), sheetId=uuid(71), bomId=uuid(72);
+  await db.query("INSERT INTO operational_records(id,organization_id,area,record_type,reference,title,created_by,updated_by) VALUES($1,$2,'EHW','Project','TEST-BOM-PROJECT','TEST BOM project',$3,$3)",[projectId,org,admin]);
+  await db.query("INSERT INTO project_input_sheets(id,organization_id,source_record_id,project_record_id,scope,revision,version,status) VALUES($1,$2,$3,$3,'Client',2,7,'Approved')",[sheetId,org,projectId]);
+  const bomFields={bomLifecycleState:"tentative",projectId,project_id:projectId,customerRequirementSheetId:sheetId,customerRequirementSourceRecordId:projectId,customerRequirementRevision:2,customerRequirementVersion:7,customerRequirementScope:"Client",inventoryLines:[]};
+  await assert.rejects(db.query("INSERT INTO operational_records(id,organization_id,area,record_type,reference,title,created_by,updated_by,fields) VALUES($1,$2,'EHW','BOM','TEST-BOM-MISSING-BASELINE','TEST BOM',$3,$3,$4::jsonb)",[bomId,org,admin,JSON.stringify({bomLifecycleState:"tentative",projectId})]),/BOM_APPROVED_REQUIREMENT_BASELINE_REQUIRED/);
+  await assert.rejects(db.query("INSERT INTO operational_records(id,organization_id,area,record_type,reference,title,status,created_by,updated_by,fields) VALUES($1,$2,'EHW','BOM','TEST-BOM-LEGACY-RELEASE','TEST BOM','released',$3,$3,$4::jsonb)",[uuid(73),org,admin,JSON.stringify({projectId})]),/BOM_APPROVED_REQUIREMENT_BASELINE_REQUIRED/);
+  await assert.rejects(db.query("INSERT INTO operational_records(id,organization_id,area,record_type,reference,title,status,created_by,updated_by,fields) VALUES($1,$2,'EHW','BOM','TEST-BOM-PREMATURE-RELEASE','TEST BOM','released',$3,$3,$4::jsonb)",[uuid(74),org,admin,JSON.stringify(bomFields)]),/PROJECT_LIFECYCLE_TRACK_REQUIRED/);
+  await db.query("INSERT INTO operational_records(id,organization_id,area,record_type,reference,title,created_by,updated_by,fields) VALUES($1,$2,'EHW','BOM','TEST-BOM-VALID-BASELINE','TEST BOM',$3,$3,$4::jsonb)",[bomId,org,admin,JSON.stringify(bomFields)]);
+  await db.query("UPDATE project_input_sheets SET status='Draft' WHERE id=$1",[sheetId]);
+  await assert.rejects(db.query("UPDATE operational_records SET status='released' WHERE id=$1",[bomId]),/BOM_REQUIREMENT_BASELINE_NOT_CURRENTLY_APPROVED/);
+  await assert.rejects(db.query("UPDATE operational_records SET fields=fields||'{\"title\":\"edited\"}'::jsonb WHERE id=$1",[bomId]),/BOM_REQUIREMENT_BASELINE_NOT_CURRENTLY_APPROVED/);
+  await assert.rejects(db.query("INSERT INTO shared_inventory_kit_issues(organization_id,bom_record_id,project_id,build_quantity,request_id,request_hash,actor_id) VALUES($1,$2,$3,1,$4,'test',$5)",[org,bomId,projectId,uuid(75),admin]),/INVENTORY_KIT_BOM_NOT_VERIFIABLY_RELEASED/);
   const patchedBusinessFn=(await db.query("SELECT pg_get_functiondef('mutate_business_workspace(text,jsonb,uuid)'::regprocedure) AS definition")).rows[0].definition;
   assert.match(patchedBusinessFn,/Pending_Procurement/);
   assert.match(patchedBusinessFn,/COALESCE\(data->>'requestType','travel'\)/);
@@ -161,6 +234,8 @@ test("business RPCs persist scope, serialize reservations, reject invalid identi
   assert.match(patchedBusinessFn,/EXPENSE_DEPARTMENT_OVERRIDE_DENIED/);
   assert.match(patchedBusinessFn,/active AND upper\(code\)<>'CLIENT'/);
   assert.match(patchedBusinessFn,/Pending_Policy_Exception/);
+  assert.match(patchedBusinessFn,/EXPENSE_CANCELLATION_STATE_DENIED/);
+  assert.match(patchedBusinessFn,/EXPENSE_OWNER_REQUIRED/);
   const patchedNotifyFn=(await db.query("SELECT pg_get_functiondef('private.business_notify(uuid)'::regprocedure) AS definition")).rows[0].definition;
   assert.match(patchedNotifyFn,/Pending_Policy_Exception/);
   async function as(user, callback) {
@@ -170,6 +245,16 @@ test("business RPCs persist scope, serialize reservations, reject invalid identi
       return await callback();
     } finally {
       await db.exec("RESET ROLE");
+    }
+  }
+  async function asService(callback) {
+    await db.query("SELECT set_config('request.jwt.claim.role','service_role',false)");
+    await db.exec("SET ROLE service_role");
+    try {
+      return await callback();
+    } finally {
+      await db.exec("RESET ROLE");
+      await db.query("SELECT set_config('request.jwt.claim.role','',false)");
     }
   }
   async function call(user, action, payload, key = crypto.randomUUID()) {
@@ -199,6 +284,9 @@ test("business RPCs persist scope, serialize reservations, reject invalid identi
       user,
       async () => (await db.query("SELECT get_business_workspace() result")).rows[0].result,
     );
+  }
+  async function loadShared(user) {
+    return as(user, async () => (await db.query("SELECT get_shared_test_workspace() result")).rows[0].result);
   }
   async function loadExpenseCatalogue(user) {
     return as(user, async () => (await db.query("SELECT get_expense_catalogue(NULL) result")).rows[0].result);
@@ -356,6 +444,64 @@ test("business RPCs persist scope, serialize reservations, reject invalid identi
   const projectMasterId=uuid(31);
   await db.query("INSERT INTO operational_records(id,organization_id,department_id,area,record_type,reference,title,stage,created_by,updated_by) VALUES($1,$2,$3,'engineering','Project','TEST-PROJECT-001','TEST linked project','HW_01',$4,$4)",[projectMasterId,org,hd,admin]);
   assert.ok((await load(employee)).projects.some(project=>project.id===projectMasterId&&project.reference==='TEST-PROJECT-001'&&project.currentStage==='HW_01'),'expense request project choices come from the organization project records with their current lifecycle stage');
+  const partRequirementSheetId=uuid(34);
+  await db.query("INSERT INTO project_input_sheets(id,organization_id,source_record_id,project_record_id,scope,revision,version,status,parameter_values) VALUES($1,$2,$3,$3,'Client',1,1,'Approved',$4::jsonb)",[partRequirementSheetId,org,projectMasterId,JSON.stringify({system_voltage:{finalValue:"24 VDC",required:true}})]);
+  const partRequestPayload={title:"TEST cross-department connector",reference:"HLPL-TEST-PROJECT-001-PART-01",record_type:"Part",project_id:projectMasterId,department_id:hd,notes:"Synthetic shared catalog lifecycle verification",fields:{revision:"01",mpn:"TEST-XCON-01",category:"Connector",unit:"pcs",release_status:"Engineering_Only",procurementReviewStatus:"pending",costingStatus:"pending",projectId:projectMasterId,customerRequirementSheetId:partRequirementSheetId,customerRequirementSourceRecordId:projectMasterId,customerRequirementRevision:1,customerRequirementVersion:1,customerRequirementScope:"Client",customerRequirementParameterId:"system_voltage",customerRequirementLabel:"System voltage",customerRequirementValue:"24 VDC"}};
+  const partRequestId=crypto.randomUUID();
+  const missingRequirementPayload=structuredClone(partRequestPayload);delete missingRequirementPayload.fields.customerRequirementSheetId;
+  await assert.rejects(as(hw,async()=>db.query("SELECT create_project_part_request($1::jsonb,$2)",[JSON.stringify(missingRequirementPayload),crypto.randomUUID()])),/PROJECT_PART_REQUIREMENT_LINK_REQUIRED/);
+  const mismatchedRequirementPayload=structuredClone(partRequestPayload);mismatchedRequirementPayload.fields.customerRequirementValue="12 VDC";
+  await assert.rejects(as(hw,async()=>db.query("SELECT create_project_part_request($1::jsonb,$2)",[JSON.stringify(mismatchedRequirementPayload),crypto.randomUUID()])),/PROJECT_PART_REQUIREMENT_VALUE_MISMATCH/);
+  await db.query("UPDATE project_input_sheets SET status='Draft' WHERE id=$1",[partRequirementSheetId]);
+  await assert.rejects(as(hw,async()=>db.query("SELECT create_project_part_request($1::jsonb,$2)",[JSON.stringify(partRequestPayload),crypto.randomUUID()])),/PROJECT_PART_REQUIREMENT_BASELINE_NOT_CURRENTLY_APPROVED/);
+  await db.query("UPDATE project_input_sheets SET status='Approved' WHERE id=$1",[partRequirementSheetId]);
+  const partRequest=await as(hw,async()=> (await db.query("SELECT create_project_part_request($1::jsonb,$2) result",[JSON.stringify(partRequestPayload),partRequestId])).rows[0].result);
+  const purchasingSnapshot=await loadShared(uuid(7));
+  const sharedPart=purchasingSnapshot.records.find(record=>record.id===partRequest.id);
+  assert.equal(sharedPart.fields.customerRequirementSheetId,partRequirementSheetId,"Purchasing sees the canonical locked sheet ID");
+  assert.equal(sharedPart.fields.customerRequirementParameterId,"system_voltage","Purchasing sees the exact requirement parameter ID");
+  assert.equal(sharedPart.fields.customerRequirementValue,"24 VDC","the request retains only the approved baseline value");
+  const purchasingApproval=purchasingSnapshot.approvals.find(approval=>approval.record_id===partRequest.id&&approval.reviewer_department_id===uuid(15)&&approval.outcome==="pending");
+  assert.ok(sharedPart,"Purchasing sees the same shared Part record created by Engineering");
+  assert.ok(purchasingApproval,"Purchasing sees its pending approval tied to that Part");
+  await assert.rejects(as(uuid(7),()=>db.query("SELECT mutate_shared_test_workspace($1,$2::jsonb,$3)",["decide_approval",JSON.stringify({id:purchasingApproval.id,outcome:"approved",expected_updated_at:purchasingApproval.updated_at}),crypto.randomUUID()])),/PURCHASING_COSTING_REQUIRED/,"Purchasing cannot approve or release a new Part before costing is complete");
+  await assert.rejects(as(hw,()=>db.query("SELECT update_shared_part_costing($1,$2,$3,$4,$5,NULL)",[sharedPart.id,sharedPart.updated_at,125.5,"INR",3])),/PURCHASING_SCOPE_REQUIRED/,"Engineering cannot submit Purchasing costing");
+  await as(uuid(7),()=>db.query("SELECT update_shared_part_costing($1,$2,$3,$4,$5,NULL)",[sharedPart.id,sharedPart.updated_at,125.5,"INR",3]));
+  const approvalAfterCosting=(await loadShared(uuid(7))).approvals.find(approval=>approval.id===purchasingApproval.id);
+  await as(uuid(7),()=>db.query("SELECT mutate_shared_test_workspace($1,$2::jsonb,$3)",["decide_approval",JSON.stringify({id:purchasingApproval.id,outcome:"approved",expected_updated_at:approvalAfterCosting.updated_at,notes:"Synthetic Purchasing costing verified"}),crypto.randomUUID()]));
+  const selectableCatalog=await as(hw,async()=> (await db.query("SELECT get_shared_inventory_part_catalog() result")).rows[0].result);
+  assert.ok(selectableCatalog.items.some(item=>item.id===partRequest.id&&["approved","released"].includes(item.status)),"the Purchasing-approved Part enters the canonical selectable Inventory catalog");
+  const approvedPart=(await loadShared(uuid(7))).records.find(record=>record.id===partRequest.id);
+  assert.equal(approvedPart.fields.costingStatus,"complete");
+  assert.equal(Object.hasOwn(approvedPart.fields,"supplierId"),false,"no supplier is fabricated when Purchasing has not selected one");
+
+  // Exercise the complete approved-requirement -> Purchasing-approved part ->
+  // tentative BOM -> lifecycle/task completion -> release gate in this isolated
+  // TEST database, rather than only checking the trigger's source definition.
+  await db.exec(`CREATE TABLE public.canonical_stage_templates(stage_code text PRIMARY KEY,applicable_tracks text[] NOT NULL);
+    INSERT INTO public.canonical_stage_templates VALUES('HW_01',ARRAY['hardware_only']::text[]);
+    CREATE FUNCTION public.is_stage_applicable_to_track(p_stage text,p_track text) RETURNS boolean
+      LANGUAGE sql STABLE AS $$ SELECT EXISTS(SELECT 1 FROM public.canonical_stage_templates
+        WHERE stage_code=trim(COALESCE(p_stage,'')) AND COALESCE(NULLIF(trim(p_track),''),'hardware_firmware_software')=ANY(applicable_tracks)) $$;`);
+  await db.query("UPDATE operational_records SET fields=COALESCE(fields,'{}'::jsonb)||$2::jsonb WHERE id=$1",[projectMasterId,JSON.stringify({track:"hardware_only",completedStages:[],omittedStages:{},lifecycleBaseline:{stages:[{code:"HW_01"}]}})]);
+  const projectBomId=uuid(80);
+  const projectBomFields={bomLifecycleState:"tentative",projectId:projectMasterId,customerRequirementSheetId:partRequirementSheetId,customerRequirementSourceRecordId:projectMasterId,customerRequirementRevision:1,customerRequirementVersion:1,customerRequirementScope:"Client",inventoryLines:[{partId:approvedPart.id,quantityPerUnit:"2",unit:"pcs",customerRequirementParameterId:"system_voltage"}]};
+  await db.query("INSERT INTO operational_records(id,organization_id,department_id,area,record_type,reference,title,created_by,updated_by,fields) VALUES($1,$2,$3,'EHW','BOM','TEST-PROJECT-001-BOM-01','TEST tentative BOM',$4,$4,$5::jsonb)",[projectBomId,org,hd,admin,JSON.stringify(projectBomFields)]);
+  let projectBomVersion=(await db.query("SELECT updated_at FROM operational_records WHERE id=$1",[projectBomId])).rows[0].updated_at;
+  await assert.rejects(as(admin,()=>db.query("SELECT release_shared_project_bom($1,$2)",[projectBomId,projectBomVersion])),/PROJECT_NOT_COMPLETE/,"an approved baseline and fully costed Purchasing part cannot bypass incomplete lifecycle stages");
+  await db.query("UPDATE operational_records SET fields=fields||'{\"completedStages\":[\"HW_01\"]}'::jsonb WHERE id=$1",[projectMasterId]);
+  await db.query("INSERT INTO public.tasks(id,organization_id,department_id,record_id,title,created_by) VALUES($1,$2,$3,$4,'TEST open lifecycle task',$5)",[uuid(81),org,hd,projectMasterId,admin]);
+  await assert.rejects(as(admin,()=>db.query("SELECT release_shared_project_bom($1,$2)",[projectBomId,projectBomVersion])),/PROJECT_TASKS_REMAIN_OPEN/,"every linked project task must be complete before BOM release");
+  await db.query("UPDATE public.tasks SET status='Completed' WHERE id=$1",[uuid(81)]);
+  const releasedBom=(await as(admin,()=>db.query("SELECT release_shared_project_bom($1,$2) result",[projectBomId,projectBomVersion]))).rows[0].result;
+  assert.equal(releasedBom.recordId,projectBomId,"release RPC returns the same canonical BOM ID");
+  const persistedReleasedBom=(await db.query("SELECT status::text,fields->>'bomLifecycleState' lifecycle,fields->>'releaseStatus' release_status,fields->>'customerRequirementSheetId' requirement_id,fields->'inventoryLines' lines FROM operational_records WHERE id=$1",[projectBomId])).rows[0];
+  assert.equal(persistedReleasedBom.status,"released");
+  assert.equal(persistedReleasedBom.lifecycle,"released");
+  assert.equal(persistedReleasedBom.release_status,"Released");
+  assert.equal(persistedReleasedBom.requirement_id,partRequirementSheetId,"released BOM retains its exact approved requirement sheet link");
+  assert.equal(persistedReleasedBom.lines[0].partId,approvedPart.id,"released BOM line retains its canonical Purchasing-approved Part ID");
+
   const expenseCatalogue=await loadExpenseCatalogue(admin);
   assert.ok(expenseCatalogue.suppliers.some(supplier=>supplier.id===supplierMasterId),'service settings use the same canonical Supplier master');
   await assert.rejects(loadExpenseCatalogue(viewer),/EXPENSE_SETTINGS_ACCESS_DENIED/,'viewer/client memberships cannot read the service supplier selector');
@@ -462,6 +608,15 @@ test("business RPCs persist scope, serialize reservations, reject invalid identi
     "Admin-selected department scope is persisted by the shared mutation",
   );
   const req = (await call(employee, "request_expense", payload, requestKey)).id;
+  const raisedActivity = (await as(employee, () => db.query("SELECT public.get_business_item_activity($1) result", [req]))).rows[0].result;
+  assert.equal(raisedActivity.length, 1, "a newly raised shared expense has a server-recorded activity row");
+  assert.equal(raisedActivity[0].eventType, "raised");
+  assert.equal(raisedActivity[0].toStatus, "Pending_Finance");
+  await assert.rejects(
+    as(qa, () => db.query("SELECT public.get_business_item_activity($1)", [req])),
+    /ITEM_UNAVAILABLE/,
+    "activity readback uses the same item visibility boundary as the expense itself",
+  );
   assert.equal((await call(employee, "request_expense", payload, requestKey)).id, req);
   await assert.rejects(
     call(employee, "request_expense", { data: { ...payload.data, amount: 650 } }, requestKey),
@@ -469,6 +624,84 @@ test("business RPCs persist scope, serialize reservations, reject invalid identi
   );
   let row = (await load(employee)).items.find((i) => i.id === req);
   assert.equal(row.data.status, "Pending_Finance");
+  await assert.rejects(
+    call(qa, "add_expense_remark", { id: req, version: row.version, data: { remark: "Unrelated department note" } }),
+    /ITEM_UNAVAILABLE/,
+    "remarks follow the same request visibility boundary",
+  );
+  await call(uuid(19), "add_expense_remark", { id: req, version: row.version, data: { remark: "TEST finance review note: receipt is still required" } });
+  row = (await load(employee)).items.find((i) => i.id === req);
+  const remarkedActivity = (await as(employee, () => db.query("SELECT public.get_business_item_activity($1) result", [req]))).rows[0].result;
+  assert.equal(remarkedActivity[0].eventType, "remark");
+  assert.equal(remarkedActivity[0].details, "TEST finance review note: receipt is still required");
+  await assert.rejects(
+    call(qa, "send_back_expense", { id: req, version: row.version, data: { reason: "Need more information" } }),
+    /ITEM_UNAVAILABLE/,
+    "another department cannot return this expense outside its review authority",
+  );
+  await assert.rejects(
+    call(uuid(19), "send_back_expense", { id: req, version: row.version, data: { reason: "no" } }),
+    /REASON_REQUIRED/,
+  );
+  await call(uuid(19), "send_back_expense", { id: req, version: row.version, data: { reason: "Please add the travel receipt reference" } });
+  row = (await load(employee)).items.find((i) => i.id === req);
+  assert.equal(row.data.status, "Returned");
+  assert.equal(row.data.returnedFromStatus, "Pending_Finance");
+  assert.equal(row.data.returnReason, "Please add the travel receipt reference");
+  await assert.rejects(
+    call(employee, "resubmit_expense", { id: req, version: row.version, data: {} }),
+    /EXPENSE_UPDATE_REQUIRED/,
+    "a returned expense cannot be resubmitted before its owner edits it",
+  );
+  await assert.rejects(
+    call(employee, "edit_expense", { id: req, version: row.version, data: { amount: 650, category: "Not a configured category", currency: "INR", requiredDate: end, purpose: "Revised TEST site expense" } }),
+    /INVALID_EXPENSE_CATEGORY/,
+  );
+  await call(employee, "edit_expense", { id: req, version: row.version, data: { amount: 650, category: "Travel & Transport", currency: "INR", requiredDate: end, purpose: "Revised TEST site expense" } });
+  row = (await load(employee)).items.find((i) => i.id === req);
+  assert.equal(row.data.status, "Returned", "editing does not pretend the expense was resubmitted");
+  assert.equal(row.data.amount, 650);
+  assert.equal(row.data.purpose, "Revised TEST site expense");
+  await call(employee, "resubmit_expense", { id: req, version: row.version, data: {} });
+  row = (await load(employee)).items.find((i) => i.id === req);
+  assert.equal(row.data.status, "Pending_Finance", "resubmission returns to the exact step that asked for changes");
+  assert.equal(row.data.returnReason, "Please add the travel receipt reference", "the return reason remains traceable after resubmission");
+  const returnedActivity = (await as(employee, () => db.query("SELECT public.get_business_item_activity($1) result", [req]))).rows[0].result;
+  assert.deepEqual(returnedActivity.slice(0, 3).map(event => event.eventType), ["resubmitted", "updated", "sent_back"]);
+  const cancellationReq = (await call(employee, "request_expense", payload)).id;
+  let cancellationRow = (await load(employee)).items.find((i) => i.id === cancellationReq);
+  const committedBeforeCancel = Number((await load(admin)).items.find((i) => i.id === alloc).data.committedAmount ?? 0);
+  await call(uuid(19), "send_back_expense", { id: cancellationReq, version: cancellationRow.version, data: { reason: "Please clarify the test trip details" } });
+  cancellationRow = (await load(employee)).items.find((i) => i.id === cancellationReq);
+  assert.equal(cancellationRow.data.status, "Returned");
+  const cancellationKey = crypto.randomUUID();
+  await assert.rejects(
+    call(admin, "cancel_expense", { id: cancellationReq, version: cancellationRow.version, data: { reason: "Not requester" } }),
+    /EXPENSE_OWNER_REQUIRED/,
+    "Admin review visibility does not grant the right to cancel a request for its owner",
+  );
+  await assert.rejects(
+    call(employee, "cancel_expense", { id: cancellationReq, version: cancellationRow.version, data: { reason: "x" } }),
+    /REASON_REQUIRED/,
+    "cancellation requires an auditable reason",
+  );
+  const cancelled = await call(employee, "cancel_expense", { id: cancellationReq, version: cancellationRow.version, data: { reason: "Trip was no longer required" } }, cancellationKey);
+  assert.equal(cancelled.id, cancellationReq);
+  cancellationRow = (await load(employee)).items.find((i) => i.id === cancellationReq);
+  assert.equal(cancellationRow.data.status, "Cancelled");
+  assert.equal(cancellationRow.data.cancellationReason, "Trip was no longer required");
+  assert.equal(cancellationRow.version, 3);
+  const cancelledActivity = (await as(admin, () => db.query("SELECT public.get_business_item_activity($1) result", [cancellationReq]))).rows[0].result;
+  assert.equal(cancelledActivity.length, 3, "return and cancellation each append one timeline event");
+  assert.equal(cancelledActivity[0].eventType, "cancelled");
+  assert.equal(cancelledActivity[0].fromStatus, "Returned");
+  assert.equal(cancelledActivity[0].toStatus, "Cancelled");
+  assert.equal((await call(employee, "cancel_expense", { id: cancellationReq, version: 2, data: { reason: "Trip was no longer required" } }, cancellationKey)).id, cancellationReq, "retry with the same request ID is idempotent");
+  await assert.rejects(
+    call(employee, "cancel_expense", { id: cancellationReq, version: cancellationRow.version, data: { reason: "Cancel twice" } }),
+    /EXPENSE_CANCELLATION_STATE_DENIED/,
+  );
+  assert.equal(Number((await load(admin)).items.find((i) => i.id === alloc).data.committedAmount ?? 0), committedBeforeCancel, "cancelling a pending request never changes committed allocation funds");
   assert.ok((await load(admin)).notifications.some((n) => n.itemId === req));
   assert.equal(
     (await load(qa)).notifications.some((n) => n.itemId === req),
@@ -506,7 +739,18 @@ test("business RPCs persist scope, serialize reservations, reject invalid identi
   });
   row = (await load(admin)).items.find((i) => i.id === req);
   assert.equal(row.data.status, "Approved");
-  assert.equal((await load(admin)).items.find((i) => i.id === alloc).data.committedAmount, 600);
+  await assert.rejects(
+    call(employee, "cancel_expense", { id: req, version: row.version, data: { reason: "After approval" } }),
+    /EXPENSE_CANCELLATION_STATE_DENIED/,
+    "a requester cannot cancel after the approval gate has committed funds",
+  );
+  const approvedActivity = (await as(admin, () => db.query("SELECT public.get_business_item_activity($1) result", [req]))).rows[0].result;
+  assert.equal(approvedActivity.length, 6, "remark, return, edit, resubmit and approval append one activity row each");
+  assert.equal(approvedActivity[0].eventType, "approved");
+  assert.equal(approvedActivity[0].fromStatus, "Pending_Finance");
+  assert.equal(approvedActivity[0].toStatus, "Approved");
+  assert.equal(approvedActivity[0].actorRole, "admin");
+  assert.equal((await load(admin)).items.find((i) => i.id === alloc).data.committedAmount, 650);
   await assert.rejects(
     call(hw, "post_expense", {
       id: req,
@@ -514,6 +758,47 @@ test("business RPCs persist scope, serialize reservations, reject invalid identi
       data: { actualAmount: 500, postingRef: "TEST-01", evidenceRef: "fixture" },
     }),
     /ITEM_UNAVAILABLE/,
+  );
+  await assert.rejects(
+    call(admin, "post_expense", {
+      id: req,
+      version: row.version,
+      data: { actualAmount: 500, postingRef: "TEST-01", evidenceRef: "fixture" },
+    }),
+    /EXPENSE_EVIDENCE_REQUIRED/,
+    "a typed filename is not receipt evidence; settlement requires a verified registered file",
+  );
+  const evidenceChecksum = "a".repeat(64);
+  const evidenceRegistration = await as(admin, async () => (await db.query(
+    "SELECT * FROM public.begin_expense_evidence_upload($1,$2,$3,$4,$5)",
+    [req, "TEST-receipt.pdf", "application/pdf", 4, evidenceChecksum],
+  )).rows[0]);
+  assert.equal((await db.query("SELECT public FROM storage.buckets WHERE id='expense-evidence'")).rows[0].public, false,
+    "receipt evidence is stored in a private Storage bucket");
+  await db.query("INSERT INTO storage.objects(bucket_id,name,metadata) VALUES('expense-evidence',$1,$2::jsonb)", [
+    evidenceRegistration.storage_path,
+    JSON.stringify({ size: "4" }),
+  ]);
+  await assert.rejects(
+    as(admin, () => db.query("SELECT public.complete_expense_evidence_upload($1,$2)", [evidenceRegistration.file_id, evidenceChecksum])),
+    /permission denied|SERVICE_VERIFICATION_REQUIRED/i,
+    "authenticated Finance cannot self-verify uploaded evidence",
+  );
+  await assert.rejects(
+    asService(() => db.query("SELECT public.complete_expense_evidence_upload($1,$2)", [evidenceRegistration.file_id, "b".repeat(64)])),
+    /EXPENSE_EVIDENCE_CHECKSUM_MISMATCH/,
+    "the trusted verifier must present the registered SHA-256 digest",
+  );
+  await asService(() => db.query("SELECT public.complete_expense_evidence_upload($1,$2)", [evidenceRegistration.file_id, evidenceChecksum]));
+  const verifiedEvidence = await as(admin, async () => (await db.query(
+    "SELECT * FROM public.get_expense_evidence_access($1)", [evidenceRegistration.file_id],
+  )).rows[0]);
+  assert.equal(verifiedEvidence.storage_path, evidenceRegistration.storage_path);
+  assert.equal(verifiedEvidence.original_name, "TEST-receipt.pdf");
+  await assert.rejects(
+    as(hw, () => db.query("SELECT * FROM public.get_expense_evidence_access($1)", [evidenceRegistration.file_id])),
+    /EXPENSE_EVIDENCE_UNAVAILABLE/,
+    "a different department cannot resolve a verified expense receipt",
   );
   const second = (await call(employee, "request_expense", payload)).id;
   assert.equal((await load(employee)).items.find(i=>i.id===second).data.status,"Pending_Finance");
@@ -524,16 +809,20 @@ test("business RPCs persist scope, serialize reservations, reject invalid identi
   await call(admin, "post_expense", {
     id: req,
     version: row.version,
-    data: { actualAmount: 500, postingRef: "TEST-01", evidenceRef: "fixture" },
+    data: { actualAmount: 500, postingRef: "TEST-01", evidenceId: evidenceRegistration.file_id },
   });
   const ledger = (await load(admin)).items.find((i) => i.id === alloc).data;
   assert.equal(ledger.committedAmount, 0);
   assert.equal(ledger.spentAmount, 500);
+  const settledExpense = (await load(admin)).items.find((i) => i.id === req);
+  assert.equal(settledExpense.data.evidenceFileId, evidenceRegistration.file_id, "settlement persists canonical verified receipt id for Finance readback");
+  assert.equal(settledExpense.data.evidenceRef, "TEST-receipt.pdf", "display name comes from the registered uploaded file");
+  assert.ok(Number.isFinite(Date.parse(settledExpense.data.postedAt)), "settlement persists its own posting timestamp separately from later record edits");
   await assert.rejects(
     call(admin, "post_expense", {
       id: req,
       version: row.version,
-      data: { actualAmount: 500, postingRef: "TEST-01", evidenceRef: "fixture" },
+      data: { actualAmount: 500, postingRef: "TEST-01", evidenceId: evidenceRegistration.file_id },
     }),
     /STALE_VERSION/,
   );
@@ -570,6 +859,7 @@ test("business RPCs persist scope, serialize reservations, reject invalid identi
   const service = (await call(employee, "request_expense", { data: {
     ...payload.data, requestType: "purchase", purchaseKind: "service",
     itemOrService: "TEST annual electronics calibration service", serviceCatalogueId: "calibration",
+    serviceOwnerId: mids[employee],
   } })).id;
   const employeeItems = (await load(employee)).items;
   assert.equal(employeeItems.find(item => item.id === travel).data.status, "Pending_Finance");
@@ -634,14 +924,27 @@ test("business RPCs persist scope, serialize reservations, reject invalid identi
   assert.equal(employeeItems.find(item => item.id === service).data.status, "Pending_Procurement");
   assert.equal(employeeItems.find(item => item.id === service).data.serviceCatalogueId, "calibration");
   assert.equal(employeeItems.find(item => item.id === service).data.serviceCatalogueName, "Equipment calibration & maintenance");
+  assert.equal(employeeItems.find(item => item.id === service).data.serviceOwnerId, mids[employee], "service request stores the canonical responsible employee ID");
+  assert.equal(employeeItems.find(item => item.id === service).data.serviceOwnerName, "member", "service owner label is resolved from the organization member record");
   await assert.rejects(call(employee, "request_expense", { data: {
     ...payload.data, requestType: "purchase", purchaseKind: "service",
     itemOrService: "TEST unknown service", serviceCatalogueId: "unknown",
   } }), /EXPENSE_SERVICE_CATALOGUE_ENTRY_REQUIRED/);
+  await assert.rejects(call(employee, "request_expense", { data: {
+    ...payload.data, requestType: "purchase", purchaseKind: "service",
+    itemOrService: "TEST service missing owner", serviceCatalogueId: "calibration",
+  } }), /SERVICE_OWNER_REQUIRED/);
+  await assert.rejects(call(employee, "request_expense", { data: {
+    ...payload.data, requestType: "purchase", purchaseKind: "service",
+    itemOrService: "TEST service cross-department owner", serviceCatalogueId: "calibration",
+    serviceOwnerId: mids[qa],
+  } }), /SERVICE_OWNER_DEPARTMENT_MISMATCH/);
   const procurementItems = (await load(uuid(7))).items;
   assert.equal(procurementItems.some(item => item.id === travel), false);
   const serviceForReview = procurementItems.find(item => item.id === service);
   assert.equal(serviceForReview.data.serviceCatalogueName, "Equipment calibration & maintenance");
+  assert.equal(serviceForReview.data.serviceOwnerId, mids[employee], "Procurement receives the linked responsible employee");
+  assert.equal(serviceForReview.data.serviceOwnerName, "member", "Procurement sees the canonical employee label snapshot");
   await call(uuid(7), "approve_expense", { id: service, version: serviceForReview.version, data: {} });
   const forwardedService = (await load(employee)).items.find(item => item.id === service);
   assert.equal(forwardedService.data.status, "Pending_Finance");
@@ -649,6 +952,7 @@ test("business RPCs persist scope, serialize reservations, reject invalid identi
   const linkedServiceRequest = (await call(employee, "request_expense", { data: {
     ...payload.data, requestType: "purchase", purchaseKind: "service",
     itemOrService: "TEST annual GitHub subscription", serviceCatalogueId: "github",
+    serviceOwnerId: mids[employee],
     supplierId: supplierMasterId, supplierName: "Forged supplier label", projectId: projectMasterId,
   } })).id;
   const linkedServiceEmployeeView = (await load(employee)).items.find(item => item.id === linkedServiceRequest);
@@ -676,7 +980,7 @@ test("business RPCs persist scope, serialize reservations, reject invalid identi
   );
   const departmentRequest = {
     ...payload.data, requestType: "purchase", purchaseKind: "service",
-    itemOrService: "TEST calibration request", departmentId: hd,
+    itemOrService: "TEST calibration request", departmentId: hd, serviceOwnerId: mids[employee],
   };
   const hardwareService = (await call(hw, "request_expense", {
     data: { ...departmentRequest, serviceCatalogueId: "ehw-calibration" },

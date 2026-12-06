@@ -30,7 +30,7 @@ export function SharedCompanyDirectory({membership,onClose}:{membership:TestMemb
   if(query.isLoading)return <section role="status" className="fixed inset-8 z-50 rounded-xl border bg-card p-6">Loading shared directory… <button onClick={onClose}>Close</button></section>;
   if(!query.data||query.error)return <section role="alert" className="fixed inset-8 z-50 rounded-xl border bg-card p-6">The shared directory could not load. <button onClick={()=>void query.refetch()}>Retry</button> <button onClick={onClose}>Close</button></section>;
   const data=query.data;
-  return <CompanyDirectoryModal onClose={onClose} contacts={data.members.map(member=>{
+  return <CompanyDirectoryModal onClose={onClose} configuredDepartments={data.departments.map(department=>({code:department.code,name:department.name}))} contacts={data.members.map(member=>{
     const department=data.departments.find(d=>d.id===member.department_id),name=member.display_name||'Unnamed member';
     return {id:member.id,name,departmentCode:department?.code||'ADMIN',departmentName:department?.name||'Executive administration',designation:member.role.replace(/_/g,' '),reportingManager:data.members.find(m=>m.id===department?.lead_member_id)?.display_name||'Not recorded',workEmail:'',deskExtension:'Not recorded',facilityLocation:'Not recorded',primarySkills:[],avatarInitial:name.split(' ').map(part=>part[0]).join('').slice(0,2)};
   })}/>;

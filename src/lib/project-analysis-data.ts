@@ -102,6 +102,35 @@ export function projectAnalysis(
   };
 }
 
+/** Use only dates saved on project task records; never invent a start date or infer a due date. */
+export function taskDueDateTimeline(tasks: AnalysisRecord[]) {
+  const dated: { task: AnalysisRecord; dueDate: string; stage: string; owner: string }[] = [];
+  const undated: AnalysisRecord[] = [];
+  for (const task of tasks) {
+    const dueDate = task.fields["dueDate"]?.trim() || "";
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dueDate);
+    const valid = match && (() => {
+      const year = Number(match[1]);
+      const month = Number(match[2]);
+      const day = Number(match[3]);
+      const date = new Date(Date.UTC(year, month - 1, day));
+      return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+    })();
+    if (!valid) {
+      undated.push(task);
+      continue;
+    }
+    dated.push({
+      task,
+      dueDate,
+      stage: task.fields["stageCode"]?.trim() || task.fields["stage"]?.trim() || "Stage not recorded",
+      owner: task.fields["assigneeName"]?.trim() || task.fields["assignee"]?.trim() || "Unassigned",
+    });
+  }
+  dated.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.task.title.localeCompare(b.task.title));
+  return { dated, undated };
+}
+
 export function enquiryAnalysis(records: AnalysisRecord[]) {
   return records
     .filter((r) =>

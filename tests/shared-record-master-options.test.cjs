@@ -133,10 +133,17 @@ test("archived project masters can refresh linked history labels without becomin
     "new-work project choices remain limited to active project records");
 
   const migration = read("supabase/migrations/20261112213606_shared_archived_project_display_lookup.sql");
+  const businessLinkMigration = read("supabase/migrations/20261204105316_business_archived_project_request_context.sql");
   assert.match(migration, /'projectOptions'/, "the shared read adds a separate display-only lookup");
   assert.match(migration, /p\.archived_at IS NOT NULL/, "only archived projects enter the historical lookup");
   assert.match(migration, /linked\.archived_at IS NULL[\s\S]*private\.shared_test_record_visible\(linked\.id\)/,
     "archived labels are scoped to a visible active linked record");
+  assert.match(businessLinkMigration, /linked\.project_id=p\.id[\s\S]*private\.business_visible\(linked,to_jsonb\(a\)\)/,
+    "archived project labels also resolve only for a business request already visible to the authenticated caller");
+  assert.match(businessLinkMigration, /EXECUTE replace\(definition, marker, replacement\)/,
+    "the migration patches only the exact archived-link predicate in the project display lookup");
+  assert.doesNotMatch(businessLinkMigration, /'records',/,
+    "the selectable operational-record set is not changed");
   assert.match(migration, /'records',COALESCE[\s\S]*r\.archived_at IS NULL/,
     "archived projects stay out of the selectable records list");
 });
@@ -273,6 +280,18 @@ test("Shared TEST dynamic project, stage, department, record, and assignee entri
     "assignee selection stays disabled until verified role profiles are available");
   assert.match(workspace, /label="Source record"[\s\S]*?data\.records\.filter\(record => admin \|\| record\.department_id === ownDepartment\)/,
     "document source records search within the authenticated department scope");
+});
+
+test("operational record creation exposes department-scoped record tabs and searchable all-employee owners", () => {
+  const workspace = read("src/components/SharedOperationalWorkspace.tsx");
+  assert.match(workspace, /<fieldset className="grid gap-1\.5 text-xs sm:col-span-2">[\s\S]*?Record type · choose an applicable type[\s\S]*?\(spec\?\.types \|\| \[\]\)\.map\(type =>/,
+    "the create popup exposes the selected department's applicable record types as direct choices");
+  assert.match(workspace, /aria-pressed=\{selected\}[\s\S]*?record_type:nextType/,
+    "record type selection remains explicit and feeds the existing canonical save form");
+  assert.match(workspace, /\[\.\.\.data\.members\]\.sort\([\s\S]*?display_name \|\| b\.id/,
+    "employee owner choices include every employee available in the shared workspace and are consistently ordered");
+  assert.match(workspace, /Search across all available employees\. No owner is assigned until you choose one\./,
+    "employee picker makes the all-employee search scope clear without silently assigning a person");
 });
 
 test("shared department task creation receives canonical project summaries for searchable selection", () => {

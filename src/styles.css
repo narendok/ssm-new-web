@@ -74,7 +74,8 @@
 :root {
   --font-sans: "IBM Plex Sans", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
-  --radius: 0.75rem;
+  /* Shared modern radius scale: softly squared controls and compact surfaces. */
+  --radius: 0.5rem;
   --background: oklch(0.972 0.004 85);
   --foreground: oklch(0.245 0.018 251);
   --card: oklch(1 0 0);
@@ -91,8 +92,8 @@
   --accent-foreground: oklch(0.29 0.055 180);
   --destructive: oklch(0.56 0.18 28);
   --destructive-foreground: oklch(0.98 0.003 106);
-  --border: oklch(0.88 0.008 250);
-  --input: oklch(0.84 0.011 250);
+  --border: oklch(0.86 0.009 250);
+  --input: oklch(0.81 0.012 250);
   --ring: oklch(0.58 0.13 250);
   --panel: oklch(0.984 0.003 85);
   --panel-strong: oklch(0.93 0.01 250);
@@ -132,8 +133,8 @@
   --muted-foreground: oklch(0.69 0.017 245);
   --accent: oklch(0.18 0.034 215);
   --accent-foreground: oklch(0.86 0.04 215);
-  --border: oklch(0.22 0.018 255);
-  --input: oklch(0.27 0.019 255);
+  --border: oklch(0.30 0.018 255);
+  --input: oklch(0.39 0.019 255);
   --ring: oklch(0.7 0.13 219);
   --panel: oklch(0.11 0.017 255);
   --panel-strong: oklch(0.17 0.02 255);
@@ -206,6 +207,15 @@
     font: inherit;
   }
 
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea,
+  [role="combobox"] {
+    border-width: 1px !important;
+    border-color: var(--input) !important;
+    border-radius: var(--radius-lg) !important;
+  }
+
   button:not(:disabled) {
     cursor: pointer;
     transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
@@ -242,6 +252,47 @@
 }
 
 @layer components {
+  .document-form-scroll {
+    scrollbar-color: var(--border) transparent;
+    scrollbar-width: thin;
+  }
+
+  .document-form-scroll::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  .document-form-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .document-form-scroll::-webkit-scrollbar-thumb {
+    background: var(--border);
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background-clip: padding-box;
+  }
+
+  /* Shared control rhythm: consistent button/icon alignment across every portal page. */
+  [data-slot="button"] {
+    line-height: 1;
+    vertical-align: middle;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  [data-slot="button"] > svg + span,
+  [data-slot="button"] > span + svg {
+    margin-inline: 0.05rem;
+  }
+
+  /* Dense page toolbars wrap cleanly without changing the order of actions. */
+  [data-page-actions] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+
   /* Keep legacy hand-built modal backdrops theme-aware while pages migrate to Dialog. */
   [class*="fixed"][class*="inset-0"][class*="bg-black/60"],
   [class*="fixed"][class*="inset-0"][class*="bg-black/65"],
@@ -253,6 +304,17 @@
 
   [role="dialog"] {
     color: var(--card-foreground);
+    border: 1px solid var(--border) !important;
+    border-radius: var(--radius-xl) !important;
+  }
+
+  [role="dialog"] input:not([type="checkbox"]):not([type="radio"]),
+  [role="dialog"] select,
+  [role="dialog"] textarea,
+  [role="dialog"] [role="combobox"] {
+    border-width: 1px !important;
+    border-color: var(--input) !important;
+    border-radius: var(--radius-lg) !important;
   }
 }
 

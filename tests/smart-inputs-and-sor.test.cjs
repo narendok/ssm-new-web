@@ -12,6 +12,30 @@ const {
   STANDARD_SOR_TEMPLATES,
   parseSorText,
 } = require('../src/lib/sor-parser.ts');
+const { parseSorText: parseExtractedSorText } = require('../src/lib/sor-extract.ts');
+const { guidedConfigurationToDraft } = require('../src/lib/guided-requirement-bridge.ts');
+
+test('guided requirement bridge maps known values and preserves every additional answer for explicit review', () => {
+  const draft = guidedConfigurationToDraft({
+    vehicle: 'tractor',
+    voltageSystem: '24v',
+    targetCountries: ['india', 'germany'],
+    dimMaterial: 'Aluminium',
+    hasWifi: true,
+    pins: [{ type: 'DI', label: 'Door', spec: '12V tolerant', purpose: 'Door status' }],
+    customRequirements: [{ id: 'custom-1', text: 'Salt-fog connector validation', category: 'environment' }],
+    emptyNote: '',
+  });
+
+  assert.equal(draft.parameterValues.system_voltage, '24v');
+  assert.equal(draft.parameterValues.region, 'india, germany');
+  assert.equal(draft.parameterSources.system_voltage.sourceType, 'wizard');
+  assert.ok(draft.unassignedSuggestions.some(item => item.label.includes('dim Material') && item.value === 'Aluminium'));
+  assert.ok(draft.unassignedSuggestions.some(item => item.label === 'Pin detail 1' && item.value.includes('Door status')));
+  assert.ok(draft.unassignedSuggestions.some(item => item.label === 'Custom requirement 1' && item.value.includes('Salt-fog')));
+  assert.ok(!draft.unassignedSuggestions.some(item => item.label.includes('empty Note')));
+  assert.match(draft.rawSnippet, /wizardConfiguration/);
+});
 
 test('SMART_PARAMETER_SPECS covers critical automotive & electrical parameters with downstream docs', () => {
   const keys = Object.keys(SMART_PARAMETER_SPECS);
@@ -113,6 +137,17 @@ test('parseSorText extracts structured parameters from raw client text', () => {
   assert.equal(parsed.feasibilityDepartments.length, 8);
 });
 
+test('SOR OCR parser maps same-line table rows and scope headings for human review', () => {
+  const ocr = `International Tractor Systems Limited\nFarm Controller for Orchard Tractors\n1. SCOPE\nTechnical inputs for a tractor controller.\n2. ARCHITECTURE\n4. GENERAL SPECIFICATION\nOperating Voltage 8 to 16V\nDark Current 0.3 mA\nAnalog Inputs (8)`;
+  const parsed = parseExtractedSorText(ocr);
+  assert.equal(parsed.customerName, 'International Tractor Systems Limited');
+  assert.equal(parsed.scopeSummary, 'Technical inputs for a tractor controller.');
+  assert.equal(parsed.parameterValues.operating_range, '8 to 16V');
+  assert.equal(parsed.parameterValues.sleep_current, '0.3 mA');
+  assert.equal(parsed.parameterValues.analog_inputs, '(8)');
+  assert.equal(parsed.projectTitle, ''); // A title is never invented from an unlabelled heading.
+});
+
 test('SOR extraction leaves unknowns blank and never promotes mentioned requirements to certification', () => {
   const empty = parseSorText('Discuss an AIS-140 device with a Tata-compatible connector.');
   assert.deepEqual(empty.parameterValues, {});
@@ -150,13 +185,75 @@ test('SalesWorkspaceAndCustomerRegister and ProjectInputsWorkspace include Smart
 
   const inputsFile = fs.readFileSync(path.resolve(__dirname, '../src/components/ProjectInputsWorkspace.tsx'), 'utf8');
   assert.ok(inputsFile.includes('SmartParameterField'), 'SmartParameterField must be used in ProjectInputsWorkspace');
+  assert.match(inputsFile, /customers=\{\(people\.data\?\.customerOptions \|\| \[\]\)\.map/,
+    'Shared requirement import must use the authenticated canonical customer directory');
+  assert.match(inputsFile, /requireCanonicalCustomer=\{sourceIsClientSalesRecord\}/,
+    'Client Enquiry/Opportunity imports must require a canonical customer link');
+  assert.match(inputsFile, /action: "update_record"[\s\S]*?expected_updated_at: currentRecord\.updated_at[\s\S]*?customerId: customer\.id[\s\S]*?customer_id: customer\.id/,
+    'A selected customer must be saved on the shared source record with an optimistic concurrency check');
+  assert.match(inputsFile, /Choose an active Customer from the shared master before importing requirements/,
+    'Requirement suggestions must not be imported while the client source has no valid canonical customer');
+  assert.match(inputsFile, /currentCustomerLink\.id !== customer\.id[\s\S]*?now linked to a different Customer/,
+    'A concurrently changed source link must be detected instead of silently reassigned');
 
   const importerFile = fs.readFileSync(path.resolve(__dirname, '../src/components/SmartSorImporterModal.tsx'), 'utf8');
   assert.ok(importerFile.includes('Link canonical Customer'), 'Opportunity SOR imports must select a canonical Customer');
   assert.ok(importerFile.includes('Choose a Customer from the shared master'), 'Missing customer selection must block opportunity import');
   assert.ok(importerFile.includes('sourceCustomerName: parsed.customerName'), 'The original SOR customer wording must be preserved separately from the normalized master label');
+  assert.ok(importerFile.includes('extractRecordSourceDocument'), 'SOR uploads must use the structured on-device text/OCR extractor');
+  assert.ok(importerFile.includes('extraction.confidenceByLine'), 'OCR suggestions must retain line-level confidence for review');
+  const extractorFile = fs.readFileSync(path.resolve(__dirname, '../src/lib/record-source-ocr.ts'), 'utf8');
+  assert.ok(extractorFile.includes('page.getTextContent()'), 'Searchable PDFs should use their embedded text before OCR');
+  assert.ok(extractorFile.includes('averageOcrConfidence'), 'OCR confidence must be reported to the reviewer');
+  assert.ok(importerFile.includes('.pdf,.png,.jpg,.jpeg'), 'The SOR uploader must accept PDFs and common image scans');
+  assert.ok(importerFile.includes(': parsed, sourceFile);'), 'The selected original must be passed through with reviewed SOR values');
+  assert.ok(importerFile.includes('Local extraction complete'), 'The importer must show an explicit extraction result for review');
   assert.ok(!importerFile.includes('setParsed(previous => ({ ...previous, customerName: saved.name'), 'Creating a Customer master must not overwrite the original SOR customer wording');
   assert.ok(salesFile.includes('sourceCustomerName: parsedSor.sourceCustomerName'), 'Sales intake must carry the extracted Customer wording into the saved Opportunity');
   const portalFile = fs.readFileSync(path.resolve(__dirname, '../src/routes/index.tsx'), 'utf8');
   assert.ok(portalFile.includes('...(data.sourceCustomerName ? { sourceCustomerName: data.sourceCustomerName } : {})'), 'Browser-local Opportunity records must retain the original customer wording');
+});
+
+test('guided wizard sends its reviewed draft through the SSM importer bridge', () => {
+  const wizardFile = fs.readFileSync(path.resolve(__dirname, '../public/auto-guided-requirement-wizard.html'), 'utf8');
+  const importerFile = fs.readFileSync(path.resolve(__dirname, '../src/components/SmartSorImporterModal.tsx'), 'utf8');
+  assert.match(wizardFile, /<button type="button" onclick="window\.sendGuidedDraftToSsm\(\)" id="btn-send-guided-draft"/);
+  assert.match(wizardFile, /window\.sendGuidedDraftToSsm = sendGuidedDraftToSsm/);
+  assert.match(wizardFile, /type: 'SSM_GUIDED_REQUIREMENT_DRAFT'[\s\S]*?bridgeId,[\s\S]*?wizardConfiguration: wizardState/);
+  assert.match(wizardFile, /type !== 'SSM_GUIDED_REQUIREMENT_DRAFT_RECEIVED'[\s\S]*?Draft received\. Review every value in SSM/);
+  assert.match(importerFile, /event\.origin !== window\.location\.origin/);
+  assert.match(importerFile, /message\?\.bridgeId !== bridgeId/);
+  assert.match(importerFile, /type: "SSM_GUIDED_REQUIREMENT_DRAFT_RECEIVED"[\s\S]*?bridgeId/);
+  assert.match(importerFile, /auto-guided-requirement-wizard\.html\?bridge=\$\{encodeURIComponent\(wizardBridgeId\)\}/);
+  assert.match(importerFile, /message\?\.type !== "SSM_GUIDED_REQUIREMENT_DRAFT"/);
+  assert.match(importerFile, /parameterValues,[\s\S]*?parameterSources/);
+  assert.match(importerFile, /unmapped draft suggestions received\. Map or explicitly ignore each unmatched item/);
+  assert.match(importerFile, /unassignedSuggestions: draft\.unassignedSuggestions/);
+  assert.match(importerFile, /aria-label=\{`Ignore \$\{item\.label\}`\}/);
+  assert.match(importerFile, /Boolean\(parsed\.unassignedSuggestions\?\.length\)/, 'Unmapped wizard suggestions cannot be applied silently');
+});
+
+test('Controlled SOR originals can be reprocessed into the linked Enquiry draft without auto-approval', () => {
+  const vaultFile = fs.readFileSync(path.resolve(__dirname, '../src/components/SharedDocumentVault.tsx'), 'utf8');
+  const analysisFile = fs.readFileSync(path.resolve(__dirname, '../src/components/SharedProjectAnalysis.tsx'), 'utf8');
+  const inputsFile = fs.readFileSync(path.resolve(__dirname, '../src/components/ProjectInputsWorkspace.tsx'), 'utf8');
+  const importerFile = fs.readFileSync(path.resolve(__dirname, '../src/components/SmartSorImporterModal.tsx'), 'utf8');
+  const routeFile = fs.readFileSync(path.resolve(__dirname, '../src/routes/index.tsx'), 'utf8');
+  assert.match(vaultFile, /getControlledDocumentDownload/);
+  assert.match(vaultFile, /crypto\.subtle\.digest\("SHA-256"/);
+  assert.match(vaultFile, /onOpenRequirements\(currentRecord\.id/);
+  assert.match(analysisFile, /initialSorFile=\{initialSorFile\}/);
+  assert.match(inputsFile, /initialFile=\{initialSorFile\}/);
+  assert.match(importerFile, /extractRecordSourceDocument\(initialFile/);
+  assert.match(inputsFile, /registerSourceDocument\(\{ data:/, 'A newly selected SOR for an existing sheet must be registered in the shared controlled-document vault');
+  assert.match(inputsFile, /beginSourceFileUpload\(\{ data:/);
+  assert.match(inputsFile, /completeSourceFileUpload\(\{ data: \{ fileId: upload\.file\.id \} \}\)/);
+  assert.match(inputsFile, /recordId: sourceId/, 'The private original must remain linked to its canonical source record');
+  assert.match(inputsFile, /sourceFile !== initialSorFile/, 'A source file opened from the shared Vault must not be duplicated');
+  assert.match(inputsFile, /sourceFileUploadRun\.current/, 'A retry must reuse the same document registration request');
+  assert.match(inputsFile, /Nothing was approved or locked/);
+  assert.match(routeFile, /setPendingSorFile\(sourceFile\)/);
+  assert.match(routeFile, /if \(sourceFile && !originalAttached\)[\s\S]*?throw new Error\([\s\S]*?retry the same import[\s\S]*?\);[\s\S]*?sorRun\.current = null;/, 'a failed private original upload keeps the modal and idempotent import state alive for retry before clearing the run');
+  assert.match(importerFile, /catch \(e\) \{\s*setError\(e instanceof Error \? e\.message : "Import failed\. Your input is preserved; retry when available\."\);/,
+    'a source-attachment failure stays in the review dialog with the selected SOR values and file available for retry');
 });

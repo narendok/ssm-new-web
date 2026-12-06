@@ -48,7 +48,8 @@ test("approval request selectors use configured departments and canonical record
   const operational = read("src/components/SharedOperationalWorkspace.tsx");
 
   assert.match(view, /departments\?: \{ id: string; code: string; name: string \}\[\]/);
-  assert.match(view, /departments\.filter\(department => department\.code\.toUpperCase\(\) !== "CLIENT"\)\.map/);
+  assert.match(view, /label="Approver authority"[\s\S]*?options=\{\[[\s\S]*?value: "Admin"[\s\S]*?departments[\s\S]*?map\(department => \(\{ value: department\.code, label:/);
+  assert.doesNotMatch(view, /<select[\s\S]{0,500}aria-label="Approver authority"/);
   assert.doesNotMatch(view, /<option value="TST">|<option value="HR">|<option value="EHW">/);
   assert.match(view, /options=\{records\.map\(record => \(\{ value: record\.id, label:/);
   assert.match(view, /resolveApprovalProjectFromRecord\(source\?\.fields, projects\)/,
@@ -57,4 +58,25 @@ test("approval request selectors use configured departments and canonical record
   assert.match(view, /setReqProject\(project\?\.reference \|\| ""\)/);
   assert.match(route, /departments=\{portal\.departments\s*\.filter\(\s*\(?department\)?\s*=>\s*department\.active\)/);
   assert.match(operational, /departments=\{data\.departments\.map\(department=>/);
+  assert.match(view, /approvalSourceRecords\?: \{ id: string; reference: string; title: string; fields: Record<string, string> \}\[\]/);
+  assert.match(operational, /const approvalSourceIds = new Set\(approvals[\s\S]*?approval\.department === reviewAuthority[\s\S]*?\)/,
+    "only records attached to approvals visible for this reviewer are added as review context");
+  assert.match(operational, /approvalSourceRecords=\{approvalSourceRecords\}/);
+  assert.match(operational, /records=\{records\}[\s\S]*?approvalSourceRecords=\{approvalSourceRecords\}/,
+    "the department-scoped create-approval source picker stays separate from review context");
+});
+
+test("approval details expose the canonical source record and locked requirement trace", () => {
+  const view = read("src/components/ApprovalsFullPageView.tsx");
+  assert.match(view, /approvalContextRecords\.find\(\(record\) => \[record\.id, record\.reference\]\.includes\(appr\.recordId\)\)/,
+    "approval source is resolved by stable ID or exact reference from department records plus authorized review context");
+  assert.match(view, /const linkedProjectForApproval = \(appr: ApprovalRecord\)[\s\S]*?resolveApprovalProjectFromRecord\(source\?\.fields, projects\)/,
+    "approval project labels derive from the exact source-record link when not already saved");
+  assert.match(view, /projectLabelForApproval\(appr\)/,
+    "the approval card uses the saved or canonical source-resolved project label");
+  assert.match(view, /Linked source record/);
+  assert.match(view, /customerRequirementSheetId/);
+  assert.match(view, /customerRequirementRevision/);
+  assert.match(view, /customerRequirementValue/,
+    "Purchasing can inspect the locked parameter value in the normal approval details");
 });

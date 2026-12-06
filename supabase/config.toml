@@ -2,3 +2,6 @@ project_id = "jiqbxcqlywvvmhbgirzl"
 
 [functions.verify-controlled-original]
 verify_jwt = true
+
+[functions.send-hr-email]
+verify_jwt = true

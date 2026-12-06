@@ -32,6 +32,14 @@ test('expense settings and allocation use canonical searchable values and compac
     path.resolve(__dirname, '../supabase/migrations/20261120233000_internal_budget_allocation_department.sql'),
     'utf8',
   );
+  const serviceOwnerMigration = fs.readFileSync(
+    path.resolve(__dirname, '../supabase/migrations/20261203022551_link_expense_service_owner_member.sql'),
+    'utf8',
+  );
+  const businessWorkspaceFunctions = fs.readFileSync(
+    path.resolve(__dirname, '../src/lib/business-workspace.functions.ts'),
+    'utf8',
+  );
   const allocationForm = source.match(
     /\{action === "allocate" && \(([\s\S]*?)\n\s*\)\}\s*\{action === "request_expense"/,
   )?.[1];
@@ -65,6 +73,24 @@ test('expense settings and allocation use canonical searchable values and compac
     'the backend rejects non-admin department spoofing');
   assert.match(internalAllocationMigration, /upper\(code\)<>'CLIENT'/,
     'the shared allocation RPC excludes client accounts even if the UI is bypassed');
+  assert.match(source, /label="Responsible owner" required value=\{values\['serviceOwnerId'\]/,
+    'service purchase requests use a required searchable employee picker');
+  assert.match(source, /serviceOwnerOptions = data\.members[\s\S]*member\.departmentId === expenseDepartment/,
+    'service owner choices come from canonical members in the selected department');
+  assert.match(serviceOwnerMigration, /SERVICE_OWNER_DEPARTMENT_MISMATCH/,
+    'the server rejects a member link outside the request department');
+  assert.match(serviceOwnerMigration, /serviceOwnerId',p_member,'serviceOwnerName',selected_name/,
+    'the server persists the stable member ID and canonical display name together');
+  assert.match(businessWorkspaceFunctions, /client\.rpc\("get_shared_test_workspace"\)/,
+    'missing historical project labels reuse the existing authenticated display-only project lookup');
+  assert.match(businessWorkspaceFunctions, /project\.archived && linkedProjectIds\.has\(project\.id\)/,
+    'only archived projects explicitly linked by stable ID are merged for display');
+  assert.match(businessWorkspaceFunctions, /isArchived: true/,
+    'historical projects remain marked as archived so new-work pickers can exclude them');
+  assert.match(source, /data\.projects\.filter\(\(p\) => !p\.isArchived\)/,
+    'archived historical projects are excluded from new form selections');
+  assert.match(source, /Archived project \(historical link\)/,
+    'visible expense review shows canonical project context while making archived status clear');
 
   assert.match(settingsSource, /label="expense settings scope"/,
     'the changing department scope list is searchable');

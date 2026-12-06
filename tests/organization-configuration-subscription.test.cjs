@@ -10,6 +10,7 @@ test('concurrent organization consumers and effect remounts keep independent sub
   const removed = [];
   const invalidated = [];
   const pendingCleanup = [];
+  let uuid = 0;
   const cache = { invalidateQueries: ({ queryKey }) => invalidated.push(queryKey) };
   const client = {
     channel(topic) {
@@ -40,6 +41,7 @@ test('concurrent organization consumers and effect remounts keep independent sub
     react: { useEffect: effect => effects.push(effect) },
     '@tanstack/react-query': { useQuery: () => ({}), useQueryClient: () => cache },
     '@tanstack/react-start': { useServerFn: fn => fn },
+    '@/lib/id': { createUuid: () => `test-uuid-${++uuid}` },
     '@/integrations/supabase/client': { supabase: client },
     './organization-configuration.functions': { getOrganizationConfiguration: () => ({}) },
     './department-modules': { DEPARTMENT_MODULES: [] },

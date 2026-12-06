@@ -1,5 +1,6 @@
 import { ResponsiveFilterBar, CompactFilterSelect } from "@/components/ResponsiveFilterBar";
 import { taskLane, sortTaskRecords, isTaskOverdue } from "@/lib/task-board";
+import { resolveTaskAssigneeMemberValue } from "@/lib/shared-task-assignees";
 import { useBusinessDate } from "@/hooks/use-business-date";
 import { businessDate } from "@/lib/business-date";
 import React, { useState, useMemo } from "react";
@@ -38,6 +39,7 @@ import { DEMO_ORG_LEVELS } from "@/lib/demo-organization-roster";
 import { TaskWorkTimer } from "./TaskWorkTimer";
 
 export interface TeamMember {
+  id?: string;
   name: string;
   area: string;
   role: string;
@@ -58,6 +60,20 @@ export interface TaskRecord {
   updatedAt: string;
   notes: string;
   fields: Record<string, string>;
+}
+
+function assigneeValueForTask(task: TaskRecord, members: TeamMember[], displayName: string) {
+  return resolveTaskAssigneeMemberValue(task.fields["assigneeId"], task.fields["assignee"] || displayName, members);
+}
+
+function updateTaskAssigneeFromSelection(
+  taskId: string,
+  selectedValue: string,
+  members: TeamMember[],
+  onUpdateAssignee: (taskId: string, assigneeIdOrLegacyName: string, displayName?: string) => void,
+) {
+  const member = members.find((candidate) => (candidate.id || candidate.name) === selectedValue);
+  onUpdateAssignee(taskId, member?.id || selectedValue, member?.name || selectedValue);
 }
 
 export interface ProjectSummary {
@@ -81,13 +97,14 @@ interface DepartmentLeadCoordinationCenterProps {
   projects?: ProjectSummary[] | undefined;
   projectScope: string;
   onProjectScopeChange: (scope: string) => void;
-  onUpdateTaskAssignee: (taskId: string, newAssignee: string) => void;
+  onUpdateTaskAssignee: (taskId: string, newAssignee: string, displayName?: string) => void;
   onUpdateTaskStatus: (taskId: string, newStatus: TaskRecord["status"], notes?: string) => void;
   onUpdateTaskReviewDue?: (taskId: string, dueDate: string) => boolean | void | Promise<boolean | void>;
   onCreateTask: (task: {
     title: string;
     priority: "Low" | "Normal" | "High" | "Critical";
     assignee: string;
+    assigneeName?: string;
     projectId: string;
     stageCode?: string;
     dueDate: string;
@@ -230,8 +247,9 @@ export function DepartmentLeadCoordinationCenter({
 
       // Assignee
       if (assigneeFilter !== "ALL") {
-        const taskAssignee = task.fields["assignee"] ?? departmentLead;
-        if (taskAssignee !== assigneeFilter) return false;
+        const selectedMemberId = teamMembers.find((member) => member.id === assigneeFilter || member.name === assigneeFilter)?.id || assigneeFilter;
+        const taskAssigneeId = assigneeValueForTask(task, teamMembers, task.fields["assignee"] ?? departmentLead);
+        if (taskAssigneeId !== selectedMemberId) return false;
       }
 
       // Search
@@ -248,7 +266,7 @@ export function DepartmentLeadCoordinationCenter({
       const priority = { Critical: 0, High: 1, Normal: 2, Low: 3 };
       return sortBy === "priority" ? (sortTaskRecords([a,b],currentBusinessDay)[0]?.id===a.id ? -1 : 1) : (a.fields["dueDate"] || "9999-12-31").localeCompare(b.fields["dueDate"] || "9999-12-31") || priority[a.priority] - priority[b.priority];
     });
-  }, [deptTasks, projectScope, statusFilter, assigneeFilter, searchQuery, departmentLead, sortBy, recordsAreScoped, currentBusinessDay]);
+  }, [deptTasks, projectScope, statusFilter, assigneeFilter, searchQuery, departmentLead, teamMembers, sortBy, recordsAreScoped, currentBusinessDay]);
 
   // Compute workload per team member
   const memberWorkloads = useMemo(() => {
@@ -266,7 +284,9 @@ export function DepartmentLeadCoordinationCenter({
   }, [deptTasks, teamMembers, departmentLead]);
 
   const handleOpenCreateTask = (assignee?: string) => {
-    setNewTaskAssignee(assignee ?? departmentLead);
+    const requestedAssignee = assignee ?? departmentLead;
+    const member = teamMembers.find((item) => item.id === requestedAssignee || item.name === requestedAssignee);
+    setNewTaskAssignee(member?.id || requestedAssignee);
     setNewTaskProject(projectScope !== "all" ? projects?.find(project => [project.id, project.reference].includes(projectScope))?.id || "" : "");
     setNewTaskTitle("");
     setNewTaskPriority("Normal");
@@ -288,6 +308,7 @@ export function DepartmentLeadCoordinationCenter({
       title: newTaskTitle.trim(),
       priority: newTaskPriority,
       assignee: newTaskAssignee,
+      assigneeName: teamMembers.find((member) => (member.id || member.name) === newTaskAssignee)?.name || newTaskAssignee,
       projectId: newTaskProject,
       dueDate: newTaskDueDate,
       notes: newTaskNotes.trim(),
@@ -494,7 +515,7 @@ export function DepartmentLeadCoordinationCenter({
       {/* TAB 1: TEAMS TASKS */}
       {activeTab === "tasks" && (
         <div className="space-y-4">
-          <ResponsiveFilterBar label="Task filters" className="rounded-xl border border-border/70 bg-card p-2" activeCount={Number(assigneeFilter !== "ALL") + Number(sortBy !== "priority")} secondary={<><CompactFilterSelect label="Assignee" shortLabel="Person" icon={Users} value={assigneeFilter} onChange={setAssigneeFilter} options={[{value:"ALL",label:"All team members"}, ...teamMembers.map(m => ({value:m.name,label:m.name}))]} /><CompactFilterSelect label="Sort tasks" shortLabel="Sort" icon={ArrowUpDown} value={sortBy} onChange={value => setSortBy(value as "due" | "priority")} options={[{value:"due",label:"Due date first"},{value:"priority",label:"Priority first"}]} /></>}>
+          <ResponsiveFilterBar label="Task filters" className="rounded-xl border border-border/70 bg-card p-2" activeCount={Number(assigneeFilter !== "ALL") + Number(sortBy !== "priority")} secondary={<><CompactFilterSelect label="Assignee" shortLabel="Person" icon={Users} value={teamMembers.find((member) => member.id === assigneeFilter || member.name === assigneeFilter)?.id || assigneeFilter} onChange={setAssigneeFilter} options={[{value:"ALL",label:"All team members"}, ...teamMembers.map(m => ({value:m.id || m.name,label:m.name}))]} /><CompactFilterSelect label="Sort tasks" shortLabel="Sort" icon={ArrowUpDown} value={sortBy} onChange={value => setSortBy(value as "due" | "priority")} options={[{value:"due",label:"Due date first"},{value:"priority",label:"Priority first"}]} /></>}>
             <div className="filter-search"><Search /><input aria-label="Search department tasks" placeholder="Search tasks…" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} /></div>
             <CompactFilterSelect label="Task status" shortLabel="Status" icon={CheckSquare} value={statusFilter} onChange={value => setStatusFilter(value as typeof statusFilter)} options={[{value:"ALL",label:"All tasks"},{value:"OPEN",label:"Open / In Progress"},{value:"IN_REVIEW",label:"Under Review"},{value:"APPROVED",label:"Completed"}]} />
           </ResponsiveFilterBar>
@@ -613,18 +634,13 @@ export function DepartmentLeadCoordinationCenter({
                           </td>
                           <td className="px-4 py-3">
                             <div className="relative inline-block w-48">
-                              <select
-                                value={currentAssignee}
-                                onChange={(e) => onUpdateTaskAssignee(task.id, e.target.value)}
-                                disabled={readOnly}
-                                className="h-8 w-full rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-foreground shadow-sm outline-none focus:ring-1 focus:ring-primary cursor-pointer hover:border-primary/50"
-                              >
-                                {teamMembers.map((m) => (
-                                  <option key={m.name} value={m.name}>
-                                    {m.name} ({m.role.split(" ")[0]})
-                                  </option>
-                                ))}
-                              </select>
+                              <SharedMasterSelect
+                                label={`Assign ${task.title}`}
+                                value={assigneeValueForTask(task, teamMembers, currentAssignee)}
+                                onChange={(value) => updateTaskAssigneeFromSelection(task.id, value, teamMembers, onUpdateTaskAssignee)}
+                                disabled={Boolean(readOnly)}
+                                options={teamMembers.map(member => ({value:member.id || member.name,label:`${member.name} · ${member.role}`}))}
+                              />
                             </div>
                           </td>
                           <td className={`px-3 py-3 font-mono text-[11px] ${task.fields["dueDateWarning"] ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground"}`} title={task.fields["dueDateWarning"] || undefined}>
@@ -922,7 +938,7 @@ export function DepartmentLeadCoordinationCenter({
                   aria-label="Task title"
                   value={newTaskTitle}
                   onChange={(e) => setNewTaskTitle(e.target.value)}
-                  className="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs text-foreground outline-none focus:ring-1 focus:ring-primary"
+                  className="mt-1 h-10 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none transition focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
                 />
               </div>
 
@@ -938,7 +954,7 @@ export function DepartmentLeadCoordinationCenter({
                   <label className="block font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                     Assignee Team Member *
                   </label>
-                  <CompactFilterSelect label="Task assignee" icon={Users} value={newTaskAssignee} onChange={setNewTaskAssignee} options={teamMembers.map(m=>({value:m.name,label:m.name}))}/>
+                  <SharedMasterSelect label="Task assignee" required value={newTaskAssignee} onChange={setNewTaskAssignee} options={teamMembers.map(member=>({value:member.id || member.name,label:`${member.name} · ${member.role}`}))}/>
                 </div>
               </div>
 
@@ -952,7 +968,7 @@ export function DepartmentLeadCoordinationCenter({
                     onChange={(e) =>
                       setNewTaskPriority(e.target.value as "Low" | "Normal" | "High" | "Critical")
                     }
-                    className="mt-1 h-9 w-full rounded-xl border border-border bg-background px-2.5 text-xs text-foreground outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                    className="mt-1 h-10 w-full cursor-pointer rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none transition focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
                   >
                     <option value="Normal">Normal</option>
                     <option value="High">High</option>
@@ -969,7 +985,7 @@ export function DepartmentLeadCoordinationCenter({
                     type="date"
                     value={newTaskDueDate}
                     onChange={(e) => setNewTaskDueDate(e.target.value)}
-                    className="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs text-foreground outline-none focus:ring-1 focus:ring-primary"
+                    className="mt-1 h-10 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none transition focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
                   />
                 </div>
               </div>
@@ -984,7 +1000,7 @@ export function DepartmentLeadCoordinationCenter({
                   aria-label="Task scope"
                   value={newTaskNotes}
                   onChange={(e) => setNewTaskNotes(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-border bg-background p-3 text-xs text-foreground outline-none focus:ring-1 focus:ring-primary"
+                  className="mt-1 w-full rounded-lg border border-input bg-background p-3 text-sm text-foreground outline-none transition focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
                 />
               </div>
 
@@ -1140,7 +1156,7 @@ export function TaskChecklistView({
 }: {
   tasks: TaskRecord[];
   teamMembers: TeamMember[];
-  onUpdateAssignee: (taskId: string, newAssignee: string) => void;
+  onUpdateAssignee: (taskId: string, newAssignee: string, displayName?: string) => void;
   onUpdateStatus: (taskId: string, newStatus: TaskRecord["status"], notes?: string) => void;
   onStartTask?: ((taskId: string) => void) | undefined;
   onOpenTask?: ((task: TaskRecord) => void) | undefined;
@@ -1342,15 +1358,15 @@ export function TaskChecklistView({
                           {dashboardAudience === "member" ? (
                             dashboardMemberId && onToggleTaskTimer ? <TaskWorkTimer compact memberId={dashboardMemberId} task={{ id: task.id, assignee_id: task.fields["assigneeId"] || null, actual_seconds: Number(task.fields["actualSeconds"] || 0), timer_started_at: task.fields["timerStartedAt"] || null, timer_started_by: task.fields["timerStartedBy"] || null }} onToggle={onToggleTaskTimer} /> : <span className="text-[10px] text-muted-foreground">Your task</span>
                           ) : (
-                            <select
-                              value={currentAssignee}
-                              onChange={(e) => onUpdateAssignee(task.id, e.target.value)}
-                              disabled={readOnly}
-                              aria-label={`Assign ${task.title}`}
-                              className="h-8 max-w-36 truncate rounded-lg border border-border bg-background px-2 text-xs font-medium text-foreground outline-none cursor-pointer hover:border-primary/50 [&>option]:bg-background [&>option]:text-foreground"
-                            >
-                              {teamMembers.map((m) => <option key={m.name} value={m.name}>{m.name}</option>)}
-                            </select>
+                            <div className="w-48 max-w-full">
+                              <SharedMasterSelect
+                                label={`Assign ${task.title}`}
+                                value={assigneeValueForTask(task, teamMembers, currentAssignee)}
+                                onChange={(value) => updateTaskAssigneeFromSelection(task.id, value, teamMembers, onUpdateAssignee)}
+                                disabled={Boolean(readOnly)}
+                                options={teamMembers.map(member => ({value:member.id || member.name,label:`${member.name} · ${member.role}`}))}
+                              />
+                            </div>
                           )}
 
                           {/* Due Date */}
@@ -1439,7 +1455,7 @@ function KanbanColumn({
   tone: "blue" | "amber" | "purple" | "green";
   tasks: TaskRecord[];
   teamMembers: TeamMember[];
-  onUpdateAssignee: (taskId: string, newAssignee: string) => void;
+  onUpdateAssignee: (taskId: string, newAssignee: string, displayName?: string) => void;
   onUpdateStatus: (taskId: string, newStatus: TaskRecord["status"], notes?: string) => void;
   onStartTask?: ((taskId: string) => void) | undefined;
   onOpenTask?: ((task: TaskRecord) => void) | undefined;
@@ -1502,7 +1518,7 @@ function KanbanTaskCard({
 }: {
   task: TaskRecord;
   teamMembers: TeamMember[];
-  onUpdateAssignee: (taskId: string, newAssignee: string) => void;
+  onUpdateAssignee: (taskId: string, newAssignee: string, displayName?: string) => void;
   onUpdateStatus: (taskId: string, newStatus: TaskRecord["status"], notes?: string) => void;
   onStartTask?: ((taskId: string) => void) | undefined;
   onOpenTask?: ((task: TaskRecord) => void) | undefined;
@@ -1546,18 +1562,13 @@ function KanbanTaskCard({
         <span className="block font-mono text-[9px] uppercase tracking-wider text-muted-foreground font-semibold mb-1">
           Assigned Engineer (1-Click Switch):
         </span>
-        <select
-          value={currentAssignee}
-          onChange={(e) => onUpdateAssignee(task.id, e.target.value)}
-          disabled={readOnly}
-          className="h-7 w-full rounded-lg border border-border bg-background px-2 text-xs font-semibold text-foreground outline-none focus:ring-1 focus:ring-primary cursor-pointer hover:border-primary"
-        >
-          {teamMembers.map((m) => (
-            <option key={m.name} value={m.name}>
-              {m.name} ({m.role.split(" ")[0]})
-            </option>
-          ))}
-        </select>
+        <SharedMasterSelect
+          label={`Assign ${task.title}`}
+          value={assigneeValueForTask(task, teamMembers, currentAssignee)}
+          onChange={(value) => updateTaskAssigneeFromSelection(task.id, value, teamMembers, onUpdateAssignee)}
+          disabled={Boolean(readOnly)}
+          options={teamMembers.map(member => ({value:member.id || member.name,label:`${member.name} · ${member.role}`}))}
+        />
       </div>
 
       {/* Quick Move Button */}

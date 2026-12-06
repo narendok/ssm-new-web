@@ -37,6 +37,8 @@ export type InputSheet = {
   id: string;
   source_record_id: string;
   project_record_id: string | null;
+  source_record?: InputRecordSummary | null;
+  project_record?: InputRecordSummary | null;
   scope: "Client" | "Internal";
   input_owner_id: string;
   revision: number;
@@ -47,6 +49,14 @@ export type InputSheet = {
   client_evidence: string;
   department_estimates?: Record<string, DepartmentFeasibilityEstimate>;
   updated_at: string;
+};
+export type InputRecordSummary = {
+  id: string;
+  reference: string;
+  title: string;
+  type: string;
+  status: string;
+  archived?: boolean;
 };
 export type DepartmentFeasibilityEstimate = {
   currency: string;

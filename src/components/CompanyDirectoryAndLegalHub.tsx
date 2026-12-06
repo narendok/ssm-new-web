@@ -42,6 +42,8 @@ export type DirectoryContact = {
   avatarInitial: string;
 };
 
+export type DirectoryDepartment = { code: string; name: string };
+
 export const defaultCompanyDirectory: DirectoryContact[] = DEMO_ORGANIZATION_ROSTER.map((person) => {
   const manager = DEMO_ORGANIZATION_ROSTER.find((candidate) => candidate.fixtureKey === person.reportsToFixtureKey);
   return {
@@ -64,17 +66,19 @@ export function CompanyDirectoryModal({
   initialDepartment,
   lockedDepartment,
   contacts,
+  configuredDepartments,
 }: {
   onClose: () => void;
   initialDepartment?: string | undefined;
   lockedDepartment?: string | undefined;
   contacts?: DirectoryContact[] | undefined;
+  configuredDepartments?: DirectoryDepartment[] | undefined;
 }) {
   const [search, setSearch] = useState("");
   const [selectedDept, setSelectedDept] = useState<string>(initialDepartment ?? "ALL");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const departments = [
+  const fallbackDepartments = [
     { code: "ALL", name: "All Departments" },
     { code: "SAL", name: "Sales & BD" },
     { code: "EHW", name: "Embedded Hardware" },
@@ -88,6 +92,11 @@ export function CompanyDirectoryModal({
     { code: "FIN", name: "Finance & Accounts" },
     { code: "SIT", name: "Service & IT" },
     { code: "HR", name: "HR & Operations" },
+  ];
+  const sourceDepartments = configuredDepartments?.length ? configuredDepartments : fallbackDepartments;
+  const departments = [
+    { code: "ALL", name: "All Departments" },
+    ...sourceDepartments.filter(dept => dept.code !== "ALL" && dept.code !== "CLIENT"),
   ];
 
   const filtered = (contacts ?? defaultCompanyDirectory).filter((emp) => {

@@ -25,6 +25,10 @@ const sharedTestWorkspace = fs.readFileSync(
   path.join(root, "src/components/SharedTestWorkspace.tsx"),
   "utf8",
 );
+const sharedOperationalWorkspace = fs.readFileSync(
+  path.join(root, "src/components/SharedOperationalWorkspace.tsx"),
+  "utf8",
+);
 const sharedDocumentVault = fs.readFileSync(
   path.join(root, "src/components/SharedDocumentVault.tsx"),
   "utf8",
@@ -77,7 +81,7 @@ test("client-facing data remains gated until authenticated session verification 
   assert.ok(clientRender > signedOutGate);
   assert.match(route.slice(pendingGate, authErrorGate), /Checking authenticated session/);
   assert.match(route.slice(authErrorGate, signedOutGate), /No local examples are used/);
-  assert.match(route.slice(signedOutGate, clientRender), /Sign in with a provisioned TEST account/);
+  assert.match(route.slice(signedOutGate, clientRender), /Sign in with your provisioned TEST account/);
 });
 
 test("client preview uses a fictional in-portal test card and never exposes sample releases", () => {
@@ -107,7 +111,7 @@ test("legacy signed-release sample gallery is unreachable from the client previe
   assert.match(clientPortal.slice(0, oldGallery), /no customer acceptance, executed agreement, issued invoice, shipment, certification or approved release/i);
 });
 
-test("the normal portal is the sample-data experience; the standalone browser-local shell is not in navigation", () => {
+test("the authenticated portal is the shared-data experience; the standalone browser-local shell is not in navigation", () => {
   const vaultBranch = between(
     route,
     ') : view === "vault" ? (',
@@ -136,6 +140,14 @@ test("the normal portal is the sample-data experience; the standalone browser-lo
   assert.match(sharedTestWorkspace, /p_run_id: "LC2-2026-10-28"/);
   assert.match(sharedTestScreen, /sync_canonical_sample_pack/);
   assert.match(sharedTestScreen, /put\("p_run_id", "LC2-2026-10-28"\)/);
+});
+
+test("fresh localhost sessions require shared TEST sign-in unless local preview is explicitly requested", () => {
+  assert.match(route, /allowLocalDemoPreview[\s\S]*?get\("demo"\) === "1"/);
+  const restore = between(route, "const restore = async () => {", "void restore();");
+  assert.match(restore, /if \(!allowLocalDemoPreview\) setSignedOut\(true\)/);
+  assert.match(route, /Sign in with your provisioned TEST account to load shared records and role permissions/);
+  assert.match(route, /Shared TEST workspace for Northstar Mobility Systems/);
 });
 
 test("sample banner and reset stay out of authenticated account views", () => {
@@ -194,8 +206,21 @@ test("authenticated Shared Vault extracts, reviews and saves provenance into the
 test("Smart Upload filters departments in the chooser and forwards the selected profile to the guarded save",()=>{
   assert.match(smartUploadHub,/roleProfileAvailableToDepartment\(profile,activeDepartmentCode,isAdmin\)/);
   assert.match(smartUploadHub,/smartUploadChoiceAvailable\(choice\.id,activeDepartmentCode,isAdmin\)/);
-  assert.match(smartUploadHub,/Role Profiles \(\{departmentProfiles\.length\}\)/);
+  assert.match(smartUploadHub,/Document role profiles \(\{departmentProfiles\.length\}\)/);
   assert.doesNotMatch(smartUploadHub,/Role Profiles \(25 Roles\)/);
   assert.match(route,/initialUploadProfileId=\{documentUploadProfileId\}/);
   assert.match(sharedDocumentVault,/uploadProfileId\?\{uploadProfileId\}:\{\}/);
+});
+
+test("authenticated Sales pipeline is routed through the shared workspace, not local sample data",()=>{
+  const sharedRoutes = between(
+    route,
+    ") : testMembership &&\n            [",
+    "].includes(view) ? (\n            <SharedOperationalWorkspace",
+  );
+  assert.match(sharedRoutes, /"sales_pipeline"/);
+  const localFallback = between(route, ") : view === \"departments\" ? (", "<\/main>");
+  assert.match(localFallback, /view === "sales_pipeline"/);
+  assert.match(sharedOperationalWorkspace, /salesPipelineView\s*=\s*\{\s*\(dept\?\.code\s*\|\|\s*actor\.department_code\)\s*===\s*"SAL"/);
+  assert.match(sharedOperationalWorkspace, /view === "sales_pipeline"\s*\?\s*"sales-pipeline"/);
 });

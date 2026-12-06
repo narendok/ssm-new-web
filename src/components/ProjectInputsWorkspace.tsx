@@ -1,9 +1,10 @@
+import { createUuid } from "@/lib/id";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { changedInputDrafts, readInputDraft } from "@/lib/project-input-drafts";
 import { useServerFn } from "@tanstack/react-start";
 import { getProjectInputs, mutateProjectInputs, saveDepartmentFeasibilityEstimate } from "@/lib/project-inputs.functions";
-import { getSharedTestWorkspace } from "@/lib/shared-test.functions";
+import { getSharedTestWorkspace, mutateSharedTestWorkspace } from "@/lib/shared-test.functions";
 import {
   PROJECT_INPUT_PARAMETERS,
   FEASIBILITY_STATES,
@@ -20,9 +21,12 @@ import { COMPANY_PHASES, DEFAULT_PHASE_DURATIONS, defaultLifecycleRevision, getD
 import { feasibilityLifecycleStages } from "@/lib/feasibility-lifecycle";
 import { getLifecycleWorkspace } from "@/lib/lifecycle-workspace.functions";
 import { getSharedDepartmentRoleConfiguration } from "@/lib/department-roles.functions";
+import { registerSharedDocument } from "@/lib/shared-vault.functions";
+import { beginControlledDocumentUpload, completeControlledDocumentUpload } from "@/lib/controlled-documents.functions";
 import type { TestMembership } from "@/lib/test-auth.functions";
 import type { AnalysisRecord } from "@/lib/project-analysis-data";
 import { isSelectableMasterStatus } from "@/lib/shared-master-options";
+import { resolveEditableMasterLink } from "@/lib/shared-record-master-edit";
 import { SharedMasterSelect } from "./SharedMasterSelect";
 import { CustomerChangeRequestsPanel } from "./CustomerChangeRequestsPanel";
 import { SmartParameterField } from "./SmartParameterField";
@@ -212,17 +216,27 @@ export function ProjectInputsWorkspace({
   membership,
   sources: sourceRecords,
   initialSourceId,
+  initialSorFile,
+  onInitialSorFileConsumed,
+  onOpenAnalysis,
 }: {
   membership?: TestMembership | undefined;
   sources: AnalysisRecord[];
   initialSourceId?: string | undefined;
+  initialSorFile?: File | undefined;
+  onOpenAnalysis?: ((id: string) => void) | undefined;
+  onInitialSorFileConsumed?: (()=>void) | undefined;
 }) {
   const load = useServerFn(getProjectInputs),
     write = useServerFn(mutateProjectInputs),
     loadMembers = useServerFn(getSharedTestWorkspace),
+    mutateShared = useServerFn(mutateSharedTestWorkspace),
     loadLifecycle = useServerFn(getLifecycleWorkspace),
     loadDepartmentRoles = useServerFn(getSharedDepartmentRoleConfiguration),
-    saveEstimate = useServerFn(saveDepartmentFeasibilityEstimate);
+    saveEstimate = useServerFn(saveDepartmentFeasibilityEstimate),
+    registerSourceDocument = useServerFn(registerSharedDocument),
+    beginSourceFileUpload = useServerFn(beginControlledDocumentUpload),
+    completeSourceFileUpload = useServerFn(completeControlledDocumentUpload);
   const effectiveMembership: TestMembership = membership ?? {
     membershipId: "demo-admin-id",
     organizationId: "demo-org-id",
@@ -271,6 +285,18 @@ export function ProjectInputsWorkspace({
     [filter, setFilter] = useState(""),
     [section, setSection] = useState("All");
   const [sorModalOpen, setSorModalOpen] = useState(false);
+  const initialSorFileHandled = useRef<File | null>(null);
+  const sourceFileUploadRun = useRef<{
+    key: string;
+    documentRequestId: string;
+    fileId?: string;
+    documentId?: string;
+  } | null>(null);
+  useEffect(()=>{
+    if(!initialSorFile||initialSorFileHandled.current===initialSorFile)return;
+    initialSorFileHandled.current=initialSorFile;
+    setSorModalOpen(true);
+  },[initialSorFile]);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
@@ -281,7 +307,8 @@ export function ProjectInputsWorkspace({
   const [reason, setReason] = useState(""),
     [clientEvidence, setClientEvidence] = useState(""),
     [linkId, setLinkId] = useState("");
-  const [departmentView, setDepartmentView] = useState("All");
+  const [departmentView, setDepartmentView] = useState("");
+  const [reuseParameterId, setReuseParameterId] = useState("");
   const [quickInputsDraft, setQuickInputsDraft] = useState<Record<string, { input: string; source: string; finalValue: string }>>({});
   const [inputDraftDirty, setInputDraftDirty] = useState(false);
   const [autoSavePaused, setAutoSavePaused] = useState(false);
@@ -307,7 +334,7 @@ export function ProjectInputsWorkspace({
     : undefined) ?? defaultLifecycleRevision();
   const savedSheets = (query.data?.sheets || []).filter((saved) => {
     if (sourceId && saved.source_record_id !== sourceId && saved.project_record_id !== sourceId) return false;
-    const source = sources.find((record) => record.id === saved.source_record_id || record.id === saved.project_record_id);
+    const source = sources.find((record) => record.id === saved.source_record_id || record.id === saved.project_record_id) ?? saved.source_record ?? saved.project_record;
     return !filter || `${source?.reference || ""} ${source?.title || ""} ${saved.scope} ${saved.status}`.toLowerCase().includes(filter.toLowerCase());
   });
   const availableSources = availableFeasibilitySources(
@@ -353,6 +380,27 @@ export function ProjectInputsWorkspace({
   const parameters = [...PROJECT_INPUT_PARAMETERS, ...(sheet?.custom_parameters || [])];
   const estimateForDepartment = sheet?.department_estimates?.[estimateDept];
   const selectedFeasibilitySource = sources.find((source) => source.id === sourceId);
+  const sourceCustomerName = selectedFeasibilitySource?.fields["customerName"] || selectedFeasibilitySource?.fields["customer"] || selectedFeasibilitySource?.fields["clientName"] || selectedFeasibilitySource?.fields["client"] || "";
+  const sourceIsClientSalesRecord = selectedFeasibilitySource?.type === "Enquiry" || selectedFeasibilitySource?.type === "Opportunity";
+  const sharedCustomerOptions = (people.data?.customerOptions || []).map((customer) => ({
+    id: customer.id,
+    reference: customer.reference,
+    title: customer.title,
+    status: customer.status,
+  }));
+  const sharedSourceRecord = people.data?.records.find((record) => record.id === sourceId);
+  const sourceCustomerLink = selectedFeasibilitySource
+    ? resolveEditableMasterLink(
+        sharedSourceRecord?.fields || selectedFeasibilitySource.fields,
+        sharedCustomerOptions,
+        ["customerId", "customer_id", "customerCode", "customer_code"],
+      )
+    : { id: "", existing: false, unresolved: false };
+  const canImportRequirements = Boolean(
+    sourceId &&
+      ((sheet && editable && inputOwner) ||
+        (!sheet && ["admin", "department_lead"].includes(effectiveMembership.role))),
+  );
   const { track: recordedTrack, stages: applicableLifecycleStages } = feasibilityLifecycleStages(lifecycleRevision, selectedFeasibilitySource?.fields);
   const departmentLifecycleTasks = applicableLifecycleStages.flatMap((stage) => stage.tasks.filter((task) => task.department === estimateDept).map((task) => ({ stage, task, key: `${stage.code}:${task.id}` })));
   const phaseDurationDefaults = Object.fromEntries(COMPANY_PHASES.map(([phase]) => [phase, lifecycleRevision.phaseDurations?.[phase] ?? DEFAULT_PHASE_DURATIONS[phase]])) as Record<CompanyPhase, PhaseDurationDefault>;
@@ -480,6 +528,32 @@ export function ProjectInputsWorkspace({
     } catch { setDraftRecoveryError("Browser recovery storage is unavailable. Save department inputs before leaving this page."); }
   }, [assessmentDrafts, assessmentDraftDirty, assessmentKey, editable, membership]);
   const stats = inputReadiness(sheet?.parameter_values || {}, parameters);
+  const requirementsComplete = stats.missing === 0 && stats.awaitingAgreement === 0;
+  const feasibilityComplete = requirementsComplete && stats.pending === 0 && stats.blocked === 0;
+  const clientSignoffComplete = sheet?.scope !== "Client" || Boolean(sheet?.client_evidence.trim());
+  const baselineLocked = sheet?.status === "Approved";
+  const workflowSteps = [
+    {
+      title: "Guided requirements",
+      detail: !sheet ? "Start a shared sheet, then capture customer requirements." : requirementsComplete ? "Required values are present and agreed." : `${stats.missing} missing · ${stats.awaitingAgreement} awaiting an agreed value`,
+      complete: Boolean(sheet && requirementsComplete),
+    },
+    {
+      title: "Department feasibility",
+      detail: !sheet ? "Review starts after the requirement sheet exists." : feasibilityComplete ? "Assigned department reviews are complete." : `${stats.pending} reviews pending · ${stats.blocked} blocked or conditional`,
+      complete: Boolean(sheet && feasibilityComplete),
+    },
+    {
+      title: sheet?.scope === "Internal" ? "Client sign-off · not required" : "Client sign-off evidence",
+      detail: !sheet ? "Client scope requires signed approval evidence before locking." : sheet.scope === "Internal" ? "Internal scope does not require client sign-off." : clientSignoffComplete ? "Approval evidence reference is recorded." : "Record the signed approval document or record reference.",
+      complete: Boolean(sheet && clientSignoffComplete),
+    },
+    {
+      title: "Lock baseline",
+      detail: baselineLocked ? `Approved baseline · Rev ${String(sheet?.revision).padStart(2, "0")}` : "Admin locks the baseline after requirements, reviews and sign-off are complete.",
+      complete: baselineLocked,
+    },
+  ];
   const changedInputCount = sheet ? parameters.filter((p) => {
     if (!editedInputIds.current.has(p.id)) return false;
     const before = sheet.parameter_values[p.id] || emptyRow;
@@ -558,10 +632,19 @@ export function ProjectInputsWorkspace({
       setBusy(false);
     }
   }
+  const ownSpecView = !inputOwner && effectiveMembership.role !== "admin" && dept;
+  const visibleDepartment = departmentView || ownSpecView || "All";
+  const reuseOptions = (lifecycle.data?.assets ?? []).flatMap((asset) => {
+    const kind = asset.definition["kind"];
+    const title = asset.definition["title"];
+    const file = lifecycle.data?.files.find((entry) => entry.id === asset.fileId);
+    if (!file || typeof title !== "string" || !["PCB", "Harness", "Enclosure / CAD"].includes(String(kind))) return [];
+    return [{ value: asset.id, label: `${kind} · ${title} · ${file.title} Rev ${file.revision}` }];
+  });
   const rows = parameters.filter(
     (p) =>
       (section === "All" || p.section === section) &&
-      (departmentView === "All" || [p.lead, ...p.reviewers, ...p.consumers].includes(departmentView)) &&
+      (visibleDepartment === "All" || [p.lead, ...p.reviewers, ...p.consumers].includes(visibleDepartment)) &&
       `${p.label} ${p.hint} ${sheet?.parameter_values[p.id]?.input || ""}`
         .toLowerCase()
         .includes(filter.toLowerCase()),
@@ -718,13 +801,7 @@ export function ProjectInputsWorkspace({
     <section className="space-y-4" aria-label="Project inputs and feasibility">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="font-semibold text-base flex items-center gap-2">
-            <span>Inputs & Feasibility</span>
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            Client or internal requirements, departmental assessments and an approved specification
-            baseline. Example hints are not decided values.
-          </p>
+          <h2 className="font-semibold text-base">Requirements & Feasibility</h2>
           {!membership && (
             <p role="note" className="text-xs font-medium text-amber-700 dark:text-amber-300">
               DEMO ONLY · Browser-local draft preview. No client approval, measurements,
@@ -736,12 +813,18 @@ export function ProjectInputsWorkspace({
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => setSorModalOpen(true)}
-          className="inline-flex items-center gap-1.5 border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 shadow-xs cursor-pointer font-semibold"
-          title="Import OEM Statement of Requirements (SOR) to pre-fill parameters and Opportunity"
+          onClick={() => {
+            if (!sourceId) setError("Select an enquiry, opportunity, or project first.");
+            else if (sheet && (!editable || !inputOwner)) setError("Requirement suggestions can only be imported by the coordinator into an editable Draft sheet.");
+            else if (!sheet && !["admin", "department_lead"].includes(effectiveMembership.role)) setError("Only an admin or department lead can start a shared requirement sheet.");
+            else setSorModalOpen(true);
+          }}
+          disabled={!canImportRequirements}
+          className="inline-flex items-center gap-1.5"
+          title={canImportRequirements ? `Open requirement wizard for ${selectedFeasibilitySource?.reference || "selected record"}` : "Select a real enquiry/opportunity and start its editable input sheet first"}
         >
           <Sparkles className="size-3.5" />
-          <span>Smart SOR Importer</span>
+          <span>Guided Requirements</span>
         </Button>
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -760,6 +843,11 @@ export function ProjectInputsWorkspace({
             }}
           />
         </div>
+        {sourceId && selectedFeasibilitySource && (
+          <span className="text-xs text-muted-foreground" role="status">
+            {!sheet && "No draft yet"}
+          </span>
+        )}
         {sheet && (
           <span className="text-xs">
             {!membership ? "DEMO ONLY · " : ""}
@@ -767,6 +855,33 @@ export function ProjectInputsWorkspace({
           </span>
         )}
       </div>
+      {sourceId && (
+        <section className="rounded-lg border border-border/70 bg-card p-3" aria-label="Requirements to project analysis workflow">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-semibold">Requirements → Feasibility → Client sign-off → Locked baseline</h3>
+              <p className="text-[11px] text-muted-foreground">Guided wizard values remain Draft suggestions until they are agreed, reviewed and approved.</p>
+            </div>
+            {baselineLocked && <span className="rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">LOCKED · Rev {String(sheet?.revision).padStart(2, "0")}</span>}
+          </div>
+          {(baselineLocked || (!membership && selectedFeasibilitySource?.fields["demoFixtureKey"] === s10Scenario.fixtureKey)) && sheet?.project_record_id && onOpenAnalysis && (
+            <Button className="mb-2" size="sm" variant="outline" onClick={() => onOpenAnalysis(sheet.project_record_id!)}>
+              View project progress
+            </Button>
+          )}
+          <ol className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+            {workflowSteps.map((step, index) => (
+              <li key={step.title} className={`min-w-0 rounded-md border px-2.5 py-2 ${step.complete ? "border-emerald-500/35 bg-emerald-500/5" : "border-border/70 bg-background"}`}>
+                <div className="flex items-center gap-2">
+                  <span className={`grid size-5 shrink-0 place-items-center rounded-full border text-[10px] font-semibold ${step.complete ? "border-emerald-500/50 text-emerald-700 dark:text-emerald-300" : "border-border text-muted-foreground"}`}>{step.complete ? "✓" : index + 1}</span>
+                  <span className="truncate text-[11px] font-semibold">{step.title}</span>
+                </div>
+                <p className="mt-1 text-[10px] leading-snug text-muted-foreground">{step.detail}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
       {query.isPending && <p className="text-xs">Loading saved inputs…</p>}
       {query.error && (
         <p role="alert" className="text-xs text-destructive">
@@ -843,14 +958,15 @@ export function ProjectInputsWorkspace({
           {savedSheets.length ? (
             <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
               {savedSheets.map((saved) => {
-                const source = sources.find((record) => record.id === saved.source_record_id || record.id === saved.project_record_id);
+                const source = sources.find((record) => record.id === saved.source_record_id || record.id === saved.project_record_id) ?? saved.source_record ?? saved.project_record;
                 const readiness = inputReadiness(saved.parameter_values, [...PROJECT_INPUT_PARAMETERS, ...saved.custom_parameters]);
                 return (
                   <article key={saved.id} className="rounded-lg border border-border/70 bg-card p-3 space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="truncate font-mono text-xs text-primary">{source?.reference || "Enquiry / project"}</p>
-                        <h4 className="truncate text-sm font-medium">{source?.title || "Source record is not in this view"}</h4>
+                        <h4 className="truncate text-sm font-medium">{source?.title || "Linked source unavailable"}</h4>
+                        {source && "archived" in source && source.archived && <p className="text-[10px] text-muted-foreground">Archived source</p>}
                       </div>
                       <span className="shrink-0 rounded border px-2 py-0.5 text-[10px]">{saved.status}</span>
                     </div>
@@ -922,7 +1038,8 @@ export function ProjectInputsWorkspace({
             ))}
           </div>
           {membership && sheet.status === "Draft" && (
-            <section className="space-y-3 rounded-lg border border-border bg-card p-3" aria-label="Department lifecycle budget and task timeline estimate">
+            <details className="space-y-3 rounded-lg border border-border bg-card p-3">
+              <summary className="cursor-pointer text-xs font-semibold">Budget and task schedule</summary>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-semibold">Feasibility budget and lifecycle task plan</h3>
@@ -1002,8 +1119,8 @@ export function ProjectInputsWorkspace({
                   <Button size="sm" disabled={estimateBusy || !estimateDraft || !departmentLifecycleTasks.length || Boolean(estimateReview?.requiresReview && !estimateScheduleReviewed)} onClick={() => void saveFeasibilityEstimate()}>{estimateBusy ? "Saving estimate…" : estimateForDepartment ? "Update department estimate" : "Save department estimate"}</Button>
                 </>
               )}
-              {effectiveMembership.role !== "department_lead" && effectiveMembership.role !== "admin" && <p className="text-xs text-muted-foreground">Department leads submit effort, task timing and cost inputs. Finance reviews the roll-up; saving an estimate does not authorize spend.</p>}
-            </section>
+              {effectiveMembership.role !== "department_lead" && effectiveMembership.role !== "admin" && <p className="text-xs text-muted-foreground">Finance reviews the department estimates.</p>}
+            </details>
           )}
           {editable && inputOwner && <p role="status" className="text-[11px] text-muted-foreground">{busy ? (membership ? "Saving to shared project inputs…" : "Saving browser-local demo inputs…") : autoSavePaused ? "Automatic save paused — review your draft and use Save inputs to retry." : inputDraftDirty ? "Draft changed · automatically saving after you finish typing…" : membership ? "Inputs saved · draft autosave is on." : "Demo inputs saved in this browser · draft autosave is on."}{draftRecoveryError ? ` ${draftRecoveryError}` : ""}</p>}
           <div className="flex flex-wrap gap-2">
@@ -1024,7 +1141,7 @@ export function ProjectInputsWorkspace({
                 <option key={s}>{s}</option>
               ))}
             </select>
-            <select aria-label="Department responsibility" className="max-w-56 rounded border bg-background p-2 text-xs" value={departmentView} onChange={(event) => setDepartmentView(event.target.value)}>
+            <select aria-label="Department responsibility" className="max-w-56 rounded border bg-background p-2 text-xs" value={visibleDepartment} onChange={(event) => { setDepartmentView(event.target.value); setReuseParameterId(""); }}>
               <option value="All">All departments · {parameters.length}</option>
               {departments.map((code) => {
                 const count = parameters.filter((p) => [p.lead, ...p.reviewers, ...p.consumers].includes(code)).length;
@@ -1044,11 +1161,41 @@ export function ProjectInputsWorkspace({
               </Button>
             )}
           </div>
-          {departmentView !== "All" && <p className="text-[11px] text-muted-foreground">Showing {rows.length} shared parameters related to {departmentView}; department actions are enabled only for your configured {estimateDept || dept} role.</p>}
+          {visibleDepartment !== "All" && <p className="text-xs font-medium">{visibleDepartment} specifications · {rows.length} shown</p>}
+          {rows.length === 0 && <p className="text-xs text-muted-foreground">No specifications match this view.</p>}
+          {membership && editable && inputOwner && draftMatchesSheet && (
+            <details className="rounded-lg border border-border/70 bg-card px-3 py-2">
+              <summary className="cursor-pointer text-xs font-semibold">Use an existing PCB, harness or case</summary>
+              <p className="my-2 text-xs text-muted-foreground">Choose a specification and cite a saved design revision. Enter the proposed value after reviewing the design.</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <SharedMasterSelect label="Specification to seed" value={reuseParameterId} onChange={setReuseParameterId}
+                  options={rows.filter((p) => !quickInputsDraft[p.id]?.source.trim()).map((p) => ({ value: p.id, label: p.label }))} />
+                <SharedMasterSelect label="Saved design revision" value="" options={reuseOptions}
+                  disabled={busy || !rows.some((p) => p.id === reuseParameterId) || Boolean(quickInputsDraft[reuseParameterId]?.source.trim())}
+                  onChange={(id) => {
+                    const asset = reuseOptions.find((option) => option.value === id);
+                    if (!asset) return;
+                    const current = quickInputsDraft[reuseParameterId] || { input: "", source: "", finalValue: "" };
+                    if (current.source.trim()) return;
+                    if (!editedInputIds.current.size) inputBaseVersion.current = sheet.version;
+                    editedInputIds.current.add(reuseParameterId);
+                    inputEditGeneration.current++;
+                    setInputDraftDirty(true);
+                    setQuickInputsDraft((prev) => ({
+                      ...prev,
+                      [reuseParameterId]: { ...current, source: `Asset ${asset.value} · ${asset.label}`.slice(0, 500) },
+                    }));
+                    setReuseParameterId("");
+                    setNotice("Design revision added as the draft specification source.");
+                  }} />
+              </div>
+              {lifecycle.isError && <p className="mt-2 text-xs text-destructive">The shared design catalog could not be loaded.</p>}
+            </details>
+          )}
           <div className="space-y-2">
             {rows.map((p) => {
               const row = sheet.parameter_values[p.id] || emptyRow;
-              const assigned = [p.lead, ...p.reviewers];
+              const assigned = [p.lead, ...p.reviewers].filter((code) => visibleDepartment === "All" || code === visibleDepartment);
               const inputDraft = quickInputsDraft[p.id] || { input: "", source: "", finalValue: "" };
               return (
                 <article key={p.id} className="rounded-lg border border-border/70 bg-card p-3">
@@ -1086,7 +1233,7 @@ export function ProjectInputsWorkspace({
                     }}
                   />
                   {row.required === false && <p className="mt-1 text-[10px] text-muted-foreground">Excluded: {(row as ParameterValue & { exclusionReason?: string }).exclusionReason}</p>}
-                  <details className="mt-2 rounded border border-border/50 px-2.5 py-2">
+                  <details open={visibleDepartment !== "All" && assigned.includes(visibleDepartment) ? true : undefined} className="mt-2 rounded border border-border/50 px-2.5 py-2">
                     <summary className="cursor-pointer text-[11px] font-medium">Department inputs & comments · {assigned.length} responsible / review teams</summary>
                     <p className="mt-2 text-[10px] text-muted-foreground">Dependent teams: {p.consumers.join(", ") || "None listed"}</p>
                     {assigned.map((code) => {
@@ -1106,12 +1253,9 @@ export function ProjectInputsWorkspace({
                                 {FEASIBILITY_STATES.map((value) => <option key={value}>{value}</option>)}
                               </select>
                             </label>
-                            <label className="grid gap-1 text-[10px] text-muted-foreground">Responsible member
-                              <select className={field} value={responseDraft.ownerId} onChange={(event) => { setAssessmentDraftDirty(true); setAssessmentDrafts((prev) => ({ ...prev, [p.id]: { ...responseDraft, ownerId: event.target.value } })); }}>
-                                <option value="">Unassigned</option>
-                                {members.map((member) => <option value={member.id} key={member.id}>{member.display_name}</option>)}
-                              </select>
-                            </label>
+                            <div className="grid gap-1 text-[10px] text-muted-foreground">
+                              <SharedMasterSelect label="Responsible member" value={responseDraft.ownerId} options={members.map((member) => ({ value: member.id, label: member.display_name || member.id }))} onChange={(ownerId) => { setAssessmentDraftDirty(true); setAssessmentDrafts((prev) => ({ ...prev, [p.id]: { ...responseDraft, ownerId } })); }} />
+                            </div>
                           </div>}
                           {(canAssess || canQuery) ? <div className="mt-2 grid gap-2 md:grid-cols-2">
                             <label className="grid gap-1 text-[10px] text-muted-foreground">{canAssess ? "Department assessment / comments" : "Review question / comment"}
@@ -1275,15 +1419,14 @@ export function ProjectInputsWorkspace({
           */}
           {membership && editable && inputOwner && sheet.scope === "Client" && (
             <div className="rounded border p-3 space-y-2">
-              <p className="text-xs font-medium">Client approval evidence reference</p>
+              <p className="text-xs font-medium">Client sign-off · signed approval evidence</p>
               <p className="text-xs text-muted-foreground">
-                Reference the signed approval document or record. Entering a reference does not
-                create or verify a client signature.
+                Add the reference to the client-signed document or approval record. This records the evidence for Admin review; it does not itself verify an electronic client signature.
               </p>
               <input
                 aria-label="Client approval evidence"
                 className={field}
-                placeholder={sheet.client_evidence || "Signed document / approval record reference"}
+                placeholder={sheet.client_evidence || "Signed client document / approval record reference"}
                 value={clientEvidence}
                 onChange={(e) => setClientEvidence(e.target.value)}
               />
@@ -1292,8 +1435,15 @@ export function ProjectInputsWorkspace({
                 disabled={busy}
                 onClick={() => void save("client_evidence", { evidence: clientEvidence })}
               >
-                Save evidence reference
+                Save sign-off evidence
               </Button>
+            </div>
+          )}
+          {membership && sheet.scope === "Client" && !editable && (
+            <div className="rounded-md border border-emerald-500/30 bg-emerald-500/5 p-3 text-xs">
+              <p className="font-medium">Client sign-off evidence on locked baseline</p>
+              <p className="mt-1 break-words text-muted-foreground">{sheet.client_evidence || "No evidence reference stored."}</p>
+              <p className="mt-1 text-[10px] text-muted-foreground">Evidence reference is retained with this revision. It is not an electronic-signature verification.</p>
             </div>
           )}
           {membership && !sheet.project_record_id && (effectiveMembership.role === "admin" || dept === "SAL") && (
@@ -1317,12 +1467,16 @@ export function ProjectInputsWorkspace({
             </div>
           )}
           {membership && editable && effectiveMembership.role === "admin" && (
-            <Button
-              disabled={busy || sheet.input_owner_id === effectiveMembership.membershipId}
-              onClick={() => void save("approve", {})}
-            >
-              Approve baseline
-            </Button>
+            <div className="space-y-1.5">
+              <Button
+                disabled={busy || sheet.input_owner_id === effectiveMembership.membershipId || !requirementsComplete || !feasibilityComplete || !clientSignoffComplete}
+                onClick={() => void save("approve", {})}
+              >
+                {busy ? "Locking baseline…" : "Approve & lock baseline"}
+              </Button>
+              {(!requirementsComplete || !feasibilityComplete || !clientSignoffComplete) && <p className="text-[10px] text-muted-foreground">Locking stays disabled until required values are agreed, assigned reviews are confirmed, and (for Client scope) sign-off evidence is recorded. The server checks these gates again.</p>}
+              {sheet.input_owner_id === effectiveMembership.membershipId && <p className="text-[10px] text-muted-foreground">A different Admin must approve this baseline; the input coordinator cannot approve their own sheet.</p>}
+            </div>
           )}
           {sheet.status === "Approved" && inputOwner && (
             <div className="flex gap-2">
@@ -1460,26 +1614,220 @@ export function ProjectInputsWorkspace({
         <SmartSorImporterModal
           isOpen={sorModalOpen}
           purpose="inputs"
-          onClose={() => setSorModalOpen(false)}
-          onImportSor={async (sorData) => {
-            if (!sheet || !editable || !inputOwner) throw new Error("Only the input coordinator can import into a draft sheet.");
+          customers={(people.data?.customerOptions || []).map((customer) => ({ id: customer.id, code: customer.reference, name: customer.title, status: customer.status }))}
+          initialCustomerId={sourceCustomerLink.id || undefined}
+          requireCanonicalCustomer={sourceIsClientSalesRecord}
+          lockCanonicalCustomer={sourceIsClientSalesRecord && Boolean(sourceCustomerLink.id)}
+          initialFile={initialSorFile}
+          initialEnquiryTitle={selectedFeasibilitySource?.title}
+          initialCustomerName={sourceCustomerName}
+          inputSourceLabel={selectedFeasibilitySource ? `${selectedFeasibilitySource.reference} · ${selectedFeasibilitySource.title}` : undefined}
+          onClose={() => {setSorModalOpen(false);if(initialSorFile)onInitialSorFileConsumed?.();}}
+          onImportSor={async (sorData, sourceFile) => {
+            if (!sourceId) throw new Error("Select an enquiry, opportunity, or project first.");
+            if (sheet && (!editable || !inputOwner)) {
+              throw new Error("Only the input coordinator can import into an editable Draft sheet.");
+            }
+            const formatTraceSource = (key: string) => {
+              const trace = sorData.parameterSources?.[key];
+              const origin =
+                trace?.sourceType === "wizard" || sorData.rawSnippet?.includes("Auto-guided requirements wizard")
+                  ? "Auto-guided requirements wizard draft"
+                  : trace?.sourceType === "ocr"
+                    ? `SOR OCR (${trace.label}${trace.page ? `, p.${trace.page}` : ""}${trace.line ? `, L${trace.line}` : ""})`
+                    : trace
+                      ? `SOR (${trace.label}${trace.line ? `, L${trace.line}` : ""})`
+                      : "Smart SOR Import";
+              const fileNote = sourceFile ? ` · ${sourceFile.name}` : "";
+              return `${origin}${fileNote} · ${sorData.customerName || "Customer Requirements"}`;
+            };
+
+            if (membership) {
+              if (sourceIsClientSalesRecord) {
+                const customerId = sorData.customerId;
+                const customer = sharedCustomerOptions.find((option) => option.id === customerId && isSelectableMasterStatus(option.status));
+                if (!customer) throw new Error("Choose an active Customer from the shared master before importing requirements.");
+                const currentRecord = people.data?.records.find((record) => record.id === sourceId);
+                if (!currentRecord) throw new Error("The selected shared source record is not available. Reload it before importing.");
+                const currentCustomerLink = resolveEditableMasterLink(
+                  currentRecord.fields,
+                  sharedCustomerOptions,
+                  ["customerId", "customer_id", "customerCode", "customer_code"],
+                );
+                if (currentCustomerLink.id && currentCustomerLink.id !== customer.id) {
+                  throw new Error("This source record is now linked to a different Customer. Reload the record and review its current link before importing.");
+                }
+                if (!currentCustomerLink.id) {
+                  await mutateShared({
+                    data: {
+                      action: "update_record",
+                      requestId: createUuid(),
+                      payload: {
+                        record_id: currentRecord.id,
+                        expected_updated_at: currentRecord.updated_at,
+                        fields: {
+                          ...currentRecord.fields,
+                          customerId: customer.id,
+                          customer_id: customer.id,
+                          customerCode: customer.reference,
+                          customer_code: customer.reference,
+                          customer: customer.title,
+                          customerName: customer.title,
+                          customer_name: customer.title,
+                        },
+                      },
+                    },
+                  });
+                  await queryClient.invalidateQueries({ queryKey: ["shared-test-workspace", effectiveMembership.organizationId, effectiveMembership.membershipId] });
+                }
+              }
+              let activeSheet = sheet;
+              if (!activeSheet) {
+                activeSheet = await write({ data: { action: "create", payload: { sourceId, scope } } });
+              }
+              if (activeSheet.status !== "Draft") {
+                throw new Error("Only Draft sheets can receive requirement suggestions.");
+              }
+              let sourceFileAttached = Boolean(sourceFile && sourceFile === initialSorFile);
+              if (sourceFile && sourceFile !== initialSorFile) {
+                if (!selectedFeasibilitySource) throw new Error("Reload the selected source record before attaching its SOR.");
+                if (!sourceFile.size || sourceFile.size > 25 * 1024 * 1024) throw new Error("Choose a non-empty SOR file up to 25 MB.");
+                const digest = await crypto.subtle.digest("SHA-256", await sourceFile.arrayBuffer());
+                const checksum = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+                const uploadKey = `${sourceId}:${checksum}`;
+                if (sourceFileUploadRun.current?.key !== uploadKey) {
+                  sourceFileUploadRun.current = {
+                    key: uploadKey,
+                    documentRequestId: createUuid(),
+                  };
+                }
+                const uploadRun = sourceFileUploadRun.current;
+                const departmentId = people.data?.departments.find(department => department.code === dept)?.id;
+                const sourceDepartmentId = sharedSourceRecord?.department_id || departmentId;
+                if (!departmentId || (effectiveMembership.role === "admin" && !sourceDepartmentId)) {
+                  throw new Error("The canonical department is unavailable; the SOR source was not attached.");
+                }
+                const isProjectSource = selectedFeasibilitySource.type === "Project";
+                const documentScope = isProjectSource
+                  ? activeSheet.scope === "Client" ? "client" as const : "internal" as const
+                  : "department" as const;
+                const registered = uploadRun.documentId
+                  ? { id: uploadRun.documentId }
+                  : await registerSourceDocument({ data: {
+                      requestId: uploadRun.documentRequestId,
+                      payload: {
+                        title: `SOR source · ${selectedFeasibilitySource.reference} · ${sourceFile.name}`.slice(0, 300),
+                        documentType: "Customer SOR",
+                        scope: documentScope,
+                        departmentId: effectiveMembership.role === "admin" ? sourceDepartmentId! : departmentId,
+                        recordId: sourceId,
+                        ...(isProjectSource ? { projectId: sourceId } : {}),
+                      },
+                    } });
+                uploadRun.documentId = registered.id;
+                const upload = await beginSourceFileUpload({ data: {
+                  documentId: registered.id,
+                  revision: "01",
+                  name: sourceFile.name,
+                  contentType: sourceFile.type || "application/octet-stream",
+                  sizeBytes: sourceFile.size,
+                  checksum,
+                } });
+                uploadRun.fileId = upload.file.id;
+                if (!upload.duplicate) {
+                  if (!upload.signedUploadUrl) throw new Error("The private SOR upload link is unavailable. Keep the file selected and retry.");
+                  const response = await fetch(upload.signedUploadUrl, {
+                    method: "PUT",
+                    headers: { "Content-Type": sourceFile.type || "application/octet-stream" },
+                    body: sourceFile,
+                  });
+                  if (!response.ok) throw new Error("The private SOR upload did not finish. Keep the file selected and retry.");
+                }
+                await completeSourceFileUpload({ data: { fileId: upload.file.id } });
+                sourceFileAttached = true;
+              }
+              if (membership) {
+                const refreshed = await query.refetch();
+                const latestSheet = refreshed.data?.sheets.find(candidate =>
+                  candidate.source_record_id === sourceId || candidate.project_record_id === sourceId,
+                );
+                if (latestSheet) activeSheet = latestSheet;
+              }
+              let savedCount = 0;
+              let skippedExisting = 0;
+              for (const [key, val] of Object.entries(sorData.parameterValues)) {
+                if (!parameters.some((p) => p.id === key) || !val.trim()) continue;
+                const current = activeSheet.parameter_values[key] || emptyRow;
+                if (current.input?.trim() || current.finalValue?.trim()) {
+                  skippedExisting++;
+                  continue;
+                }
+                activeSheet = await write({
+                  data: {
+                    action: "input",
+                    payload: {
+                      sheetId: activeSheet.id,
+                      expectedVersion: activeSheet.version,
+                      parameterId: key,
+                      input: val.trim(),
+                      source: formatTraceSource(key),
+                      finalValue: "",
+                      required: current.required !== false,
+                      exclusionReason: (current as ParameterValue & { exclusionReason?: string }).exclusionReason || "",
+                    },
+                  },
+                });
+                savedCount++;
+              }
+              await query.refetch();
+              const recordLabel = selectedFeasibilitySource
+                ? `${selectedFeasibilitySource.reference} · ${selectedFeasibilitySource.title}`
+                : sourceId;
+              setNotice(
+                `Saved ${savedCount} reviewed suggestion${savedCount === 1 ? "" : "s"} to shared Draft sheet (${activeSheet.scope} Rev ${String(activeSheet.revision).padStart(2, "0")}) for ${recordLabel}.${sourceFile ? (sourceFileAttached ? " Original SOR is linked privately to the source record." : " The selected original was already in the shared Vault and was not duplicated.") : ""}${skippedExisting ? ` Preserved ${skippedExisting} existing value(s).` : ""} Nothing was approved or locked.`,
+              );
+              if(initialSorFile)onInitialSorFileConsumed?.();
+              return;
+            }
+
+            let demoSheet = sheet;
+            let demoSnapshot = query.data || { sheets: [], events: [] };
+            if (!demoSheet) {
+              demoSnapshot = createDemoFeasibilitySheet(
+                demoSnapshot,
+                sources,
+                sourceId,
+                scope,
+                new Date().toISOString(),
+                s10Scenario!,
+              );
+              localStorage.setItem(demoInputStorageKey, JSON.stringify(demoSnapshot));
+              queryClient.setQueryData(
+                ["project-inputs", effectiveMembership.organizationId, effectiveMembership.membershipId],
+                demoSnapshot,
+              );
+              demoSheet = demoSnapshot.sheets.find(
+                (s) => s.source_record_id === sourceId || s.project_record_id === sourceId,
+              );
+            }
+            if (!demoSheet) throw new Error("Unable to create demo draft sheet.");
             const patch: Record<string, { input: string; source: string; finalValue: string }> = {};
             for (const [key, val] of Object.entries(sorData.parameterValues)) {
               if (!parameters.some(p => p.id === key) || !val.trim()) continue;
               const existing = quickInputsDraft[key];
               if (existing?.input.trim() || existing?.finalValue.trim()) continue;
-              if (!editedInputIds.current.size) inputBaseVersion.current = sheet.version;
+              if (!editedInputIds.current.size) inputBaseVersion.current = demoSheet.version;
               editedInputIds.current.add(key);
               patch[key] = {
                 input: val,
-                source: `Smart SOR Import · ${sorData.customerName || "Customer Requirements"}`,
+                source: formatTraceSource(key),
                 finalValue: "",
               };
             }
             inputEditGeneration.current++;
             setInputDraftDirty(Object.keys(patch).length > 0 || inputDraftDirty);
             setQuickInputsDraft((prev) => ({ ...prev, ...patch }));
-            setNotice(`Added ${Object.keys(patch).length} source inputs. Existing values were preserved; new values will autosave as drafts.`);
+            setNotice(`DEMO ONLY · Added ${Object.keys(patch).length} draft suggestions in this browser.`);
           }}
         />
       )}

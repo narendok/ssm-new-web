@@ -23,8 +23,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { SharedMasterSelect } from "@/components/SharedMasterSelect";
 import type { Persona } from "@/components/RoleAwareSidebar";
-import { approvalInDepartment, canDepartmentSign, departmentCode } from "@/lib/department-scope";
+import { approvalInDepartment, departmentCode } from "@/lib/department-scope";
 import { resolveApprovalProjectFromRecord, validateApprovalProjectLink } from "@/lib/approval-master-links";
+import { canActorDecideApproval } from "@/lib/approval-workflow";
 
 export interface ApprovalRecord {
   id: string;
@@ -49,6 +50,7 @@ interface ApprovalsFullPageViewProps {
   projects?: { id?: string; reference: string; title: string }[] | undefined;
   departments?: { id: string; code: string; name: string }[] | undefined;
   records?: { id: string; reference: string; title: string; fields: Record<string, string> }[] | undefined;
+  approvalSourceRecords?: { id: string; reference: string; title: string; fields: Record<string, string> }[] | undefined;
   onApprove: (id: string, notes?: string) => boolean | void | Promise<boolean | void>;
   onReject: (id: string, reason: string) => boolean | void | Promise<boolean | void>;
   onReturn: (id: string, reworkNotes: string) => boolean | void | Promise<boolean | void>;
@@ -66,6 +68,7 @@ export function ApprovalsFullPageView({
   projects = [],
   departments = [],
   records = [],
+  approvalSourceRecords = [],
   onApprove,
   onReject,
   onReturn,
@@ -85,6 +88,7 @@ export function ApprovalsFullPageView({
   const [actionNotes, setActionNotes] = useState<string>("");
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSaving, setActionSaving] = useState(false);
+  const approvalContextRecords = [...records, ...approvalSourceRecords];
 
   // Request new approval modal state
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
@@ -97,13 +101,17 @@ export function ApprovalsFullPageView({
   const [reqDescription, setReqDescription] = useState("");
 
   const canUserActOnApproval = (appr: ApprovalRecord): boolean => {
-    // Clients have zero approval authority
-    if (persona?.kind === "client") return false;
-    // Admins have universal authority
-    if (!persona || persona.kind === "admin") return true;
-
-    return canDepartmentSign(appr, persona.departmentId);
+    // Keep visual actions aligned with the same Admin/designated-lead rule enforced by the workflow.
+    if (!persona) return appr.outcome === "Pending";
+    return canActorDecideApproval(appr, { kind: persona.kind, departmentId: persona.departmentId });
   };
+
+  const linkedProjectForApproval = (appr: ApprovalRecord) => {
+    const source = approvalContextRecords.find((record) => [record.id, record.reference].includes(appr.recordId));
+    return resolveApprovalProjectFromRecord(source?.fields, projects)?.reference;
+  };
+  const projectLabelForApproval = (appr: ApprovalRecord) =>
+    appr.project && appr.project !== "No project linked" ? appr.project : linkedProjectForApproval(appr) || "No project linked";
 
   // Default enriched metadata if missing from raw seed
   const enrichedApprovals: ApprovalRecord[] = approvals.map((appr) => {
@@ -113,7 +121,7 @@ export function ApprovalsFullPageView({
         requester: appr.requester ?? "Jordan Blake (Quality Assurance Head)",
         department: appr.department ?? "QA",
         approverAuthority: appr.approverAuthority ?? "Admin",
-        project: appr.project || "No project linked",
+        project: projectLabelForApproval(appr),
         riskLevel: appr.riskLevel ?? "Critical",
         iatfClause: appr.iatfClause ?? "IATF 16949 §8.5.1 (Production Release Gate)",
         description:
@@ -127,7 +135,7 @@ export function ApprovalsFullPageView({
         requester: appr.requester ?? "Avery Vale (Embedded Hardware Lead)",
         department: appr.department ?? "EHW",
         approverAuthority: appr.approverAuthority ?? "QA",
-        project: appr.project || "No project linked",
+        project: projectLabelForApproval(appr),
         riskLevel: appr.riskLevel ?? "High",
         iatfClause: appr.iatfClause ?? "IATF 16949 §8.3.4 (Engineering Change Control)",
         description:
@@ -141,7 +149,7 @@ export function ApprovalsFullPageView({
         requester: appr.requester ?? "Priya Voss (Finance Controller)",
         department: appr.department ?? "FIN",
         approverAuthority: appr.approverAuthority ?? "Admin",
-        project: appr.project || "No project linked",
+        project: projectLabelForApproval(appr),
         riskLevel: appr.riskLevel ?? "Medium",
         iatfClause: appr.iatfClause ?? "ISO 9001 §8.4 (Purchasing & Advance Authorizations)",
         description:
@@ -154,7 +162,7 @@ export function ApprovalsFullPageView({
       requester: appr.requester ?? "Department Lead",
       department: appr.department,
       approverAuthority: appr.approverAuthority,
-      project: appr.project || "No project linked",
+      project: projectLabelForApproval(appr),
       riskLevel: appr.riskLevel ?? "Medium",
       iatfClause: appr.iatfClause ?? "IATF 16949 / ISO 9001",
       description: appr.description ?? "Controlled gateway review requiring designated human sign-off.",
@@ -265,7 +273,7 @@ export function ApprovalsFullPageView({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div data-page-actions className="flex flex-wrap items-center gap-3">
           {persona?.kind !== "client" && onRequestApproval && (
             <Button
               onClick={() => {
@@ -329,6 +337,11 @@ export function ApprovalsFullPageView({
             const isApproved = appr.outcome === "Approved";
             const isRejected = appr.outcome === "Rejected";
             const isReturned = appr.outcome === "Returned";
+            const sourceRecord = approvalContextRecords.find((record) => [record.id, record.reference].includes(appr.recordId));
+            const requirementTrace = sourceRecord?.fields ?? {};
+            const hasRequirementTrace = Boolean(
+              requirementTrace["customerRequirementSheetId"] || requirementTrace["customerRequirementParameterId"],
+            );
 
             const riskTone =
       appr.riskLevel === "Critical"
@@ -377,6 +390,22 @@ export function ApprovalsFullPageView({
                       </summary>
                       <div className="mt-1.5 space-y-1.5 rounded-lg bg-muted/30 p-2">
                         <p className="max-w-4xl text-muted-foreground leading-relaxed">{appr.description}</p>
+                        {sourceRecord && (
+                          <div className="rounded-md border border-border/70 bg-background/60 px-2.5 py-2">
+                            <p className="text-[11px] font-semibold text-foreground">Linked source record</p>
+                            <p className="mt-0.5 text-[11px] text-muted-foreground">
+                              {sourceRecord.title} · {sourceRecord.reference}
+                            </p>
+                            {hasRequirementTrace && (
+                              <dl className="mt-2 grid gap-x-4 gap-y-1 text-[11px] sm:grid-cols-2">
+                                <div><dt className="inline text-muted-foreground">Approved requirement · </dt><dd className="inline font-medium">{requirementTrace["customerRequirementLabel"] || requirementTrace["customerRequirementParameterId"]}</dd></div>
+                                <div><dt className="inline text-muted-foreground">Locked value · </dt><dd className="inline font-medium">{requirementTrace["customerRequirementValue"] || "Not recorded"}</dd></div>
+                                <div><dt className="inline text-muted-foreground">Baseline revision · </dt><dd className="inline font-medium">{requirementTrace["customerRequirementRevision"] || "Not recorded"} · v{requirementTrace["customerRequirementVersion"] || "?"}</dd></div>
+                                <div><dt className="inline text-muted-foreground">Baseline ID · </dt><dd className="inline break-all font-mono">{requirementTrace["customerRequirementSheetId"] || "Not recorded"}</dd></div>
+                              </dl>
+                            )}
+                          </div>
+                        )}
                         <p className="flex items-center gap-1 font-mono text-[11px] text-muted-foreground">
                           <Award className="size-3.5" />
                           {appr.iatfClause}
@@ -675,18 +704,18 @@ export function ApprovalsFullPageView({
                 <label className="block font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
                   Designated Approver Authority *
                 </label>
-                <select
-                  aria-label="Approver authority"
+                <SharedMasterSelect
+                  label="Approver authority"
                   value={reqAuthority}
-                  onChange={(e) => setReqAuthority(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-foreground outline-none focus:ring-1 focus:ring-primary"
-                >
-                  <option value="">Select approver authority</option>
-                  <option value="Admin">Admin (Executive Director / Plant Management)</option>
-                  {departments.filter(department => department.code.toUpperCase() !== "CLIENT").map(department => (
-                    <option key={department.id} value={department.code}>{department.code} ({department.name} lead)</option>
-                  ))}
-                </select>
+                  onChange={setReqAuthority}
+                  required
+                  options={[
+                    { value: "Admin", label: "Admin · Executive Director / Plant Management" },
+                    ...departments
+                      .filter(department => department.code.toUpperCase() !== "CLIENT")
+                      .map(department => ({ value: department.code, label: `${department.code} · ${department.name} lead` })),
+                  ]}
+                />
               </div>
 
               <div>

@@ -85,7 +85,7 @@ export function CompactFilterSelect({
           type="button"
           title={description}
           aria-label={description}
-          className={`compact-filter-select ${secondary ? "filter-secondary" : ""} ${active ? "border-primary/40 bg-primary/10 text-primary" : "border-border bg-background text-foreground"}`}
+          className={`compact-filter-select ${secondary ? "filter-secondary" : ""} ${active ? "border-primary/60 bg-primary/10 text-primary shadow-xs" : "border-foreground/20 bg-background text-foreground shadow-xs hover:border-foreground/35"}`}
         >
           <Icon className="size-3.5 shrink-0" />
           <span className="filter-full-label">{label}</span>

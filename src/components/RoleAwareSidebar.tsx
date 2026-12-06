@@ -145,7 +145,9 @@ export type RoleAwareSidebarProps = {
   onOpenSmartSor?: (() => void) | undefined;
   onOpenCustomerRegister?: (() => void) | undefined;
   onOpenAi4tLifecycle?: (() => void) | undefined;
-  onOpenProjectAnalysis?: (() => void) | undefined;
+  onOpenProjectAnalysis?: ((section?: "analysis" | "inputs" | "scenarios") => void) | undefined;
+  analysisSection?: "analysis" | "inputs" | "scenarios" | undefined;
+  showAnalysisScenarios?: boolean | undefined;
   onOpenDrive?: (() => void) | undefined;
   onOpenDraftHub?: (() => void) | undefined;
   onOpenDirectory?: (() => void) | undefined;
@@ -214,6 +216,8 @@ export function RoleAwareSidebar({
   onOpenCustomerRegister,
   onOpenAi4tLifecycle,
   onOpenProjectAnalysis,
+  analysisSection,
+  showAnalysisScenarios,
   onOpenDrive,
   onOpenDraftHub,
   onOpenDirectory,
@@ -451,7 +455,9 @@ export function RoleAwareSidebar({
             isActive: activeArea === "rnd" && ["index","project"].includes(view),
             onClick: () => handleItemClick(() => onNavigate("rnd", "index")),
           },
-          {id:"adm-analysis",label:"Project Analysis",shortLabel:"Analysis",icon:Layers,isActive:view === "analysis",onClick:()=>handleItemClick(()=>onOpenProjectAnalysis?.())},
+          {id:"adm-analysis",label:"Project Analysis",shortLabel:"Project Analysis",icon:Layers,isActive:view === "analysis" && (analysisSection ?? "analysis") === "analysis",onClick:()=>handleItemClick(()=>onOpenProjectAnalysis?.("analysis"))},
+          {id:"adm-requirements",label:"Requirements & Feasibility",shortLabel:"Requirements & Feasibility",icon:Layers,isActive:view === "analysis" && (analysisSection ?? "analysis") === "inputs",onClick:()=>handleItemClick(()=>onOpenProjectAnalysis?.("inputs"))},
+          ...(showAnalysisScenarios ? [{id:"adm-scenarios",label:"Lifecycle Scenarios",shortLabel:"Lifecycle Scenarios",icon:Layers,isActive:view === "analysis" && (analysisSection ?? "analysis") === "scenarios",onClick:()=>handleItemClick(()=>onOpenProjectAnalysis?.("scenarios"))}] : []),
           {
             id: "adm-lifecycle",
             label: "Knowledge Base",
@@ -812,6 +818,8 @@ export function RoleAwareSidebar({
     onOpenHistory,
     onOpenCustomerRegister,
     onOpenProjectAnalysis,
+    analysisSection,
+    showAnalysisScenarios,
     onOpenAi4tLifecycle,
     onSelectPurchasingSubView,
     onOpenAssetCatalog,
@@ -1120,6 +1128,16 @@ export function RoleAwareSidebar({
               onClick: () => handleItemClick(() => onNavigate("sw", "deliverables")),
             },
           ];
+        case "hrops":
+          // Keep HR administration discoverable without a second generic task board.
+          return [{
+            id: "hr-admin-workspace",
+            label: "HR Administration & Automation",
+            shortLabel: "HR Admin",
+            icon: Users,
+            isActive: view === "hr_admin",
+            onClick: () => handleItemClick(() => onNavigate("hrops", "hr_admin")),
+          }];
         default:
           return [
             {
@@ -1215,7 +1233,9 @@ export function RoleAwareSidebar({
         id: "dept_projects",
         title: "Projects & Records",
         icon: Briefcase,
-        items: [{id:"dept-analysis",label:"Project Analysis",shortLabel:"Analysis",icon:Layers,isActive:view === "analysis",onClick:()=>handleItemClick(()=>onOpenProjectAnalysis?.())},
+        items: [{id:"dept-analysis",label:"Project Analysis",shortLabel:"Project Analysis",icon:Layers,isActive:view === "analysis" && (analysisSection ?? "analysis") === "analysis",onClick:()=>handleItemClick(()=>onOpenProjectAnalysis?.("analysis"))},
+          {id:"dept-requirements",label:"Requirements & Feasibility",shortLabel:"Requirements & Feasibility",icon:Layers,isActive:view === "analysis" && (analysisSection ?? "analysis") === "inputs",onClick:()=>handleItemClick(()=>onOpenProjectAnalysis?.("inputs"))},
+          ...(showAnalysisScenarios ? [{id:"dept-scenarios",label:"Lifecycle Scenarios",shortLabel:"Lifecycle Scenarios",icon:Layers,isActive:view === "analysis" && (analysisSection ?? "analysis") === "scenarios",onClick:()=>handleItemClick(()=>onOpenProjectAnalysis?.("scenarios"))}] : []),
           {
             id: "dept-projects",
             label: "Department Project Workspace",
@@ -1346,6 +1366,8 @@ export function RoleAwareSidebar({
   onOpenCommunication,
     onOpenAlerts,
     onOpenProjectAnalysis,
+    analysisSection,
+    showAnalysisScenarios,
     onOpenAi4tLifecycle,
     onOpenDrive,
     onOpenDraftHub,
@@ -1539,7 +1561,7 @@ export function RoleAwareSidebar({
 
       {/* Main Navigation Scroll Area */}
       <nav
-        className="flex-1 overflow-y-auto pr-1 py-3 space-y-4 text-xs no-scrollbar"
+        className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto pr-1 py-3 space-y-4 text-xs no-scrollbar"
         aria-label="Primary role-aware navigation"
       >
         {/* Section 1: Favorites */}

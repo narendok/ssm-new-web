@@ -1,3 +1,4 @@
+import { createUuid } from "@/lib/id";
 import { ResponsiveFilterBar, CompactFilterSelect } from "@/components/ResponsiveFilterBar";
 import { SharedMasterSelect } from "@/components/SharedMasterSelect";
 import React, { useMemo, useState } from "react";
@@ -1947,7 +1948,7 @@ export function LiveInventoryWorkspace({
     try {
       await onSharedInventoryEvent({
         action: "assign",
-        requestId: crypto.randomUUID(),
+        requestId: createUuid(),
         partId: part.id,
         projectId: sharedAssignProjectId,
         roleId: sharedAssignRoleId,
@@ -1976,7 +1977,7 @@ export function LiveInventoryWorkspace({
       return;
     }
     const common = {
-      requestId: crypto.randomUUID(), partId: part.id, quantity,
+      requestId: createUuid(), partId: part.id, quantity,
       location: sharedStockActionLocation.trim() || "Fictional TEST stockroom",
       bin: sharedStockActionBin.trim(),
       note: sharedStockActionNote.trim() || "Shared TEST inventory action",
@@ -2008,7 +2009,7 @@ export function LiveInventoryWorkspace({
     if (!assignment || !onSharedInventoryEvent || !Number.isFinite(quantity) || quantity <= 0 || quantity > assignment.quantity) return;
     try {
       const common = {
-        requestId: crypto.randomUUID(), partId: assignment.partId,
+        requestId: createUuid(), partId: assignment.partId,
         assignmentId: assignment.id, quantity,
         location: assignment.location || "Fictional TEST stockroom", bin: assignment.bin,
         note: sharedAssignmentActionNote.trim() || `Shared TEST allocation ${sharedAssignmentAction}`,
@@ -2038,7 +2039,7 @@ export function LiveInventoryWorkspace({
     }
     try {
       await onIssueSharedInventoryKit({
-        requestId: crypto.randomUUID(), bomId: bom.id, projectId: bom.projectId, buildQuantity, allocations,
+        requestId: createUuid(), bomId: bom.id, projectId: bom.projectId, buildQuantity, allocations,
       });
       setSharedInventoryNotice(`Kit issued from released BOM ${bom.reference}; component stock was consumed from the selected allocations.`);
       setKitIssueOpen(false);
@@ -2994,8 +2995,8 @@ export function LiveInventoryWorkspace({
                       </tr>
                       {sharedAssignPartId === part.id && <tr className="bg-secondary/30"><td colSpan={10} className="px-4 py-3">
                         <form onSubmit={submitSharedAssignment} className="grid gap-3 md:grid-cols-[1fr_1fr_100px_1.3fr_auto] md:items-end">
-                          <label className="grid gap-1 text-[10px] font-medium text-muted-foreground">Project<select required aria-label="Shared inventory project" className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground" value={sharedAssignProjectId} onChange={event => setSharedAssignProjectId(event.target.value)}><option value="">Choose project…</option>{(sharedInventoryProjects ?? []).map(project => <option key={project.id} value={project.id}>{project.reference} · {project.title}</option>)}</select></label>
-                          <label className="grid gap-1 text-[10px] font-medium text-muted-foreground">Assignee profile<select required aria-label="Shared inventory assignee profile" className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground" value={sharedAssignRoleId} onChange={event => setSharedAssignRoleId(event.target.value)}><option value="">Choose L1–L4 profile…</option>{(sharedInventoryRoles ?? []).map(role => <option key={role.id} value={role.id}>L{role.hierarchyLevel} · {role.name} ({role.departmentCode})</option>)}</select></label>
+                          <label className="grid gap-1 text-[10px] font-medium text-muted-foreground">Project<SharedMasterSelect label="Shared inventory project" required value={sharedAssignProjectId} onChange={setSharedAssignProjectId} options={(sharedInventoryProjects ?? []).map(project => ({ value: project.id, label: `${project.reference} · ${project.title}` }))} /></label>
+                          <label className="grid gap-1 text-[10px] font-medium text-muted-foreground">Assignee profile<SharedMasterSelect label="Shared inventory assignee profile" required value={sharedAssignRoleId} onChange={setSharedAssignRoleId} options={(sharedInventoryRoles ?? []).map(role => ({ value: role.id, label: `L${role.hierarchyLevel} · ${role.name} (${role.departmentCode})` }))} /></label>
                           <label className="grid gap-1 text-[10px] font-medium text-muted-foreground">Quantity<input aria-label="Shared inventory assignment quantity" type="number" min="0.001" step="0.001" max={part.available} required className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground" value={sharedAssignQuantity} onChange={event => setSharedAssignQuantity(event.target.value)} /></label>
                           <label className="grid gap-1 text-[10px] font-medium text-muted-foreground">Reason<input aria-label="Shared inventory assignment note" required minLength={3} maxLength={500} className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground" value={sharedAssignNote} onChange={event => setSharedAssignNote(event.target.value)} /></label>
                           <button type="submit" disabled={sharedInventoryActionPending || !sharedAssignProjectId || !sharedAssignRoleId} className="h-8 rounded bg-primary px-3 text-xs font-semibold text-primary-foreground disabled:opacity-50">{sharedInventoryActionPending ? "Saving…" : "Save allocation"}</button>
@@ -3005,7 +3006,7 @@ export function LiveInventoryWorkspace({
                       {sharedStockActionPartId === part.id && <tr className="bg-secondary/30"><td colSpan={10} className="px-4 py-3">
                         <form onSubmit={submitSharedStockAction} className="grid gap-3 md:grid-cols-[140px_1fr_95px_1fr_1fr_auto] md:items-end">
                           <label className="grid gap-1 text-[10px] font-medium text-muted-foreground">Action<select aria-label="Shared stock action" className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground" value={sharedStockAction} onChange={event => { setSharedStockAction(event.target.value as typeof sharedStockAction); setSharedStockActionOrderId(""); }}><option value="hold">QA hold</option><option value="release_hold" disabled={part.held <= 0}>Release hold</option><option value="receipt" disabled={!sharedInventoryReceiptOptions?.some(option => option.partId === part.id)}>Receive approved PO</option>{canAdjustSharedInventory && <option value="adjustment">Admin adjustment</option>}</select></label>
-                          {sharedStockAction === "receipt" ? <label className="grid gap-1 text-[10px] font-medium text-muted-foreground">Approved PO line<select required aria-label="Approved Shared TEST PO line" className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground" value={sharedStockActionOrderId} onChange={event => setSharedStockActionOrderId(event.target.value)}><option value="">Choose exact PO/Part…</option>{(sharedInventoryReceiptOptions ?? []).filter(option => option.partId === part.id).map(option => <option key={option.purchaseOrderId} value={option.purchaseOrderId}>{option.purchaseOrderReference} · {option.supplierReference} · remaining {option.remainingQuantity}</option>)}</select></label> : sharedStockAction === "adjustment" ? <label className="grid gap-1 text-[10px] font-medium text-muted-foreground">Direction<select aria-label="Adjustment direction" className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground" value={sharedStockActionDirection} onChange={event => setSharedStockActionDirection(event.target.value as typeof sharedStockActionDirection)}><option value="increase">Increase</option><option value="decrease">Decrease</option></select></label> : <div className="hidden md:block text-[10px] text-muted-foreground">{sharedStockAction === "hold" ? `Up to ${part.available} ${part.unit} available` : `Up to ${part.held} ${part.unit} held`}</div>}
+                          {sharedStockAction === "receipt" ? <label className="grid gap-1 text-[10px] font-medium text-muted-foreground">Approved PO line<SharedMasterSelect label="Approved Shared TEST PO line" required value={sharedStockActionOrderId} onChange={setSharedStockActionOrderId} options={(sharedInventoryReceiptOptions ?? []).filter(option => option.partId === part.id).map(option => ({ value: option.purchaseOrderId, label: `${option.purchaseOrderReference} · ${option.supplierReference} · remaining ${option.remainingQuantity}` }))} /></label> : sharedStockAction === "adjustment" ? <label className="grid gap-1 text-[10px] font-medium text-muted-foreground">Direction<select aria-label="Adjustment direction" className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground" value={sharedStockActionDirection} onChange={event => setSharedStockActionDirection(event.target.value as typeof sharedStockActionDirection)}><option value="increase">Increase</option><option value="decrease">Decrease</option></select></label> : <div className="hidden md:block text-[10px] text-muted-foreground">{sharedStockAction === "hold" ? `Up to ${part.available} ${part.unit} available` : `Up to ${part.held} ${part.unit} held`}</div>}
                           <label className="grid gap-1 text-[10px] font-medium text-muted-foreground">Quantity<input aria-label="Shared stock action quantity" type="number" min="0.001" step="0.001" max={sharedStockAction === "release_hold" ? part.held : sharedStockAction === "receipt" ? sharedInventoryReceiptOptions?.find(option => option.partId === part.id && option.purchaseOrderId === sharedStockActionOrderId)?.remainingQuantity : sharedStockAction === "hold" ? part.available : undefined} required className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground" value={sharedStockActionQuantity} onChange={event => setSharedStockActionQuantity(event.target.value)} /></label>
                           <label className="grid gap-1 text-[10px] font-medium text-muted-foreground">Location<input aria-label="Shared stock action location" required maxLength={120} className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground" value={sharedStockActionLocation} onChange={event => setSharedStockActionLocation(event.target.value)} /></label>
                           <label className="grid gap-1 text-[10px] font-medium text-muted-foreground">Bin<input aria-label="Shared stock action bin" maxLength={60} className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground" value={sharedStockActionBin} onChange={event => setSharedStockActionBin(event.target.value)} /></label>
@@ -3030,18 +3031,13 @@ export function LiveInventoryWorkspace({
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2"><div><h4 className="text-xs font-semibold">Active role allocations ({sharedInventoryAssignments?.length ?? 0})</h4><p className="text-[10px] text-muted-foreground">Project, department, and L1–L4 profile are stored by stable IDs.</p></div>{(sharedInventoryKitBoms?.length ?? 0) > 0 && <button type="button" disabled={!onIssueSharedInventoryKit || sharedInventoryActionPending} onClick={() => { setKitIssueBomId(sharedInventoryKitBoms?.[0]?.id ?? ""); setKitIssueBuildQuantity("1"); setKitIssueAssignmentIds({}); setKitIssueOpen(true); }} className="h-7 rounded bg-primary px-3 text-[10px] font-semibold text-primary-foreground disabled:opacity-50">Issue BOM kit to build</button>}</div>
               {kitIssueOpen && <form onSubmit={submitSharedKitIssue} className="grid gap-2 border-b border-border bg-secondary/20 p-3 text-[10px]">
                 <p className="font-semibold">Kit issue consumes assigned component stock at build / kit issue—not at finished-device shipment.</p>
-                <label className="grid gap-1">Released Shared TEST BOM<select required className="h-8 rounded border border-input bg-background px-2" value={kitIssueBomId} onChange={(event) => { setKitIssueBomId(event.target.value); setKitIssueAssignmentIds({}); }}>
-                  {(sharedInventoryKitBoms ?? []).map((bom) => <option key={bom.id} value={bom.id}>{bom.reference} · {bom.title} · {bom.projectReference} · Rev {bom.revision || "—"}</option>)}
-                </select></label>
+                <SharedMasterSelect label="Released Shared TEST BOM" required value={kitIssueBomId} onChange={(value) => { setKitIssueBomId(value); setKitIssueAssignmentIds({}); }} options={(sharedInventoryKitBoms ?? []).map((bom) => ({value:bom.id,label:`${bom.reference} · ${bom.title} · ${bom.projectReference} · Rev ${bom.revision || "—"}`}))} />
                 <label className="grid gap-1">Build quantity<input required type="number" min="1" step="1" className="h-8 rounded border border-input bg-background px-2" value={kitIssueBuildQuantity} onChange={(event) => setKitIssueBuildQuantity(event.target.value)} /></label>
                 {sharedInventoryKitBoms?.find((bom) => bom.id === kitIssueBomId)?.lines.map((line) => {
                   const requiredQty = line.quantityPerUnit * (Number(kitIssueBuildQuantity) || 0);
                   const candidates = (sharedInventoryAssignments ?? []).filter((allocation) => allocation.projectId === sharedInventoryKitBoms?.find((bom) => bom.id === kitIssueBomId)?.projectId && allocation.partId === line.partId && allocation.quantity >= requiredQty);
                   return <label key={line.partId} className="grid gap-1">{line.partReference} · {line.quantityPerUnit} {line.unit}/unit · issue {requiredQty} {line.unit}
-                    <select required className="h-8 rounded border border-input bg-background px-2" value={kitIssueAssignmentIds[line.partId] ?? ""} onChange={(event) => setKitIssueAssignmentIds((current) => ({ ...current, [line.partId]: event.target.value }))}>
-                      <option value="">Select matching project allocation</option>
-                      {candidates.map((allocation) => <option key={allocation.id} value={allocation.id}>{allocation.roleName} · remaining {allocation.quantity} · {allocation.location}</option>)}
-                    </select>
+                    <SharedMasterSelect label={`Matching allocation for ${line.partReference}`} required value={kitIssueAssignmentIds[line.partId] ?? ""} onChange={(value) => setKitIssueAssignmentIds((current) => ({ ...current, [line.partId]: value }))} options={[{value:"",label:"Select matching project allocation"},...candidates.map((allocation) => ({value:allocation.id,label:`${allocation.roleName} · remaining ${allocation.quantity} · ${allocation.location}`}))]} />
                   </label>;
                 })}
                 <p className="text-muted-foreground">The server checks the released BOM, exact Part IDs, allocations, permissions and quantities in one transaction. No inventory mutation occurs just by opening this form.</p>
