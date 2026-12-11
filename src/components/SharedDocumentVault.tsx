@@ -30,7 +30,7 @@ import { buildDocumentDraft, DOCUMENT_FORMATS, draftType, restoreDocumentDraftSn
 import { getProjectInputs } from "@/lib/project-inputs.functions";
 import { getVerifiedProjectPcbRevisions } from "@/lib/lifecycle-workspace.functions";
 import { buildHardwareRetestHistory, mergeHardwareRetestHistory, reviewUnitTestOriginals } from "@/lib/hardware-retest-evidence";
-import { annotateHardwareDraftBlockers, applyHardwareOwnerInputs, approvedTestTolerances, blockedTestRequirements, editableHardwareDraftFields, engineeringOriginalRecordIds, mergeApprovedEngineeringSources, readHardwareOwnerInputs, reviewBringUpSteps, reviewJigCircuits, reviewMcuPinout, reviewWiredSourceValues, type HardwareOwnerInput } from "@/lib/hardware-engineering-sources";
+import { annotateHardwareDraftBlockers, applyHardwareOwnerInputs, approvedTestTolerances, blockedTestRequirements, editableHardwareDraftFields, engineeringOriginalRecordIds, hsiDesignSourceOptions, mergeApprovedEngineeringSources, readHardwareOwnerInputs, reviewBringUpSteps, reviewHsiDesignTables, reviewJigCircuits, reviewMcuPinout, reviewWiredSourceValues, type HardwareOwnerInput, type HsiDesignSourceSelections } from "@/lib/hardware-engineering-sources";
 import { engineeringOriginalTypes } from "@/lib/engineering-originals";
 import { savedDraftOriginals } from "@/lib/saved-draft-originals";
 import { hardwareCoverageSections, hardwareReuseEvidence, isHardwareRequirementDraft, loadMasterRequirements, mergeHardwareRequirementFields, reviewHardwareRequirementCoverage, traceHardwareRequirements } from "@/lib/hardware-requirement-trace";
@@ -109,6 +109,7 @@ export function SharedDocumentVault({
   const [selectedDepartmentCode,setSelectedDepartmentCode]=useState(departmentCode||membership.departmentCode||"");
   const [create,setCreate]=useState(false),[title,setTitle]=useState(""),[kind,setKind]=useState("Technical document"),[scope,setScope]=useState<"common"|"internal"|"client"|"department">("common"),[draftPreviewOpen,setDraftPreviewOpen]=useState(false),[uploadProfileId,setUploadProfileId]=useState<string|undefined>(undefined);
   const [projectId,setProjectId]=useState(""),[recordId,setRecordId]=useState(""),[draftTemplate,setDraftTemplate]=useState(""),[sourceFileId,setSourceFileId]=useState(""),[sourceFiles,setSourceFiles]=useState<{id:string;label:string}[]>([]),[sourceFilesStatus,setSourceFilesStatus]=useState<"idle"|"loading"|"ready"|"error">("idle");
+  const [hsiDesignSelection, setHsiDesignSelection] = useState<Partial<Record<string, HsiDesignSourceSelections>>>({});
   const [hardwareOwnerInputs,setHardwareOwnerInputs]=useState<Record<string,Record<string,HardwareOwnerInput>>>({});
   const [priorHardwareDraft,setPriorHardwareDraft]=useState<{documentId:string;reference:string}|null>(null);
   const [pendingFile,setPendingFile]=useState<File|null>(null),[file,setFile]=useState<File|null>(null),[revision,setRevision]=useState("01"),[createdDraft,setCreatedDraft]=useState<{id:string;reference:string}|null>(null);
@@ -271,7 +272,14 @@ export function SharedDocumentVault({
     ? reviewJigCircuits(relatedEngineeringRecords,recordId)
     : internalHardwareDraft && hardwareTemplate === "HSI" ? reviewMcuPinout(relatedEngineeringRecords,recordId) : undefined;
   const procedure = internalHardwareDraft && hardwareTemplate === "BRINGUP-MATRIX" ? reviewBringUpSteps(relatedEngineeringRecords,recordId) : undefined;
-  const reviewedSections = [wiringMatrix,procedure].filter(section=>section!==undefined);
+  const analogRequirements = trace.filter(row => row.id === "INT-0083" && !row.missing);
+  const analogCount = new Set(analogRequirements.map(row => row.value));
+  const count = analogCount.size === 1 ? analogRequirements[0]?.value.match(/^(\d+)(?:\s+(?:inputs?|channels?))?$/i)?.[1] : undefined;
+  const hsiSelections = hsiDesignSelection[projectId];
+  const hsiSources = internalHardwareDraft && hardwareTemplate === "HSI" ? hsiDesignSourceOptions(relatedEngineeringRecords) : [];
+  const hsiDesignTables = internalHardwareDraft && hardwareTemplate === "HSI"
+    ? reviewHsiDesignTables(relatedEngineeringRecords, recordId, count === undefined ? undefined : { count:Number(count), source:analogRequirements[0]!.source }, hsiSelections) : [];
+  const reviewedSections = [wiringMatrix,procedure,...hsiDesignTables].filter(section=>section!==undefined);
   const draftWithMatrix = reviewedSections.length ? {
     ...engineeringDraft,
     missingFields:[...engineeringDraft.missingFields,...reviewedSections.flatMap(section=>section.missingFields)],
@@ -420,6 +428,7 @@ export function SharedDocumentVault({
   },[create,kind,projectId,query.data,projectsQuery.data]);
   function openRegistration(pending:File|null, overrideKind?: string, overrideProfileId?:string, overrideDepartmentCode?:string){
     setHardwareOwnerInputs({});
+    setHsiDesignSelection({});
     setPriorHardwareDraft(null);
     if(!canManage){setError("Document registration requires the authorized department lead or Admin.");return;}
     if(!overrideKind&&kind==="HR Letter"&&!(["HR","HROPS"].includes(activeCode.toUpperCase())))setKind("Technical document");
@@ -554,6 +563,11 @@ export function SharedDocumentVault({
         <label className="grid gap-1.5 text-xs font-medium text-foreground">Title<input required disabled={Boolean(createdDraft)} maxLength={300} className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm font-normal shadow-sm outline-none transition placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 dark:border-white/35 disabled:cursor-not-allowed disabled:opacity-60" value={title} onChange={e=>setTitle(e.target.value)}/></label>
         {projectId&&(scope==="internal"||scope==="client")&&<SharedMasterSelect label="Related record (optional)" value={recordId} disabled={Boolean(createdDraft)} onChange={setRecordId} options={vaultRelatedRecords(records,projectId).filter(r=>isSelectableMasterStatus(r.status)).map(r=>({value:r.id,label:`${r.reference} · ${r.title}`}))}/>}
         <label className="grid gap-1.5 text-xs font-medium text-foreground">Draft template<select disabled={Boolean(createdDraft)} className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm font-normal shadow-sm outline-none transition focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 dark:border-white/35 disabled:cursor-not-allowed disabled:opacity-60" value={draftTemplate||inferredDraftType||""} onChange={e=>setDraftTemplate(e.target.value)}><option value="">Auto-detect from title and related record</option>{Object.keys(DOCUMENT_FORMATS).sort().map(code=><option key={code} value={code}>{lifecycleIntakeTemplates.get(code) || (code === "PROJECT-AUDIT" ? "Project Cycle Audit" : code === "PROJECT-DEPENDENCIES" ? "Project Deliverable Dependencies" : code === "PROJECT-SCHEDULE" ? "Project Timeline and Lead Times" : code === "PROJECT-ASSET-COST" ? "Asset Utilization and Prototype Costs" : code === "PROJECT-BUDGET-VARIANCE" ? "Project Budget vs. Actual" : code)}</option>)}</select></label>
+        {hsiSources.filter(source => source.options.length > 1 || hsiSelections?.[source.kind]).map(source =>
+          <SharedMasterSelect key={source.kind} label={source.label} value={hsiSelections?.[source.kind] || (source.options.some(option => option.value === recordId) ? recordId : "")}
+            disabled={Boolean(createdDraft)} options={source.options} onChange={id => setHsiDesignSelection(previous => ({
+              ...previous, [projectId]: { ...previous[projectId], [source.kind]: id },
+            }))}/>)}
         {!createdDraft && suggestedTemplates.length > 0 && <div className="space-y-1.5 text-xs">
           <p className="font-medium">Draft templates for {selectedStage}</p>
           <div className="flex flex-wrap gap-1.5">

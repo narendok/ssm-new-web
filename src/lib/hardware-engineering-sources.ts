@@ -116,7 +116,7 @@ function sourceKind(type: string): keyof typeof engineeringOriginalTypes | "cali
   if (["fixture drawing", "fixture wiring", "jig wiring", "station wiring"].includes(normalized)) return "fixture";
   if (firmwareReleaseTypes.includes(normalized)) return "firmware";
   if (normalized === "station calibration review") return "calibration";
-  if (["dfmea", "design fmea"].includes(normalized)) return "dfmea";
+  if (["dfmea", "design fmea", "stage evidence · hw_13"].includes(normalized)) return "dfmea";
   if (normalized === "bring-up procedure") return "procedure";
   return undefined;
 }
@@ -165,6 +165,74 @@ export function reviewBringUpSteps(records: readonly AnalysisRecord[], selectedR
 
 export const mcuPinColumns = ["MCU pin", "Net", "Direction", "Active state", "Pull configuration", "Reset state", "Peripheral"] as const;
 export const mcuPinSection = "Reviewed MCU pinout matrix";
+
+export const analogScalingSection = "Reviewed analog input scaling and tolerances";
+export const analogScalingColumns = ["ADC channel", "Input signal", "Divider components and values", "Vref", "Scaling equation", "Worst-case tolerance"] as const;
+export const failSafeSection = "Reviewed DFMEA fail-safe defaults";
+export const failSafeColumns = ["Driver or actuator output", "Boot state", "Brownout state", "Detected fault and safe state", "DFMEA item"] as const;
+
+const hsiReviewTables = [
+  { title: analogScalingSection, columns: analogScalingColumns, kind: "schematic", source: "schematic",
+    key: "analogScalingRows", owner: "EHW / FW" },
+  { title: failSafeSection, columns: failSafeColumns, kind: "dfmea", source: "Hardware DFMEA",
+    key: "failSafeRows", owner: "EHW / FW / QA" },
+] as const;
+
+export type HsiDesignSourceSelections = Partial<Record<(typeof hsiReviewTables)[number]["kind"], string>>;
+
+export function hsiDesignSourceOptions(records: readonly AnalysisRecord[]) {
+  const approved = approvedSources(records);
+  return hsiReviewTables.map(spec => ({
+    kind: spec.kind,
+    label: `Approved ${spec.source}`,
+    options: approved.filter(({kind}) => kind === spec.kind).map(({record,revision}) => ({
+      value: record.id,
+      label: `${record.reference} · Rev ${revision}`,
+    })),
+  }));
+}
+
+export function reviewHsiDesignTables(records: readonly AnalysisRecord[], selectedRecordId?: string, analogRequirement?: { count: number; source: string }, selections?: HsiDesignSourceSelections) {
+  const selected = records.find(record => record.id === selectedRecordId);
+  const approved = approvedSources(records);
+  return hsiReviewTables.map(spec => {
+    const preferredId = selections?.[spec.kind] || (sourceKind(selected?.type ?? "") === spec.kind ? selectedRecordId : undefined);
+    const sources = approved.filter(({record,kind}) => kind === spec.kind &&
+      (!preferredId || record.id === preferredId));
+    const cite = ({record,revision}: (typeof sources)[number]) => `${record.reference} · Rev ${revision} · Record ${record.id}`;
+    const requirement = spec.kind === "schematic" ? analogRequirement : undefined;
+    const block = (reason: string) => ({ title: spec.title, missingFields: [spec.title], rows: [
+      [spec.title, `BLOCKED — ${reason}`, [...sources.map(cite), ...(requirement ? [`INT-0083 · ${requirement.source}`] : []), `Owner ${spec.owner} · Release review pending`].join(" · ")],
+    ] });
+    if (sources.length !== 1) return block(sources.length ? `Select the intended approved ${spec.source} revision`
+      : preferredId ? `Selected ${spec.source} record ${preferredId} is unavailable or awaiting approval` : `No approved ${spec.source} is visible`);
+    const source = sources[0]!;
+    const data = source.record.fields[spec.key]?.trim();
+    if (!data) return block(`Record the reviewed rows or a documented applicability decision on the approved ${spec.source}`);
+    const requiredCount = requirement?.count;
+    const reason = data.match(/^N\/A\s*:\s*(\S.*)$/i)?.[1];
+    if (reason && !/[;|]/.test(reason) && !/^(?:TBD|unknown|pending|none)\b/i.test(reason)) {
+      if (requiredCount) return block(`The locked INT-0083 baseline requires ${requiredCount} analog inputs`);
+      return { title: spec.title, missingFields: [], rows: [[spec.title, `Reviewed not applicable · ${reason}`, cite(source)]] };
+    }
+    const rows: string[][] = [];
+    const identifiers = new Set<string>();
+    for (const [index, line] of data.split(/;|\r?\n/).entries()) {
+      const cells = line.split("|").map(cell => cell.trim());
+      const identifier = cells[0]?.toUpperCase();
+      if (cells.length !== spec.columns.length || !identifier || identifiers.has(identifier) ||
+        cells.some(cell => !cell || /^(?:TBD|unknown|pending|N\/A)$/i.test(cell))) {
+        return block(`Check all required values and the unique ${spec.columns[0]} on row ${index + 1}`);
+      }
+      identifiers.add(identifier);
+      rows.push([cells[0]!, cells.slice(1).map((cell, index) => `${spec.columns[index + 1]}: ${cell}`).join(" · "), cite(source), ...cells]);
+    }
+    if (requiredCount !== undefined && rows.length !== requiredCount) {
+      return block(`The approved schematic has ${rows.length} analog rows; the locked INT-0083 baseline requires ${requiredCount}`);
+    }
+    return { title: spec.title, missingFields: [], rows };
+  });
+}
 
 export function reviewMcuPinout(records: readonly AnalysisRecord[], selectedRecordId?: string) {
   const selected = records.find(record => record.id === selectedRecordId);

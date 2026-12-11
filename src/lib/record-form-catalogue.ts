@@ -13,7 +13,7 @@ export function projectLinkModeForRecordType(
   if ((code === "SAL" && type === "Enquiry") || ["HR", "HROPS", "HR/OPS"].includes(code)) return "none";
   const stageBound = stages.some(stage => stage.department.toUpperCase() === code && stage.exitTypes.includes(type));
   if (stageBound) return "required";
-  if (["Fixture wiring", "Pinout schedule", "Station calibration review", "Bring-up procedure", "Unit test record", "Unit retest"].includes(type)) return "required";
+  if (["Fixture wiring", "Pinout schedule", "DFMEA", "Station calibration review", "Bring-up procedure", "Unit test record", "Unit retest"].includes(type)) return "required";
   if (code === "SAL" && ["Opportunity", "Order", "Handover"].includes(type)) return "optional";
   const spec = recordFormSpec(code);
   const projectField = spec?.fields.find(field => field.key === "projectId" || field.key === "project_id" || field.master === "projects");
@@ -172,7 +172,7 @@ export const formSpecs: Partial<Record<string, RecordFormSpec>> = {
     ],
   },
   ehw: {
-    types: ["PRS", "Hardware tracker", "Schematic", "BOM", "Gerber release", "Fixture wiring", "Pinout schedule", "Bring-up procedure"],
+    types: ["PRS", "Hardware tracker", "Schematic", "BOM", "Gerber release", "Fixture wiring", "Pinout schedule", "DFMEA", "Bring-up procedure"],
     fields: [
       { key: "controlledNumber", label: "Controlled number", required: true },
       { key: "title", label: "Title", required: true },
@@ -377,9 +377,11 @@ export function recordFields(spec: RecordFormSpec, type: string): RecordField[] 
     {key:"calibrationEvidence",label:"Calibration certificates and instrument coverage",required:true},
     {key:"calibrationValidThrough",label:"Earliest calibration expiry (UTC)",kind:"date",required:true},
   ];
+  const failSafeRows = {key:"failSafeRows",label:"DFMEA rows separated by ; — driver or actuator output | boot state | brownout state | detected fault and safe state | DFMEA item. If reviewed as inapplicable, enter N/A: reason."};
   const evidenceStage=type.startsWith('Stage evidence · ')?hardwareStageForRecordType(type):undefined;
   if(evidenceStage)return [{key:'recordStage',label:'Stage · automatic',kind:'text',readOnly:true,automaticValue:evidenceStage.code,automaticLabel:evidenceStage.label},
-    {key:'evidenceSummary',label:'Evidence / draft content',required:true},{key:'sourceReferences',label:'Source references'},{key:'assumptions',label:'Assumptions / unresolved items'}];
+    {key:'evidenceSummary',label:'Evidence / draft content',required:true},{key:'sourceReferences',label:'Source references'},{key:'assumptions',label:'Assumptions / unresolved items'},
+    ...(evidenceStage.code === "HW_13" ? [failSafeRows] : [])];
   const fields = spec.fields
     .filter(field => !["title", "controlledNumber", "projectId"].includes(field.key) && field.master !== "locations")
     .map(field => {
@@ -407,7 +409,9 @@ export function recordFields(spec: RecordFormSpec, type: string): RecordField[] 
     {key:"standbyCurrentBudget",label:"Standby current budget and conditions"},
     {key:"sleepCurrentBudget",label:"Sleep current budget and conditions"},
     {key:"deepSleepCurrentBudget",label:"Deep-sleep current budget and conditions"},
+    {key:"analogScalingRows",label:"Analog rows separated by ; — ADC channel | signal | divider components with values | Vref | scaling equation | worst-case tolerance. If reviewed as inapplicable, enter N/A: reason."},
   ];
+  if (type === "DFMEA" || type === "Design FMEA") return [...fields.filter(field => field.key !== "hwStage"), failSafeRows];
   if (type === "Firmware release" && stage) return [
     ...fields.filter(field=>field.key!=="gate"),
     {key:"recordStage",label:"Stage · automatic",kind:"text",readOnly:true,automaticValue:stage.code,automaticLabel:stage.label},
@@ -432,6 +436,7 @@ export function recordFields(spec: RecordFormSpec, type: string): RecordField[] 
     {key:"wiredInterfaceType",label:"Wired interface on this pinout"},
     {key:"wiredDataRate",label:"Wired data rate with units"},
     {key:"wiredTerminationPreference",label:"Approved termination preference"},
+    {key:"programmingDebugConstraints",label:"Programming/debug connector, interface, levels and access constraints"},
   ];
   if (type === "Fixture wiring") return [...fields,
     {key:"stationRevision",label:"Station revision"}, {key:"jigRevision",label:"Jig revision"},

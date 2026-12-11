@@ -635,6 +635,51 @@ test('saved HSI exports reviewed MCU pins as a Word table and blocks unresolved 
   }
 });
 
+test('HSI restores and exports approved analog and DFMEA tables, and withholds incomplete or conflicting sources', async () => {
+  const { hsiDesignSourceOptions, reviewHsiDesignTables } = await import('../src/lib/hardware-engineering-sources.ts');
+  const { recordFormSpec, recordFieldValues, projectLinkModeForRecordType } = await import('../src/lib/record-form-catalogue.ts');
+  const { buildDraftDocx } = await import('../src/lib/document-draft-docx.ts');
+  const { unzipSync, strFromU8 } = require('fflate');
+  const schematicFields = { revision:'02', analogScalingRows:'ADC1|Input A|R1 30 kΩ, R2 10 kΩ|3.3 V|Vin = 4 × Vadc|±2%' };
+  const dfmeaFields = { revision:'04', evidenceSummary:'Synthetic review', failSafeRows:'OUT1|High-Z|Low|Watchdog timeout → Isolated|DFMEA-1' };
+  const schematic = { id:'sch', reference:'SCH-TEST-01', type:'Schematic', status:'approved',
+    fields:recordFieldValues(recordFormSpec('EHW'), 'Schematic', schematicFields) };
+  const dfmea = { id:'fmea', reference:'DFMEA-TEST-01', type:'Stage evidence · HW_13', status:'approved',
+    fields:recordFieldValues({ ...recordFormSpec('EHW'), types:['Stage evidence · HW_13'] }, 'Stage evidence · HW_13', dfmeaFields) };
+  const reuseDfmea = recordFieldValues(recordFormSpec('EHW'), 'DFMEA', dfmeaFields);
+  assert.equal(projectLinkModeForRecordType('EHW','DFMEA'), 'required');
+  assert.equal(reuseDfmea.failSafeRows, dfmea.fields.failSafeRows);
+  assert.equal(reuseDfmea.recordStage, undefined);
+  const baseline = { count:1, source:'Requirements Rev 2 v8 · Owner EHW' };
+  const design = reviewHsiDesignTables([schematic, dfmea], undefined, baseline);
+  assert.deepEqual(design.flatMap(section => section.missingFields), []);
+  assert.deepEqual(design[0].rows[0].slice(3), ['ADC1','Input A','R1 30 kΩ, R2 10 kΩ','3.3 V','Vin = 4 × Vadc','±2%']);
+  assert.deepEqual(design[1].rows[0].slice(3), ['OUT1','High-Z','Low','Watchdog timeout → Isolated','DFMEA-1']);
+  const restored = restoreDocumentDraftSnapshot({ templateType:'HSI', templateVersion:'2026-12-11.10', releaseStatus:'Unissued', sections:design, missingFields:[] });
+  const files = unzipSync(buildDraftDocx({ documentId:'HSI-TEST-01', title:'TEST HSI', revision:'01' }, restored,
+    { companyName:'TEST', techCenter:'', plantLocation:'', confidentialityNotice:'', complianceFooter:'' }));
+  const body = strFromU8(files['word/document.xml']);
+  assert.match(body, /SCH-TEST-01 · Rev 02 · Record sch.*<w:tbl>.*ADC channel.*Vref.*Worst-case tolerance.*ADC1.*±2%/);
+  assert.match(body, /DFMEA-TEST-01 · Rev 04 · Record fmea.*<w:tbl>.*Boot state.*Brownout state.*Detected fault and safe state.*High-Z.*Watchdog timeout/);
+
+  const [wrongCount, draftDfmea] = reviewHsiDesignTables([schematic,{ ...dfmea, status:'draft' }], undefined, { ...baseline, count:2 });
+  assert.match(wrongCount.rows[0].join(' '), /BLOCKED.*requires 2.*SCH-TEST-01.*INT-0083.*Rev 2 v8/);
+  assert.match(draftDfmea.rows[0].join(' '), /BLOCKED.*No approved Hardware DFMEA.*Owner EHW \/ FW \/ QA/);
+  const analogueRevision = { ...schematic, id:'old-schematic', fields:{ ...schematic.fields, revision:'01' } };
+  assert.match(reviewHsiDesignTables([schematic, analogueRevision])[0].rows[0].join(' '), /BLOCKED.*Select.*Rev 02.*Rev 01/);
+  assert.deepEqual(reviewHsiDesignTables([schematic, analogueRevision], schematic.id, baseline)[0].missingFields, []);
+  const oldRisk = { ...dfmea, id:'old-fmea', fields:{ ...dfmea.fields, revision:'03' } };
+  const competing = [schematic, analogueRevision, dfmea, oldRisk];
+  assert.deepEqual(hsiDesignSourceOptions(competing).map(source => source.options.length), [2, 2]);
+  assert.deepEqual(reviewHsiDesignTables(competing, undefined, baseline, { schematic:schematic.id, dfmea:dfmea.id }).flatMap(section => section.missingFields), []);
+  assert.match(reviewHsiDesignTables(competing, undefined, baseline, { schematic:'withdrawn' })[0].rows[0].join(' '), /Selected schematic record withdrawn is unavailable/);
+  const incomplete = { ...dfmea, fields:{ ...dfmea.fields, failSafeRows:'OUT1|High-Z||Watchdog → Isolated|DFMEA-1' } };
+  assert.match(reviewHsiDesignTables([incomplete])[1].rows[0].join(' '), /BLOCKED.*required values.*row 1/);
+  const noAnalog = { ...schematic, fields:{ ...schematic.fields, analogScalingRows:'N/A: board has no external analogue sensors' } };
+  assert.match(reviewHsiDesignTables([noAnalog], undefined, { ...baseline, count:0 })[0].rows[0][1], /Reviewed not applicable/);
+  assert.match(reviewHsiDesignTables([noAnalog], undefined, baseline)[0].rows[0][1], /BLOCKED/);
+});
+
 test('different document types use different sections without hardware boilerplate in commercial or HR records', () => {
   const invoice = buildDocumentDraft('Commercial Tax Invoice', 'HLPL-SLCT-FIN-INV-01');
   const skills = buildDocumentDraft('Annual Skill Matrix', 'HLPL/F/HR/03');

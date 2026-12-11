@@ -116,7 +116,7 @@ export const DOCUMENT_FORMATS: Record<string, Section[]> = {
   HSI: [
     { title: "Interface baseline", fields: ["hardwareRevision", "firmwareRevision", "interfaceOwners", "pinMap", "signalLevels", "powerDomains", "nominalSupplyVoltage", "minimumOperatingVoltage", "maximumOperatingVoltage", "batteryNominalVoltage", "requiredBackupDuration", "digitalInputCount", "digitalInputSignals", "analogInputCount", "pulseInputCount", "outputCount"] },
     { title: "Power sequencing and current budgets", fields: ["railEnablePins", "powerGoodTiming", "startupSequence", "resetReleaseTiming", "shutdownSequence", "activeCurrentBudget", "standbyCurrentBudget", "sleepCurrentBudget", "deepSleepCurrentBudget", "wakeSources", "maximumWakeLatency"] },
-    { title: "Protocol and verification", fields: ["protocolDefinitions", "timingConstraints", "analogScaling", "failSafeDefaults", "programmingDebugConstraints", "faultHandling", "acceptanceCriteria", "verificationLinks", "changeImpact"] },
+    { title: "Protocol and verification", fields: ["protocolDefinitions", "timingConstraints", "programmingDebugConstraints", "faultHandling", "acceptanceCriteria", "verificationLinks", "changeImpact"] },
   ],
   EOL: [
     { title: "Production test configuration", fields: ["batch", "serialRange", "hardwareRevision", "firmwareRevision", "testRig", "procedureReference", "calibrationEvidence"] },
@@ -286,7 +286,7 @@ export const DOCUMENT_TEMPLATE_VERSION = "2026-11-15.1";
 const revisedHardwareTemplates = new Set(["HSI", "BRINGUP-MATRIX", "STATION-WIRING", "UNIT-EVIDENCE"]);
 
 function documentTemplateVersion(type: string | undefined) {
-  if (type === "HSI") return "2026-12-11.9";
+  if (type === "HSI") return "2026-12-11.10";
   if (type === "BRINGUP-MATRIX") return "2026-12-11.11";
   if (type === "STATION-WIRING") return "2026-12-11.7";
   if (type === "UNIT-EVIDENCE") return "2026-12-11.7";
