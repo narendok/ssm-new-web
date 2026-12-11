@@ -36,9 +36,11 @@ const wiring: readonly Destination[] = [...interfaceTest, ["BRINGUP-MATRIX", 3],
 const networkWiring: readonly Destination[] = [...protocolTest, ["BRINGUP-MATRIX", 3], ["STATION-WIRING", 0]];
 const validation: readonly Destination[] = [["BRINGUP-MATRIX", 2], ["UNIT-EVIDENCE", 0]];
 const handoff: readonly Destination[] = [["HSI", 1], ["BRINGUP-MATRIX", 4]];
+const telemetryVerification: readonly Destination[] = [...protocolTest, ["BRINGUP-MATRIX", 4]];
 const applicationOnly = "Application scope informs engineering review. A hardware test or interface destination requires an explicit technical acceptance criterion.";
 const scopeOnly = "Project context is handled by the project header, approval or planning records.";
 const mappingReview = "Catalogue domain needs a document mapping review.";
+const corridorScopeReview = "Confirm whether corridor deviation is evaluated by the device or by the application before selecting a hardware verification destination.";
 const exactFields: Record<string, string> = {
   nominalSupplyVoltage: "INT-0047",
   minimumOperatingVoltage: "INT-0048",
@@ -53,7 +55,7 @@ const exactFields: Record<string, string> = {
   outputCount: "INT-0104",
 };
 
-const parameterDestinations: Readonly<Record<string, readonly Destination[]>> = {
+const parameterDestinations: Readonly<Record<string, readonly Destination[] | string>> = {
   "INT-0057": protocolTest,
   "INT-0058": protocolTest,
   "INT-0073": wiring,
@@ -67,6 +69,30 @@ const parameterDestinations: Readonly<Record<string, readonly Destination[]>> = 
   "INT-0123": networkWiring,
   "INT-0124": networkWiring,
   "INT-0125": handoff,
+  "INT-0625": telemetryVerification,
+  "INT-0626": corridorScopeReview,
+  "INT-0628": telemetryVerification,
+  "INT-0630": telemetryVerification,
+  "INT-0631": handoff,
+  "INT-0646": telemetryVerification,
+  "INT-0657": telemetryVerification,
+  "INT-0658": telemetryVerification,
+  "INT-0697": handoff,
+  "INT-0699": handoff,
+  "INT-0700": handoff,
+};
+
+// Catalogue titles may include legacy presets. Engineering drafts use the approved value separately.
+const draftParameterLabels: Readonly<Record<string, string>> = {
+  "INT-0625": "On-device polygon geofence capacity",
+  "INT-0626": "Corridor geofence deviation alert and buffer width",
+  "INT-0628": "Simultaneous telemetry delivery to two servers",
+  "INT-0630": "Binary telemetry protocol version and delivery quality of service",
+  "INT-0631": "Secure telemetry ingestion interface",
+  "INT-0646": "Device-to-cloud client authentication contract",
+  "INT-0657": "Deep-sleep heartbeat transmission interval",
+  "INT-0658": "Ignition-on position reporting interval",
+  "INT-0699": "Automotive safety integrity level traceability",
 };
 
 const domainDestinations: Record<string, readonly Destination[] | string> = {
@@ -140,7 +166,7 @@ export function traceHardwareRequirements(sheet: InputSheet, catalogue: readonly
     return destinations.map(({ section }) => ({
       id: entry.id,
       section,
-      field: `${entry.id} · ${entry.name}`,
+      field: `${entry.id} · ${draftParameterLabels[entry.id] ?? entry.name}`,
       value: value || "TBD — owner confirmation required",
       missing: !value,
       owner: parameter.lead,
@@ -175,13 +201,15 @@ export function reviewHardwareRequirementCoverage(sheet: InputSheet, catalogue: 
       : !mapping ? "Master ID missing from the loaded catalogue"
       : mapping.reason || `Used by ${mapping.destinations.map(({template, section}) => `${template} / ${section}`).join("; ")}`;
     const blocker = excluded ? !reason ? `Confirm applicability or document the exclusion` : undefined
-      : !mapping || mapping.reason === mappingReview ? `Confirm catalogue mapping` : undefined;
+      : !mapping || mapping.reason === mappingReview ? `Confirm catalogue mapping`
+      : mapping.reason === corridorScopeReview ? `Confirm device or application ownership` : undefined;
     const owner = parameter.lead || "Project Coordinator";
     const provenance = [
       `Requirements Rev ${sheet.revision} v${sheet.version}`, `Owner ${owner}`,
       entry?.unit && `Unit ${entry.unit}`, entry?.trigger && `Applicability ${entry.trigger}`, saved?.source?.trim(),
     ].filter(Boolean).join(" · ");
-    return [{ id, label: parameter.label, owner, disposition, blocker, provenance, routed: !excluded && sections.length > 0 }];
+    const label = draftParameterLabels[id] ? `${id} · ${draftParameterLabels[id]}` : parameter.label;
+    return [{ id, label, owner, disposition, blocker, provenance, routed: !excluded && sections.length > 0 }];
   });
 }
 

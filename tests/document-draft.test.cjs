@@ -393,10 +393,27 @@ test('master catalogue coverage keeps missing locked values visible in draft pro
   assert.equal(new Set(coverage.map(row => row.id)).size, 699);
   assert.equal(coverage.length, 699);
   assert.ok(coverage.every(row => row.destinations.length || row.reason));
+  assert.equal(coverage.filter(row => row.destinations.length).length, 609);
   const mappings = new Map(coverage.map(row => [row.id, row.destinations]));
   assert.deepEqual(mappings.get('INT-0121').map(row => row.section), ['Protocol and verification', 'Test Parameters']);
   assert.ok(mappings.get('INT-0123').some(row => row.template === 'STATION-WIRING'));
   assert.ok(mappings.get('INT-0122').some(row => row.section === 'Firmware and Jig Handoff'));
+  assert.deepEqual(mappings.get('INT-0657').map(row => row.section), ['Protocol and verification', 'Test Parameters', 'Firmware and Jig Handoff']);
+  assert.deepEqual(mappings.get('INT-0699').map(row => row.section), ['Protocol and verification', 'Firmware and Jig Handoff']);
+  assert.deepEqual(mappings.get('INT-0228'), []);
+  const telemetry = {
+    status:'Approved', project_record_id:'test-project', revision:1, version:7,
+    custom_parameters:['INT-0626','INT-0657'].map(id => ({id, label:`${id} · ${catalogue.find(row => row.id === id).name}`,lead:'FW'})),
+    parameter_values:{'INT-0626':{finalValue:'Review alert ownership'},'INT-0657':{finalValue:'1800 s',source:'Approved synthetic SOR'}},
+  };
+  const heartbeat = traceHardwareRequirements(telemetry,catalogue,'BRINGUP-MATRIX');
+  assert.ok(heartbeat.every(row => row.id === 'INT-0657' && row.value === '1800 s' && !row.field.includes('60 min') && row.source.includes('Rev 1 v7 · Owner FW')));
+  assert.match(hardwareCoverageSections(reviewHardwareRequirementCoverage(telemetry,catalogue,'HSI')).missingFields[0], /INT-0626.*ownership/);
+  const buildWorkbook = (await import('../src/lib/hardware-draft-xlsx.ts')).buildHardwareDraftWorkbook;
+  const {unzipSync,strFromU8}=require('fflate');
+  const workbook = unzipSync(buildWorkbook({templateType:'BRINGUP-MATRIX',releaseStatus:'Unissued',sections:[{title:'Test Parameters',rows:heartbeat.filter(row=>row.section==='Test Parameters').map(row=>[row.field,row.value,row.source])}]}, 'TEST telemetry'));
+  assert.match(strFromU8(workbook['xl/worksheets/sheet3.xml']), /1800 s/);
+  assert.doesNotMatch(strFromU8(workbook['xl/worksheets/sheet3.xml']), /60 min/);
   const supportedSections = new Map(['HSI', 'BRINGUP-MATRIX', 'STATION-WIRING', 'UNIT-EVIDENCE'].map(type => [
     type, new Set(buildDocumentDraft(type, 'TEST', undefined, undefined, type).sections.map(section => section.title)),
   ]));
