@@ -4,6 +4,22 @@ import type { traceHardwareRequirements } from "./hardware-requirement-trace";
 import { engineeringValueKey } from "./engineering-value";
 import { engineeringOriginalTypes, firmwareReleaseTypes, type EngineeringOriginal } from "./engineering-originals";
 
+const nominalVoltageIds = new Set(["INT-0047", "INT-0060"]);
+
+export function nominalToleranceIssue(id: string, nominal: string, limits: string, unit: string) {
+  if (!nominalVoltageIds.has(id) || !nominal) return undefined;
+  const [min, max] = limits.split(" to ");
+  const upper = max?.endsWith(` ${unit}`) ? max.slice(0, -(unit.length + 1)) : undefined;
+  const quantities = [nominal, `${min} ${unit}`, `${upper} ${unit}`].map(value => {
+    const key = engineeringValueKey(value);
+    return key.startsWith("V:") ? Number(key.slice(2)) : NaN;
+  });
+  const [target = NaN, low = NaN, high = NaN] = quantities;
+  if (!quantities.every(Number.isFinite)) return "Confirm comparable nominal voltage and tolerance units";
+  if (target < low || target > high) return `Approved tolerance excludes locked nominal ${nominal}`;
+  return undefined;
+}
+
 export function blockedTestRequirements(sections: readonly { title: string; rows: string[][] }[]) {
   const blocked = new Map<string, string>();
   const testValues = new Map<string, Set<string>>();
@@ -42,29 +58,34 @@ export function approvedTestTolerances(
   trace: ReturnType<typeof traceHardwareRequirements>,
   blockers: ReadonlyMap<string, string> = new Map(),
 ) {
-  const selectedTests = new Map(trace.filter(row => !row.missing && row.section === "Test Parameters").map(row => [row.id, row.unit.trim()]));
+  const selectedTests = new Map(trace.filter(row => !row.missing && row.section === "Test Parameters").map(row => [row.id, row]));
+  const withheld = new Map(blockers);
   const rowsByMasterId = new Map<string, string[][]>();
   for (const record of records) {
     if (!/^(test specification|test limits)$/i.test(record.type.trim()) || !/^(approved|released|frozen)$/i.test(record.status.trim())) continue;
     const f = record.fields;
     const [id = "", min, max, unit, condition, revision] = [f["masterId"], f["minimumTolerance"], f["maximumTolerance"], f["toleranceUnit"], f["testCondition"], f["revision"]].map(value => value?.trim() ?? "");
-    if (!min || !max || !unit || selectedTests.get(id) !== unit || !condition || !revision || f["requirementSheetId"] !== baseline.id || f["requirementVersion"] !== String(baseline.version)) continue;
+    const selected = selectedTests.get(id);
+    if (!min || !max || !unit || !selected || selected.unit.trim() !== unit || !condition || !revision || f["requirementSheetId"] !== baseline.id || f["requirementVersion"] !== String(baseline.version)) continue;
     if (![min, max].every(value => /^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(value) && Number.isFinite(Number(value))) || Number(min) > Number(max)) continue;
     const row = [id, `${min} to ${max} ${unit}`, `${record.reference} · Rev ${revision} · ${record.status} · Record ${record.id} · Condition ${condition}`, unit, condition];
+    const issue = nominalToleranceIssue(id, selected.value, row[1]!, unit);
+    if (issue && !withheld.has(id)) withheld.set(id, issue);
     rowsByMasterId.set(id, [...(rowsByMasterId.get(id) ?? []), row]);
   }
   const missingFields = [...rowsByMasterId].flatMap(([id, rows]) => {
-    const reason = blockers.get(id);
+    const reason = withheld.get(id);
     if (reason) return [`${id} · ${reason} before using approved tolerances`];
     return rows.length > 1 ? [`${id} · resolve multiple approved tolerance records`] : [];
   });
   return {
     title: "Reviewed test tolerances",
-    rows: [...rowsByMasterId].flatMap(([id, rows]) => blockers.has(id) ? [] : rows),
+    rows: [...rowsByMasterId].flatMap(([id, rows]) => withheld.has(id) ? [] : rows),
     missingFields,
     withheldRows: [...rowsByMasterId].flatMap(([id, rows]) => {
-      const reason = blockers.get(id);
-      return reason ? rows.map(([, limits, source]) => [id, `BLOCKED — ${reason} · Proposed limit ${limits}`, source ?? ""]) : [];
+      const reason = withheld.get(id);
+      return reason ? rows.map(([, limits, source]) => [id, `BLOCKED — ${reason} · Proposed limit ${limits}`,
+        `${source ?? ""} · ${selectedTests.get(id)?.source || "Locked requirement"} · Owner QA / EHW · Release review pending`]) : [];
     }),
   };
 }

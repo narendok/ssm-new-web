@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from "fflate";
 import type { PersistedDocumentDraftSnapshot } from "./document-draft";
-import { blockedTestRequirements, jigCircuitColumns, jigCircuitSection } from "./hardware-engineering-sources";
+import { blockedTestRequirements, jigCircuitColumns, jigCircuitSection, nominalToleranceIssue } from "./hardware-engineering-sources";
 
 const sheetNames = ["Procedure", "EOL Setup", "Test Parameters", "Jig Connection Map", "Firmware and Jig Handoff"];
 const matrixHeaders = [
@@ -57,6 +57,15 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
     ...testRows.filter(([field]) => /^INT-\d{4} · /.test(field ?? "")),
     ...(sections.get("Applicable locked master requirements") ?? []),
   ];
+  const withheld = new Set((sections.get("Withheld test tolerances") ?? []).map(([id]) => id));
+  const nominalIssues = new Map<string, string>();
+  for (const [label, value] of traced) {
+    const id = (label ?? "").split(" · ")[0] ?? "";
+    const limits = tolerances.get(id);
+    if (limits?.length !== 1) continue;
+    const issue = nominalToleranceIssue(id, value ?? "", limits[0]?.[1] ?? "", limits[0]?.[3] ?? "");
+    if (issue) nominalIssues.set(id, issue);
+  }
   const files: Record<string, Uint8Array> = {};
   sheetNames.forEach((name, index) => {
     const templateRows = (sections.get(name) ?? [])
@@ -68,9 +77,9 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
       const units = provenance?.match(/(?:^| · )Unit (.+?)(?= · |$)/)?.[1]
         ?? (/^[A-Z]{2,5}$/.test(legacyOwner) && !legacyUnit.startsWith("Owner ") ? legacyUnit : "");
       const matches = tolerances.get(id) ?? [];
-      const blocker = testBlockers.get(id);
+      const blocker = testBlockers.get(id) ?? nominalIssues.get(id) ?? (withheld.has(id) ? "approved tolerance requires review" : undefined);
       const [, limits, limitSource, limitUnit, condition] = matches.length === 1 && !blocker ? matches[0]! : [];
-      const referenceOnly = blocker ? `Reference only — ${blocker.toLowerCase()}`
+      const referenceOnly = blocker ? `Reference only — ${blocker.charAt(0).toLowerCase()}${blocker.slice(1)}`
         : matches.length > 1 ? "Reference only — conflicting approved tolerances" : "Reference only — not a pass/fail limit";
       return [id, snapshot.projectStage ?? "", parts.join(" · "), condition ?? "", value ?? "",
         limits ?? referenceOnly, limitSource ?? "", "", limitUnit ?? units, "", "", "", provenance ?? ""];
@@ -90,6 +99,8 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
             ...(sections.get("Approved engineering sources") ?? []),
             ...(sections.get("Wired interface source comparisons") ?? []),
             ...(sections.get("Withheld test tolerances") ?? []),
+            ...[...nominalIssues].flatMap(([id, issue]) => (tolerances.get(id) ?? []).map(([, limits, source]) =>
+              [id, `BLOCKED — ${issue} · Proposed limit ${limits}`, `${source ?? ""} · Owner QA / EHW · Release review pending`])),
             ...(sections.get("Engineering original file review") ?? []),
             ...(sections.get("Verified reusable PCB evidence") ?? []),
           ] : [])];

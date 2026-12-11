@@ -116,7 +116,7 @@ test('workbook uses an approved exact-baseline tolerance and leaves readings bla
   const { approvedTestTolerances, blockedTestRequirements } = await import('../src/lib/hardware-engineering-sources.ts');
   const { buildHardwareDraftWorkbook } = await import('../src/lib/hardware-draft-xlsx.ts');
   const { unzipSync, strFromU8 } = require('fflate');
-  const trace = [{ id: 'INT-0047', section: 'Test Parameters', unit: 'V', missing: false }];
+  const trace = [{ id: 'INT-0047', section: 'Test Parameters', unit: 'V', missing: false, value:'24000 mV', source:'Requirements Rev 1 v5 · Owner EHW' }];
   const record = { id: 'test-1', reference: 'TEST-LIMIT-01', type: 'Test specification', status: 'approved', fields: {
     masterId: 'INT-0047', minimumTolerance: '23.5', maximumTolerance: '24.5', toleranceUnit: 'V', testCondition: 'Synthetic bench check',
     revision: '02', requirementSheetId: 'sheet-1', requirementVersion: '5',
@@ -133,6 +133,14 @@ test('workbook uses an approved exact-baseline tolerance and leaves readings bla
   const matrixRow = sheet.match(/<row r="\d+">[^]*?<\/row>/g).find(row => row.includes('>INT-0047<'));
   assert.match(matrixRow, /<c r="H\d+"[^>]*><is><t[^>]*><\/t>/);
   assert.match(matrixRow, /<c r="J\d+"[^>]*><is><t[^>]*><\/t>/);
+  const outside = { ...record, fields:{...record.fields,minimumTolerance:'11.5',maximumTolerance:'12.5'} };
+  const incompatible = approvedTestTolerances([outside],baseline,trace);
+  assert.deepEqual(incompatible.rows,[]);
+  assert.match(incompatible.withheldRows[0].join(' '), /excludes locked nominal 24000 mV.*11.5 to 12.5 V.*TEST-LIMIT-01 · Rev 02.*Owner QA \/ EHW/);
+  const staleSection = {title:reviewed.title,rows:[['INT-0047','11.5 to 12.5 V','Approved synthetic limit','V','Synthetic check']]};
+  const staleSheet = strFromU8(unzipSync(buildHardwareDraftWorkbook({ ...snapshot, sections:[snapshot.sections[0],staleSection] },'Synthetic TEST'))['xl/worksheets/sheet3.xml']);
+  assert.match(staleSheet,/Reference only — approved tolerance excludes locked nominal 24 v/i);
+  assert.doesNotMatch(staleSheet,/11.5 to 12.5 V/);
   const conflict = approvedTestTolerances([record, { ...record, id: 'test-2' }], baseline, trace);
   assert.equal(conflict.missingFields.length, 1);
   const conflicted = strFromU8(unzipSync(buildHardwareDraftWorkbook({ ...snapshot, sections: [snapshot.sections[0], conflict] }, 'Synthetic TEST'))['xl/worksheets/sheet3.xml']);
