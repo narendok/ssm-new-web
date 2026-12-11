@@ -134,6 +134,63 @@ function approvedSources(records: readonly AnalysisRecord[]) {
 export const jigCircuitColumns = ["DUT connector", "DUT pin", "Fixture channel", "Signal", "Direction", "Wire color", "Wire gauge", "Connection state"] as const;
 export const jigCircuitSection = "Reviewed jig circuits";
 
+export const stationFixtureTables = [
+  { key:"pogoProbeRows", title:"Reviewed bed-of-nails and pogo map", columns:["Probe","Fixture channel","Board test point","Contact specification"], tab:"Jig Connection Map", channel:1 },
+  { key:"fixtureSwitchRows", title:"Reviewed fixture relay and switch matrix", columns:["Relay or switch","Fixture channel","Normal state","Test state","Safe state","Drawing reference"], tab:"Jig Connection Map", channel:1 },
+  { key:"simulatedLoadRows", title:"Reviewed simulated loads", columns:["Load","Fixture channel","Load type","Approved rating or setting","Source reference"], tab:"EOL Setup", channel:1 },
+  { key:"stationProtectionRows", title:"Reviewed station safety controls", columns:["Control","Device or setting","Trigger","Safe response","Evidence reference"], tab:"EOL Setup", channel:null },
+] as const;
+const requiredStationProtections = ["EMERGENCY STOP","REVERSE POLARITY","CURRENT FOLDBACK"];
+
+export function scopeFixtureRecords(records: readonly AnalysisRecord[], selectedRecordId?: string) {
+  const selected = records.find(record => record.id === selectedRecordId);
+  return sourceKind(selected?.type ?? "") === "fixture"
+    ? records.filter(record => sourceKind(record.type) !== "fixture" || record.id === selectedRecordId)
+    : records;
+}
+
+export function reviewStationFixtureTables(records: readonly AnalysisRecord[], circuitReview: ReturnType<typeof reviewJigCircuits>) {
+  const fixtures = approvedSources(records).filter(({kind}) => kind === "fixture");
+  const cite = ({record,revision}: (typeof fixtures)[number]) => `${record.reference} · Rev ${revision} · Record ${record.id}`;
+  const channels = new Set(circuitReview.rows.filter(row => row.at(-1) === "CONNECTED").map(row => row[5]?.toUpperCase()));
+  return stationFixtureTables.map(spec => {
+    const block = (reason: string) => ({
+      title: spec.title, missingFields: [spec.title], rows: [[spec.title, `BLOCKED — ${reason}`,
+        [...fixtures.map(cite), "Owner EHW / EMF / QA · Release review pending"].join(" · ")]],
+    });
+    if (fixtures.length !== 1) return block(fixtures.length ? "Select the intended approved fixture revision" : "No approved fixture revision is visible");
+    const fixture = fixtures[0]!;
+    const value = fixture.record.fields[spec.key]?.trim();
+    if (!value) return block("Record the reviewed details on the approved fixture revision");
+    const provenance = cite(fixture);
+    const applicability = value.match(/^N\/A\s*:\s*(\S.*)$/i)?.[1];
+    if (spec.channel !== null && applicability && !/[;|]/.test(applicability) && !/^(?:TBD|unknown|pending|none)\b/i.test(applicability)) {
+      return {title:spec.title,missingFields:[],rows:[[spec.title,`Reviewed not applicable · ${applicability}`,provenance]]};
+    }
+    const rows: string[][] = [];
+    const identifiers = new Set<string>();
+    for (const [index,line] of value.split(/;|\r?\n/).entries()) {
+      const cells = line.split("|").map(cell=>cell.trim());
+      const identifier = cells[0]?.toUpperCase();
+      if (cells.length !== spec.columns.length || !identifier || identifiers.has(identifier) ||
+        cells.some(cell=>!cell || /^(?:TBD|unknown|pending|N\/A)(?:\s*:|$)/i.test(cell))) return block(`Confirm the unique item and required details on row ${index+1}`);
+      if (spec.channel !== null) {
+        const channel = cells[spec.channel]!;
+        const localReason = channel.match(/^FIXTURE ONLY:\s*(\S.*)$/i)?.[1];
+        const fixtureOnly = spec.key !== "pogoProbeRows" && localReason && !/^(?:TBD|unknown|pending|none|N\/A)\b/i.test(localReason);
+        if (!fixtureOnly && !channels.has(channel.toUpperCase())) return block(`${identifier} references a channel outside the reviewed connected circuit map · ${channel}`);
+      } else if (!requiredStationProtections.includes(identifier)) return block(`Use a recognized station safety control on row ${index+1}`);
+      identifiers.add(identifier);
+      rows.push([cells[0]!, cells.slice(1).map((cell,i)=>`${spec.columns[i+1]}: ${cell}`).join(" · "), provenance, ...cells]);
+    }
+    if (spec.channel === null) {
+      const missing = requiredStationProtections.filter(control=>!identifiers.has(control));
+      if (missing.length) return block(`Record the required safety controls · ${missing.join(", ")}`);
+    }
+    return {title:spec.title,missingFields:[],rows};
+  });
+}
+
 export const bringUpProcedureSection = "Reviewed bring-up steps";
 export const bringUpProcedureColumns = ["Stage", "Operator action", "Tools", "Preconditions and safety checks", "Expected observation", "Stop and recovery"] as const;
 const bringUpStages = ["Visual / ESD", "Continuity", "Power-up", "Rail check", "Programming", "Functional checks", "Restoration"] as const;

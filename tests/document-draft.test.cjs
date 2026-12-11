@@ -211,6 +211,38 @@ test('approved fixture circuit rows reach the Jig Connection Map as separate col
   }
 });
 
+test('fixture maps and safety controls remain bound to the same approved fixture in Word and the five-tab workbook', async () => {
+  const { reviewJigCircuits, reviewStationFixtureTables, scopeFixtureRecords } = await import('../src/lib/hardware-engineering-sources.ts');
+  const { recordFormSpec, recordFieldValues } = await import('../src/lib/record-form-catalogue.ts');
+  const { buildDraftDocx } = await import('../src/lib/document-draft-docx.ts');
+  const { buildHardwareDraftWorkbook } = await import('../src/lib/hardware-draft-xlsx.ts');
+  const { unzipSync, strFromU8 } = require('fflate');
+  const fixture = {id:'exact',type:'Fixture wiring',reference:'FIX-TEST',status:'approved',fields:recordFieldValues(recordFormSpec('EMF'), 'Fixture wiring', {
+    revision:'05',jigCircuitRows:'J1|1|CH-01|Synthetic input|SENSE|Blue|24 AWG|CONNECTED;J1|2||Reserved||||NC',
+    pogoProbeRows:'P-01|CH-01|TP-05|Synthetic contact',
+    fixtureSwitchRows:'K-02|CH-01|Open|Closed|Open|DWG-TEST',
+    simulatedLoadRows:'L-01|CH-01|Synthetic resistive load|Reviewed 1 kΩ|LOAD-TEST',
+    stationProtectionRows:'EMERGENCY STOP|E1|Button pressed|Isolation|S-1;REVERSE POLARITY|Q1|Reverse input|Isolation|S-2;CURRENT FOLDBACK|PS1|Qualified threshold|Folds back per review|S-3',
+  })};
+  const changed = patch=>({...fixture,fields:{...fixture.fields,...patch}});
+  const selected = scopeFixtureRecords([fixture,{...fixture,id:'other',fields:{...fixture.fields,revision:'04'}}], fixture.id);
+  const review = records => reviewStationFixtureTables(records,reviewJigCircuits(records));
+  const tables = review(selected);
+  assert.deepEqual(tables.flatMap(table=>table.missingFields),[]);
+  const snapshot = {templateType:'STATION-WIRING',templateVersion:'2026-12-12.1',releaseStatus:'Unissued',sections:tables,missingFields:[]};
+  const word = strFromU8(unzipSync(buildDraftDocx({documentId:'SW-01',title:'Fixture',revision:'01'},restoreDocumentDraftSnapshot(snapshot),
+    {companyName:'TEST',techCenter:'',plantLocation:'',confidentialityNotice:'',complianceFooter:''}))['word/document.xml']);
+  assert.match(word,/FIX-TEST · Rev 05.*<w:tbl>.*P-01.*TP-05.*K-02.*L-01.*CURRENT FOLDBACK/);
+  assert.equal((word.match(/<w:tbl>/g) ?? []).length,4);
+  const excel=unzipSync(buildHardwareDraftWorkbook({...snapshot,templateType:'BRINGUP-MATRIX'},'Fixture'));
+  assert.match(strFromU8(excel['xl/worksheets/sheet2.xml']), /L-01.*Reviewed 1 kΩ.*FIX-TEST · Rev 05.*EMERGENCY STOP/);
+  assert.match(strFromU8(excel['xl/worksheets/sheet4.xml']), /P-01.*TP-05.*K-02.*FIX-TEST · Rev 05/);
+  assert.match(review([changed({pogoProbeRows:'P-01|NC-02|TP-05|Synthetic contact'})])[0].rows[0][1],/outside the reviewed connected circuit map/);
+  assert.match(review([changed({stationProtectionRows:'EMERGENCY STOP|E1|Button pressed|Isolation|S-1'})])[3].rows[0][1],/REVERSE POLARITY, CURRENT FOLDBACK/);
+  assert.match(review([changed({fixtureSwitchRows:'N/A: direct wiring without switching'})])[1].rows[0][1],/Reviewed not applicable/);
+  assert.match(review([changed({stationProtectionRows:'N/A: no recorded controls'})])[3].rows[0][1],/^BLOCKED/);
+});
+
 test('Bring-Up exports reviewed procedure steps in gated order and holds incomplete records', async () => {
   const {reviewBringUpSteps}=await import('../src/lib/hardware-engineering-sources.ts');
   const {buildHardwareDraftWorkbook}=await import('../src/lib/hardware-draft-xlsx.ts');

@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from "fflate";
 import type { PrintableDocumentProps, TemplateSettingsProps } from "@/components/DocumentStandardViewer";
 import { supportsDraftDocx, type buildDocumentDraft, type PersistedDocumentDraftSnapshot } from "./document-draft";
-import { analogScalingColumns, analogScalingSection, communicationColumns, communicationSection, failSafeColumns, failSafeSection, jigCircuitColumns, jigCircuitSection, mcuPinColumns, mcuPinSection, programmingInterfaceColumns, programmingInterfaceSection } from "./hardware-engineering-sources";
+import { analogScalingColumns, analogScalingSection, communicationColumns, communicationSection, failSafeColumns, failSafeSection, jigCircuitColumns, jigCircuitSection, mcuPinColumns, mcuPinSection, programmingInterfaceColumns, programmingInterfaceSection, stationFixtureTables } from "./hardware-engineering-sources";
 import { dispatchRestorationColumns, dispatchRestorationSection } from "./hardware-retest-evidence";
 
 const word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -29,7 +29,10 @@ const engineeringTables = {
     { title: programmingInterfaceSection, columns: programmingInterfaceColumns, widths: [950, 1300, 2700, 1900, 2000], sourceLabel: "Reviewed pinout" },
     { title: communicationSection, columns: communicationColumns, widths: [950, 1050, 1400, 1150, 1600, 1150, 1400, 1500, 1500, 1850], sourceLabel: "Reviewed pinout" },
   ],
-  "STATION-WIRING": [{ title: jigCircuitSection, columns: jigCircuitColumns, widths: [1000, 650, 1000, 1700, 1050, 850, 900, 1850], sourceLabel: "Reviewed fixture" }],
+  "STATION-WIRING": [
+    { title: jigCircuitSection, columns: jigCircuitColumns, widths: [1000, 650, 1000, 1700, 1050, 850, 900, 1850], sourceLabel: "Reviewed fixture" },
+    ...stationFixtureTables.map(table=>({ title:table.title, columns:table.columns, widths:table.columns.map(()=>Math.floor(9000/table.columns.length)), sourceLabel:"Reviewed fixture" })),
+  ],
   "UNIT-EVIDENCE": [{ title: dispatchRestorationSection, columns: dispatchRestorationColumns,
     widths: [1600, 1600, 1400, 1400, 2000, 2000, 1000, 2700], sourceLabel: "Reviewed QA dispatch record" }],
 } as const;

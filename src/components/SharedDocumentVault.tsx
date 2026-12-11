@@ -30,7 +30,7 @@ import { buildDocumentDraft, DOCUMENT_FORMATS, draftType, restoreDocumentDraftSn
 import { getProjectInputs } from "@/lib/project-inputs.functions";
 import { getVerifiedProjectPcbRevisions } from "@/lib/lifecycle-workspace.functions";
 import { buildHardwareRetestHistory, mergeHardwareRetestHistory, reviewUnitTestOriginals } from "@/lib/hardware-retest-evidence";
-import { annotateHardwareDraftBlockers, applyHardwareOwnerInputs, approvedTestTolerances, blockedTestRequirements, editableHardwareDraftFields, engineeringOriginalRecordIds, hsiDesignSourceOptions, mergeApprovedEngineeringSources, readHardwareOwnerInputs, reviewBringUpSteps, reviewHsiDesignTables, reviewJigCircuits, reviewMcuPinout, reviewWiredSourceValues, scopeHsiDesignRecords, type HardwareOwnerInput, type HsiDesignSourceSelections } from "@/lib/hardware-engineering-sources";
+import { annotateHardwareDraftBlockers, applyHardwareOwnerInputs, approvedTestTolerances, blockedTestRequirements, editableHardwareDraftFields, engineeringOriginalRecordIds, hsiDesignSourceOptions, mergeApprovedEngineeringSources, readHardwareOwnerInputs, reviewBringUpSteps, reviewHsiDesignTables, reviewJigCircuits, reviewMcuPinout, reviewStationFixtureTables, reviewWiredSourceValues, scopeFixtureRecords, scopeHsiDesignRecords, type HardwareOwnerInput, type HsiDesignSourceSelections } from "@/lib/hardware-engineering-sources";
 import { engineeringOriginalTypes } from "@/lib/engineering-originals";
 import { savedDraftOriginals } from "@/lib/saved-draft-originals";
 import { hardwareCoverageSections, hardwareReuseEvidence, isHardwareRequirementDraft, loadMasterRequirements, mergeHardwareRequirementFields, reviewHardwareRequirementCoverage, traceHardwareRequirements } from "@/lib/hardware-requirement-trace";
@@ -251,8 +251,10 @@ export function SharedDocumentVault({
   const relatedEngineeringRecords=internalHardwareDraft
     ? vaultRelatedRecords([...projects,...engineeringRecords.filter(record=>record.type!=="Project")],projectId,coordinatedProjectByRecord) : [];
   const hsiSelections = hsiDesignSelection[projectId];
+  const usesStationFixture = internalHardwareDraft && (hardwareTemplate === "BRINGUP-MATRIX" || hardwareTemplate === "STATION-WIRING");
   const scopedEngineeringRecords = internalHardwareDraft && hardwareTemplate === "HSI"
-    ? scopeHsiDesignRecords(relatedEngineeringRecords, recordId, hsiSelections) : relatedEngineeringRecords;
+    ? scopeHsiDesignRecords(relatedEngineeringRecords, recordId, hsiSelections)
+    : usesStationFixture ? scopeFixtureRecords(relatedEngineeringRecords, recordId) : relatedEngineeringRecords;
   const retestHistory = hardwareTemplate === "UNIT-EVIDENCE" ? buildHardwareRetestHistory(relatedEngineeringRecords,baseline,recordId) : undefined;
   const originalRecordIds = [...new Set([
     ...engineeringOriginalRecordIds(scopedEngineeringRecords, hardwareTemplate === "BRINGUP-MATRIX"),
@@ -271,9 +273,9 @@ export function SharedDocumentVault({
     originalRecordIds.length>0&&(engineeringOriginals.isPending||engineeringOriginals.isFetching));
   const engineeringDraft = internalHardwareDraft
     ? mergeApprovedEngineeringSources(draft,scopedEngineeringRecords,undefined,engineeringOriginals.data??[]) : draft;
-  const wiringMatrix = internalHardwareDraft && (hardwareTemplate === "BRINGUP-MATRIX" || hardwareTemplate === "STATION-WIRING")
-    ? reviewJigCircuits(relatedEngineeringRecords,recordId)
-    : internalHardwareDraft && hardwareTemplate === "HSI" ? reviewMcuPinout(scopedEngineeringRecords) : undefined;
+  const wiringMatrix = usesStationFixture ? reviewJigCircuits(scopedEngineeringRecords) : undefined;
+  const pinoutMatrix = internalHardwareDraft && hardwareTemplate === "HSI" ? reviewMcuPinout(scopedEngineeringRecords) : undefined;
+  const stationTables = wiringMatrix ? reviewStationFixtureTables(scopedEngineeringRecords, wiringMatrix) : [];
   const procedure = internalHardwareDraft && hardwareTemplate === "BRINGUP-MATRIX" ? reviewBringUpSteps(relatedEngineeringRecords,recordId) : undefined;
   const analogRequirements = trace.filter(row => row.id === "INT-0083" && !row.missing);
   const analogCount = new Set(analogRequirements.map(row => row.value));
@@ -281,7 +283,7 @@ export function SharedDocumentVault({
   const hsiSources = internalHardwareDraft && hardwareTemplate === "HSI" ? hsiDesignSourceOptions(relatedEngineeringRecords) : [];
   const hsiDesignTables = internalHardwareDraft && hardwareTemplate === "HSI"
     ? reviewHsiDesignTables(relatedEngineeringRecords, recordId, count === undefined ? undefined : { count:Number(count), source:analogRequirements[0]!.source }, hsiSelections, trace) : [];
-  const reviewedSections = [wiringMatrix,procedure,...hsiDesignTables].filter(section=>section!==undefined);
+  const reviewedSections = [wiringMatrix,pinoutMatrix,procedure,...stationTables,...hsiDesignTables].filter(section=>section!==undefined);
   const draftWithMatrix = reviewedSections.length ? {
     ...engineeringDraft,
     missingFields:[...engineeringDraft.missingFields,...reviewedSections.flatMap(section=>section.missingFields)],
