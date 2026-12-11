@@ -211,6 +211,24 @@ test('approved fixture circuit rows reach the Jig Connection Map as separate col
   }
 });
 
+test('Bring-Up exports reviewed procedure steps in gated order and holds incomplete records', async () => {
+  const {reviewBringUpSteps}=await import('../src/lib/hardware-engineering-sources.ts');
+  const {buildHardwareDraftWorkbook}=await import('../src/lib/hardware-draft-xlsx.ts');
+  const {unzipSync,strFromU8}=require('fflate');
+  const stages=['Visual / ESD','Continuity','Power-up','Rail check','Programming','Functional checks','Restoration'];
+  const lines=stages.map(stage=>[stage,'Synthetic action','Approved tools','Synthetic preconditions','Expected observation only','Stop and consult review'].join('|'));
+  const record={id:'p',reference:'PROC-01',type:'Bring-up procedure',status:'approved',fields:{revision:'02',bringUpSteps:lines.join(';')}};
+  const reviewed=reviewBringUpSteps([record]);
+  assert.deepEqual(reviewed.rows.map(row=>row[0]),stages);
+  const sheet=strFromU8(unzipSync(buildHardwareDraftWorkbook({templateType:'BRINGUP-MATRIX',releaseStatus:'Unissued',sections:[reviewed]},'Synthetic procedure'))['xl/worksheets/sheet1.xml']);
+  assert.match(sheet,/Power the DUT off.*Operator action.*Preconditions and safety checks.*Expected observation.*Stop and recovery.*PROC-01 · Rev 02/);
+  for(const sources of [[{...record,status:'draft'}],[record,{...record,id:'other'}],[{...record,fields:{...record.fields,bringUpSteps:lines.toReversed().join(';')}}]]){
+    const blocked=reviewBringUpSteps(sources);
+    assert.equal(blocked.missingFields.length,1);
+    assert.match(blocked.rows[0].join(' '),/BLOCKED.*Owner QA \/ EHW \/ EMF/);
+  }
+});
+
 test('reviewed NCR evidence fills linked fields and a failed retest leaves a release blocker', async () => {
   const { buildHardwareRetestHistory, mergeHardwareRetestHistory } = await import('../src/lib/hardware-retest-evidence.ts');
   const record = (id, type, fields) => ({ id, type, reference: id, status: 'approved', fields: { revision: '01', ...fields } });

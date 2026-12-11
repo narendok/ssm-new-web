@@ -13,7 +13,7 @@ export function projectLinkModeForRecordType(
   if ((code === "SAL" && type === "Enquiry") || ["HR", "HROPS", "HR/OPS"].includes(code)) return "none";
   const stageBound = stages.some(stage => stage.department.toUpperCase() === code && stage.exitTypes.includes(type));
   if (stageBound) return "required";
-  if (["Fixture wiring", "Pinout schedule", "Station calibration review", "Unit test record", "Unit retest"].includes(type)) return "required";
+  if (["Fixture wiring", "Pinout schedule", "Station calibration review", "Bring-up procedure", "Unit test record", "Unit retest"].includes(type)) return "required";
   if (code === "SAL" && ["Opportunity", "Order", "Handover"].includes(type)) return "optional";
   const spec = recordFormSpec(code);
   const projectField = spec?.fields.find(field => field.key === "projectId" || field.key === "project_id" || field.master === "projects");
@@ -172,7 +172,7 @@ export const formSpecs: Partial<Record<string, RecordFormSpec>> = {
     ],
   },
   ehw: {
-    types: ["PRS", "Hardware tracker", "Schematic", "BOM", "Gerber release", "Fixture wiring", "Pinout schedule"],
+    types: ["PRS", "Hardware tracker", "Schematic", "BOM", "Gerber release", "Fixture wiring", "Pinout schedule", "Bring-up procedure"],
     fields: [
       { key: "controlledNumber", label: "Controlled number", required: true },
       { key: "title", label: "Title", required: true },
@@ -348,6 +348,14 @@ export function recordFormSpec(department: string, configuredTypes?:string[]): R
 }
 export function recordFields(spec: RecordFormSpec, type: string): RecordField[] {
   const baseSpec=spec.sourceSpec||spec;
+  if (type === "Bring-up procedure") return [
+    {key:"procedureReference",label:"Controlled procedure reference"},
+    {key:"prePowerChecks",label:"Pre-power and isolation checks"},
+    {key:"stopConditions",label:"Stop conditions"},
+    {key:"safeShutdown",label:"Safe shutdown instructions"},
+    {key:"jumperRestoration",label:"Shipping configuration restoration"},
+    {key:"bringUpSteps",label:"Steps separated by ; — stage | action | tools | preconditions | expected observation | stop and recovery. Use Visual / ESD, Continuity, Power-up, Rail check, Programming, Functional checks, Restoration in order.",required:true},
+  ];
   if (type === "Unit test record" || type === "Unit retest") return [
     {key:"serialNumber",label:"Unit serial number",required:true},
     ...(type === "Unit retest" ? [

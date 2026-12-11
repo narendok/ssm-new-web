@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from "fflate";
 import type { PersistedDocumentDraftSnapshot } from "./document-draft";
-import { blockedTestRequirements, jigCircuitColumns, jigCircuitSection, nominalToleranceIssue } from "./hardware-engineering-sources";
+import { blockedTestRequirements, bringUpProcedureColumns, bringUpProcedureSection, jigCircuitColumns, jigCircuitSection, nominalToleranceIssue } from "./hardware-engineering-sources";
 
 const sheetNames = ["Procedure", "EOL Setup", "Test Parameters", "Jig Connection Map", "Firmware and Jig Handoff"];
 const matrixHeaders = [
@@ -47,6 +47,8 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
   const sections = new Map(snapshot.sections.map(({ title, rows }) => [title, rows]));
   const circuitReview = sections.get(jigCircuitSection) ?? [];
   const circuitRows = circuitReview.filter(row => row.length === jigCircuitColumns.length + 3).map(row => [...row.slice(3), row[2] ?? ""]);
+  const procedureReview = sections.get(bringUpProcedureSection) ?? [];
+  const procedureRows = procedureReview.filter(row => row.length === bringUpProcedureColumns.length + 3).map(row => [...row.slice(3), row[2] ?? ""]);
   const testRows = sections.get("Test Parameters") ?? [];
   const testBlockers = blockedTestRequirements(snapshot.sections);
   const tolerances = new Map<string, string[][]>();
@@ -90,8 +92,10 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
         ...templateRows, ...(name === "Jig Connection Map" && circuitReview.length ? [[],
           ...circuitReview.filter(row => row.length === 3),
           [...jigCircuitColumns,"Reviewed fixture revision"], ...circuitRows,
-        ] : []), ...(name === "Procedure" ? (snapshot.missingFields ?? []).map(field =>
-          ["Outstanding review item", field, "Saved draft review register"]) : []), ...(name === "Firmware and Jig Handoff"
+        ] : []), ...(name === "Procedure" ? [
+          ...(procedureRows.length ? [[], [...bringUpProcedureColumns,"Reviewed procedure revision"], ...procedureRows] : procedureReview),
+          ...(snapshot.missingFields ?? []).map(field => ["Outstanding review item", field, "Saved draft review register"]),
+        ] : []), ...(name === "Firmware and Jig Handoff"
         ? [
             ...(sections.get("Requirements source") ?? []),
             ...(sections.get("Unresolved requirement mappings") ?? []),
@@ -106,7 +110,8 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
           ] : [])];
     files[`xl/worksheets/sheet${index + 1}.xml`] = strToU8(sheetXml(rows, name === "Test Parameters"
       ? [35, 24, 44, 28, 28, 40, 35, 20, 14, 36, 16, 23, 64]
-      : name === "Jig Connection Map" ? [33, 40, 45, 26, 20, 20, 18, 20, 64] : [36, 56, 58]));
+      : name === "Jig Connection Map" ? [33, 40, 45, 26, 20, 20, 18, 20, 64]
+      : name === "Procedure" ? [32, 56, 34, 48, 48, 48, 58] : [36, 56, 58]));
   });
   files["xl/workbook.xml"] = strToU8(`<workbook xmlns="${namespace}" xmlns:r="${relationships}"><sheets>${sheetNames.map((name, i) => `<sheet name="${xml(name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`);
   files["xl/_rels/workbook.xml.rels"] = strToU8(`<Relationships xmlns="${packageRelationships}">${sheetNames.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${relationships}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}</Relationships>`);

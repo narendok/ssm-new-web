@@ -103,9 +103,10 @@ const fieldRules: Record<string, readonly string[]> = {
   firmware: ["firmwareRevision", "firmwareBuildDate", "supportedPcbRevision", "programmingInstructions", "commandProtocol", "testModeEntry", "testModeExit", "expectedResponses", "serialLoggingContract"],
   calibration: ["calibrationEvidence"],
   dfmea: ["failSafeDefaults", "faultHandling"],
+  procedure: ["procedureReference", "operatorSequence", "prePowerChecks", "stopConditions", "safeShutdown", "jumperRestoration"],
 };
 
-function sourceKind(type: string): keyof typeof engineeringOriginalTypes | "calibration" | "dfmea" | undefined {
+function sourceKind(type: string): keyof typeof engineeringOriginalTypes | "calibration" | "dfmea" | "procedure" | undefined {
   const normalized = type.trim().toLowerCase();
   if (["schematic", "schematic pdf"].includes(normalized)) return "schematic";
   if (["pinout", "pinout schedule", "connector pinout"].includes(normalized)) return "pinout";
@@ -114,6 +115,7 @@ function sourceKind(type: string): keyof typeof engineeringOriginalTypes | "cali
   if (firmwareReleaseTypes.includes(normalized)) return "firmware";
   if (normalized === "station calibration review") return "calibration";
   if (["dfmea", "design fmea"].includes(normalized)) return "dfmea";
+  if (normalized === "bring-up procedure") return "procedure";
   return undefined;
 }
 
@@ -129,6 +131,35 @@ function approvedSources(records: readonly AnalysisRecord[]) {
 
 export const jigCircuitColumns = ["DUT connector", "DUT pin", "Fixture channel", "Signal", "Direction", "Wire color", "Wire gauge", "Connection state"] as const;
 export const jigCircuitSection = "Reviewed jig circuits";
+
+export const bringUpProcedureSection = "Reviewed bring-up steps";
+export const bringUpProcedureColumns = ["Stage", "Operator action", "Tools", "Preconditions and safety checks", "Expected observation", "Stop and recovery"] as const;
+const bringUpStages = ["Visual / ESD", "Continuity", "Power-up", "Rail check", "Programming", "Functional checks", "Restoration"] as const;
+
+export function reviewBringUpSteps(records: readonly AnalysisRecord[], selectedRecordId?: string) {
+  const selected = records.find(record => record.id === selectedRecordId);
+  const procedures = approvedSources(records).filter(({record,kind}) => kind === "procedure" &&
+    (sourceKind(selected?.type ?? "") !== "procedure" || record.id === selectedRecordId));
+  const cite = ({record,revision}: (typeof procedures)[number]) => `${record.reference} · Rev ${revision} · Record ${record.id}`;
+  const label = "Confirm reviewed bring-up steps";
+  const blocked = (reason: string) => ({title:bringUpProcedureSection,missingFields:[label],rows:[
+    [label, `BLOCKED — ${reason}`, [...procedures.map(cite), "Owner QA / EHW / EMF · Release review pending"].join(" · ")],
+  ]});
+  if (procedures.length !== 1) return blocked(procedures.length ? "Select the intended approved procedure" : "No approved procedure is visible");
+  const procedure = procedures[0]!;
+  const lines = procedure.record.fields["bringUpSteps"]?.trim().split(";") ?? [];
+  if (lines.length !== bringUpStages.length) return blocked("Record each gated bring-up stage in order");
+  const rows: string[][] = [];
+  for (const [index, line] of lines.entries()) {
+    const cells = line.split("|").map(value => value.trim());
+    const stage = bringUpStages[index]!;
+    if (cells.length !== bringUpProcedureColumns.length || cells[0] !== stage || cells.some(value => !value)) {
+      return blocked(`Check the gated stage order and required entries for ${stage}`);
+    }
+    rows.push([stage, cells.slice(1).join(" · "), cite(procedure), ...cells]);
+  }
+  return {title:bringUpProcedureSection,rows,missingFields:[]};
+}
 
 export const mcuPinColumns = ["MCU pin", "Net", "Direction", "Active state", "Pull configuration", "Reset state", "Peripheral"] as const;
 export const mcuPinSection = "Reviewed MCU pinout matrix";
@@ -274,7 +305,7 @@ export function mergeApprovedEngineeringSources<T extends {
   const usableSources = sources.filter(source => source.kind !== "calibration" || calibrationSources.has(source.record.id));
   const inventoryBlockers: string[] = [];
   const inventory = linkedOriginals ? usableSources.flatMap(source => {
-    if (source.kind === "firmware" || source.kind === "calibration" || source.kind === "dfmea") return [];
+    if (source.kind === "firmware" || source.kind === "calibration" || source.kind === "dfmea" || source.kind === "procedure") return [];
     const types: readonly string[] = engineeringOriginalTypes[source.kind];
     const attached = linkedOriginals.filter(file => file.recordId === source.record.id && types.includes(file.documentType));
     const exact = attached.filter(file => file.revision === source.revision);
