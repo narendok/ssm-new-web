@@ -15,7 +15,7 @@ import { getSharedTestWorkspace } from "@/lib/shared-test.functions";
 import { getCoordination } from "./SharedProjectAnalysis";
 import { getSharedVaultDocuments, registerSharedDocument } from "@/lib/shared-vault.functions";
 import { getSharedDepartmentRoleConfiguration } from "@/lib/department-roles.functions";
-import { attachmentRevisionOptions,setVaultDocumentParam,vaultDisplayDocuments,vaultRelatedRecords, type VaultDisplayDocument } from "@/lib/shared-vault";
+import { attachmentRevisionOptions,latestApprovedVaultBaseline,savedDraftBaselineNotice,setVaultDocumentParam,vaultDisplayDocuments,vaultRelatedRecords, type VaultDisplayDocument } from "@/lib/shared-vault";
 import { beginControlledDocumentUpload,completeControlledDocumentUpload,getControlledDocumentDownload,listControlledDocumentFiles,listEngineeringOriginals } from "@/lib/controlled-documents.functions";
 import type { TestMembership } from "@/lib/test-auth.functions";
 import { SharedMasterSelect } from "./SharedMasterSelect";
@@ -202,7 +202,10 @@ export function SharedDocumentVault({
   const readsRequirements = !scopeBlocksDraft && Boolean(hardwareTemplate || intakeTemplate || scheduleTemplate);
   const readInputs = useServerFn(getProjectInputs);
   const readPcbRevisions = useServerFn(getVerifiedProjectPcbRevisions);
-  const baselineQuery = useQuery({queryKey:["project-inputs",membership.organizationId,membership.membershipId],queryFn:()=>readInputs(),enabled:create&&Boolean(readsRequirements&&selectedDraftProject)});
+  const viewBaseline = current?.uploadScope === "internal" ? savedDraft?.requirementBaseline : undefined;
+  const baselineQuery = useQuery({queryKey:["project-inputs",membership.organizationId,membership.membershipId],queryFn:()=>readInputs(),enabled:Boolean(viewBaseline||create&&readsRequirements&&selectedDraftProject)});
+  const baselineNotice = viewBaseline && !baselineQuery.isFetching && (baselineQuery.data || baselineQuery.isError)
+    ? savedDraftBaselineNotice(viewBaseline, baselineQuery.isError ? [] : baselineQuery.data?.sheets ?? []) : undefined;
   const catalogueQuery = useQuery({queryKey:["master-requirement-catalogue"],queryFn:loadMasterRequirements,enabled:create&&readsRequirements,staleTime:Infinity});
   const includeReuseEvidence = Boolean(hardwareTemplate && selectedDraftProject && scope === "internal");
   const reusablePcbQuery = useQuery({
@@ -210,9 +213,8 @@ export function SharedDocumentVault({
     queryFn:()=>readPcbRevisions({data:{projectId}}),
     enabled:create&&includeReuseEvidence,
   });
-  const baseline = readsRequirements && selectedDraftProject ? baselineQuery.data?.sheets
-    .filter(sheet=>sheet.status==="Approved"&&sheet.project_record_id===selectedDraftProject.id)
-    .sort((a,b)=>b.revision-a.revision||b.version-a.version)[0] : undefined;
+  const baseline = readsRequirements && selectedDraftProject
+    ? latestApprovedVaultBaseline(baselineQuery.data?.sheets ?? [], selectedDraftProject.id) : undefined;
   const intakeSheet = intakeTemplate && selectedDraftProject ? baseline ?? baselineQuery.data?.sheets.find(sheet=>sheet.project_record_id===selectedDraftProject.id) : undefined;
   const tracePending = Boolean(readsRequirements && selectedDraftProject && (
     baselineQuery.isPending || baselineQuery.isFetching || catalogueQuery.isPending ||
@@ -499,6 +501,7 @@ export function SharedDocumentVault({
     </div>}
     {current?<div className="space-y-4 rounded-xl border border-border bg-card p-4">
       <div className="flex flex-wrap items-start justify-between gap-2"><div><h2 className="font-semibold">{current.title}</h2><p className="text-xs text-muted-foreground">{current.type} · Draft · Release not recorded</p><p className="text-xs text-muted-foreground">{current.part||current.id}</p></div><div className="flex flex-wrap gap-2">{canImportSor&&<Button size="sm" variant="outline" disabled={busy||files.isPending||!latestOriginal} onClick={()=>void openSorInRequirements()}>{busy?"Reading controlled SOR…":"Extract SOR into Requirements"}</Button>}{savedDraft&&<Button size="sm" variant="outline" onClick={()=>void copyDraftLink()}>Copy draft link</Button>}{printableDraft&&<Button size="sm" variant="outline" onClick={()=>setDraftPreviewOpen(true)}>Preview draft / Save PDF</Button>}{savedDraft?.templateType==="BRINGUP-MATRIX"&&<Button size="sm" variant="outline" onClick={()=>void exportHardwareWorkbook()}>Download draft workbook</Button>}</div></div>
+      {baselineNotice&&<p role="status" className="rounded border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs">{baselineNotice}</p>}
       {canUpload&&current.uploadScope==="internal"&&savedDraft?.projectRecordId&&savedDraft.templateType&&isHardwareRequirementDraft(savedDraft.templateType)&&
         <Button type="button" size="sm" variant="outline" onClick={reviseHardwareDraft}>Create follow-up draft</Button>}
       {savedDraft?.priorDraft&&<p className="text-xs text-muted-foreground">Previous draft · {savedDraft.priorDraft.reference}

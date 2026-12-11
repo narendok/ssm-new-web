@@ -1,6 +1,27 @@
 import type { VaultDocument } from "./shared-vault.functions";
 import type { AnalysisRecord } from "./project-analysis-data";
 import type { PersistedDocumentDraftSnapshot } from "./document-draft";
+import type { InputSheet } from "./project-inputs";
+
+const newerBaselineFirst = (a: Pick<InputSheet,"revision"|"version">, b: Pick<InputSheet,"revision"|"version">) =>
+  b.revision - a.revision || b.version - a.version;
+
+export function latestApprovedVaultBaseline(sheets: readonly InputSheet[], projectId: string) {
+  return sheets.filter(sheet => sheet.project_record_id === projectId && sheet.status === "Approved").sort(newerBaselineFirst)[0];
+}
+
+export function savedDraftBaselineNotice(saved: NonNullable<PersistedDocumentDraftSnapshot["requirementBaseline"]>, sheets: readonly InputSheet[]) {
+  const current = latestApprovedVaultBaseline(sheets, saved.projectRecordId);
+  if (current) {
+    if (current.id === saved.sheetId && current.revision === saved.revision && current.version === saved.version &&
+      current.scope === saved.scope && current.source_record_id === saved.sourceRecordId) return undefined;
+    return `This draft uses a different requirements baseline. The current approved baseline is Rev ${current.revision}, version ${current.version}. Saved values and sources remain as captured.`;
+  }
+  const pending = sheets.filter(sheet => sheet.project_record_id === saved.projectRecordId && sheet.status === "Draft").sort(newerBaselineFirst)[0];
+  return pending
+    ? `Requirements Rev ${pending.revision}, version ${pending.version} are in review. This draft still shows its saved baseline.`
+    : "The current approved baseline could not be confirmed in your requirements access. This draft still shows its saved baseline.";
+}
 
 export type VaultDraftSnapshot=PersistedDocumentDraftSnapshot & {ingestionReview?:{status:string;checksum:string;fileName:string;warnings:string[];fields:{key:string;label:string;value:string;confidence:string;provenance:{sourceFile:string;row?:number;column?:string;line?:number;locator?:string}}[];lineItems:{rowNumber:number;mpn:string;description:string;quantity:number;unitRate:string;total:string;provenance:{sourceFile:string;row?:number;column?:string;line?:number;locator?:string}}[];matches:{project:string;customer:string;supplier:string}}};
 export type VaultDisplayDocument={id:string;title:string;type:string;url:string;cloudDocumentId:string;departmentId?:string|undefined;projectId?:string|undefined;linkedRecordRefs:string[];part:string;revision?:string|undefined;lifecycle:"Draft";classification:string;uploadScope:"common"|"internal"|"client"|"department";autoDraftSnapshot?:VaultDraftSnapshot|undefined};

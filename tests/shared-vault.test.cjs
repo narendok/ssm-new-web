@@ -4,6 +4,18 @@ const {verifyControlledFileBytes}=require('../src/lib/controlled-file-integrity.
 const {savedDraftOriginals}=require('../src/lib/saved-draft-originals.ts');
 const {readVaultDocumentId,setVaultDocumentParam}=require('../src/lib/shared-vault.ts');
 
+test('Vault distinguishes a matching, changed, pending or unavailable saved baseline',()=>{
+  const {savedDraftBaselineNotice}=require('../src/lib/shared-vault.ts');
+  const saved={sheetId:'sheet-a',sourceRecordId:'source-a',projectRecordId:'project-a',scope:'Internal',revision:1,version:4};
+  const exact={id:'sheet-a',source_record_id:'source-a',project_record_id:'project-a',scope:'Internal',revision:1,version:4,status:'Approved'};
+  assert.equal(savedDraftBaselineNotice(saved,[exact,{...exact,revision:100,project_record_id:'different-project'}]),undefined);
+  assert.match(savedDraftBaselineNotice(saved,[exact,{...exact,revision:2,version:8}]),/current approved baseline is Rev 2, version 8/);
+  assert.match(savedDraftBaselineNotice(saved,[{...exact,source_record_id:'different-source'}]),/different requirements baseline/);
+  assert.match(savedDraftBaselineNotice(saved,[{...exact,status:'Draft',revision:2,version:5}]),/Rev 2, version 5 are in review/);
+  assert.match(savedDraftBaselineNotice(saved,[]),/could not be confirmed/);
+  assert.deepEqual(saved,{sheetId:'sheet-a',sourceRecordId:'source-a',projectRecordId:'project-a',scope:'Internal',revision:1,version:4});
+});
+
 test('Vault links carry one canonical document ID and preserve other navigation state',()=>{
   const id='180c64dc-8e65-43c9-ad98-bb027296a942';
   const url=new URL('http://localhost:5181/?signedout=1');
