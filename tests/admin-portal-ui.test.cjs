@@ -175,7 +175,7 @@ test('HR expense entry reuses the shared Finance workspace and theme-aware verif
   assert.match(financeSource, /enabled: Boolean\(selectedRequest\)/, 'the URL identifier alone never triggers activity reads for an unlisted or unauthorized request');
   assert.match(financeSource, /requiredDate: addBusinessCalendarDays\(10\)/, 'new expenses default to ten calendar days from the India business date');
   assert.match(financeSource, /expenseDueCountdown\(item\.data\["requiredDate"\]\)[\s\S]*?expenseDueCountdown\(request\.data\["requiredDate"\]\)/, 'the register and detail header both show required-date countdowns');
-  assert.match(indexSource, /if \(requestedExpenseId\) return "budgets"[\s\S]*?setView\(new URLSearchParams\(window\.location\.search\)\.has\("expenseId"\) \? "budgets" : "queue"\)/, 'a copied link returns an authenticated user to the same canonical detail workspace');
+  assert.match(indexSource, /if \(requestedExpenseId\) return "budgets"[\s\S]*?setView\(linkedDraftId \? "vault" : url\.searchParams\.has\("expenseId"\) \? "budgets" : "queue"\)/, 'a copied expense link returns an authenticated user to the canonical Finance detail, alongside the Vault deep-link route');
 });
 
 test('Smart Upload follows the selected Admin department view while preserving Admin identity', () => {
