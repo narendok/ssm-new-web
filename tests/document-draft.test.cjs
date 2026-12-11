@@ -297,6 +297,10 @@ test('hardware comparisons preserve conflicting locked values and match equivale
   const match = hardwareReuseEvidence([value], [pcb]);
   assert.equal(match.missingFields.length, 0);
   assert.match(match.rows[1].join(' '), /24000 mV · Equivalent to baseline «24 V».*original-pcb-file.*Rev 02.*SOR A/);
+  const missingOriginal = hardwareReuseEvidence([value], [], [pcb]);
+  assert.deepEqual(missingOriginal.missingFields, ['Verify linked reusable PCB original · Shared TEST PCB']);
+  assert.match(missingOriginal.rows[0].join(' '), /BLOCKED.*Expected file original-pcb-file.*Rev 02.*Owner EHW/);
+  assert.doesNotMatch(missingOriginal.rows[0].join(' '), /24000 mV|SHA-256|Exact match/);
   const conflicting = { ...value, value: '12 V', owner: 'QA', source: 'Requirements Rev 1 v5 · SOR B' };
   const conflict = hardwareReuseEvidence([conflicting, value], [pcb]);
   assert.equal(conflict.missingFields.length, 1);

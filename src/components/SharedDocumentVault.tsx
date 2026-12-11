@@ -282,7 +282,9 @@ export function SharedDocumentVault({
     return Boolean(input?.value.trim()) !== Boolean(input?.reference.trim());
   });
   const authoredDraft = ownerFields.length ? applyHardwareOwnerInputs(mappedDraft,ownerInputs) : mappedDraft;
-  const pcbEvidence = hardwareReuseEvidence(trace,includeReuseEvidence ? reusablePcbQuery.data??[] : []);
+  const pcbRevisions = includeReuseEvidence ? reusablePcbQuery.data ?? [] : [];
+  const pcbEvidence = hardwareReuseEvidence(trace, pcbRevisions.filter(asset => asset.status === "verified"),
+    pcbRevisions.filter(asset => asset.status === "unverified"));
   const withPcbEvidence = pcbEvidence.rows.length ? {
     ...authoredDraft,
     missingFields:[...new Set([...authoredDraft.missingFields,...pcbEvidence.missingFields])],

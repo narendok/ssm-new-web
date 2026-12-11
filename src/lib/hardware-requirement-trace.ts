@@ -301,6 +301,7 @@ export function hardwareReuseEvidence(
     assessment: string;
     parameters: Record<string, string>;
   }[],
+  unverified: readonly { id: string; title: string; fileId: string; revision?: string | undefined; assessment: string }[] = [],
 ) {
   const required = new Map<string, (typeof trace)[number][]>();
   for (const row of trace.filter(row => !row.missing)) {
@@ -336,5 +337,11 @@ export function hardwareReuseEvidence(
     });
     return [[`Reusable PCB · ${asset.title}`, asset.assessment, source], ...comparisons];
   });
+  for (const asset of unverified) {
+    const label = `Verify linked reusable PCB original · ${asset.title}`;
+    missingFields.push(label);
+    rows.push([label, "BLOCKED — the linked PCB original could not be verified",
+      [`Asset ${asset.id}`, `Expected file ${asset.fileId}`, asset.revision && `Rev ${asset.revision}`, asset.assessment, "Owner EHW · Release review pending"].filter(Boolean).join(" · ")]);
+  }
   return { title: "Verified reusable PCB evidence", rows, missingFields };
 }

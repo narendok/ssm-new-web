@@ -59,14 +59,17 @@ export const getVerifiedProjectPcbRevisions = createServerFn({ method: "GET" })
       const asset = workspace.assets.find((entry) => entry.id === use.assetRevisionId);
       if (!asset || asset.definition["kind"] !== "PCB") return null;
       const file = workspace.files.find((entry) => entry.id === asset.fileId && entry.documentId === asset.documentId);
-      if (!file) return null;
+      const title = typeof asset.definition["title"] === "string" ? asset.definition["title"] : file?.title || "Linked reusable PCB";
+      const unavailable = { status: "unverified" as const, id: asset.id, title, fileId: asset.fileId, revision: file?.revision, assessment: use.assessment };
+      if (!file || !/^[a-f0-9]{64}$/i.test(file.checksum)) return unavailable;
       const receipt = await (context.supabase as unknown as Rpc).rpc("get_controlled_original_verification", { p_file_id: file.id });
-      if (receipt.error || !receipt.data || typeof receipt.data !== "object" || !("verified" in receipt.data) || receipt.data.verified !== true) return null;
+      if (receipt.error || !z.object({verified:z.literal(true),fileId:z.literal(file.id)}).safeParse(receipt.data).success) return unavailable;
       const parameters = asset.definition["masterParameters"];
       return {
+        status: "verified" as const,
         id: asset.id,
         fileId: file.id,
-        title: typeof asset.definition["title"] === "string" ? asset.definition["title"] : file.title,
+        title,
         revision: file.revision,
         checksum: file.checksum,
         assessment: use.assessment,

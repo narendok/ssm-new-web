@@ -54,6 +54,8 @@ Approved engineering records, the Requirements reuse comparison and the Vault re
 
 The Shared TEST fixture has saved snapshots for all four families and a live workbook download. Fleet OBD Tracker PoC has an HSI draft verified in Vault after reload. Its locked values include 24 V, four digital inputs, and a Tamper signal. The linked PCB revision matches voltage and count, while its Auxiliary signal differs from the approved Tamper requirement. The draft retains the PCB original's file reference, revision and checksum, and records the difference for Hardware review.
 
+A linked PCB whose original cannot be verified remains an EHW release review item. It retains the linked asset and expected file references without comparing parameters from the unverified revision. The Fleet HSI source recheck retrieved the exact Rev 01 file through Hardware Lead access and matched the downloaded SHA-256 against the saved draft. Client Viewer could access neither the snapshot nor the controlled file. [Fleet HSI reuse example](http://127.0.0.1:5181/?vaultDocument=47f488cd-a23f-4abd-90a4-9cd47b03cac3)
+
 In Shared TEST, the Internal Harness Station Wiring draft cites approved schematic and BOM Rev 01. Missing pin details stay unresolved. The Unit Evidence draft preserves a QA-reviewed synthetic FAIL and a separate same-unit PASS against the reviewed NCR. Follow-up drafts link to the previous snapshot and keep previously saved owner notes intact.
 
 Both large-snapshot migrations are applied to `ssm-one-test`. A 23,619-byte draft with 96 synthetic persistence markers reopened on localhost as Hardware Lead after reload. A local round-trip using all 699 Master IDs retained mapped rows and missing-value flags across the four draft families.
