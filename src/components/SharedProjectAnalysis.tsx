@@ -10,6 +10,7 @@ import { isSelectableMasterStatus } from "@/lib/shared-master-options";
 import { getSharedTestWorkspace, mutateSharedTestWorkspace } from "@/lib/shared-test.functions";
 import { departmentCode } from "@/lib/department-scope";
 import { useMutation } from "@tanstack/react-query";
+import { createUuid } from "@/lib/id";
 
 export const getCoordination = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -74,7 +75,7 @@ export function SharedProjectAnalysis({
             expected_updated_at: expectedUpdatedAt ?? task.updated_at,
             ...(changes ?? { status: "Complete" }),
           },
-          requestId: crypto.randomUUID(),
+          requestId: createUuid(),
         },
       });
     },
