@@ -30,7 +30,7 @@ import { buildDocumentDraft, DOCUMENT_FORMATS, draftType, restoreDocumentDraftSn
 import { getProjectInputs } from "@/lib/project-inputs.functions";
 import { getVerifiedProjectPcbRevisions } from "@/lib/lifecycle-workspace.functions";
 import { buildHardwareRetestHistory, mergeHardwareRetestHistory, reviewUnitTestOriginals } from "@/lib/hardware-retest-evidence";
-import { annotateHardwareDraftBlockers, applyHardwareOwnerInputs, approvedTestTolerances, blockedTestRequirements, editableHardwareDraftFields, engineeringOriginalRecordIds, mergeApprovedEngineeringSources, readHardwareOwnerInputs, reviewWiredSourceValues, type HardwareOwnerInput } from "@/lib/hardware-engineering-sources";
+import { annotateHardwareDraftBlockers, applyHardwareOwnerInputs, approvedTestTolerances, blockedTestRequirements, editableHardwareDraftFields, engineeringOriginalRecordIds, mergeApprovedEngineeringSources, readHardwareOwnerInputs, reviewJigCircuits, reviewWiredSourceValues, type HardwareOwnerInput } from "@/lib/hardware-engineering-sources";
 import { engineeringOriginalTypes } from "@/lib/engineering-originals";
 import { savedDraftOriginals } from "@/lib/saved-draft-originals";
 import { hardwareCoverageSections, hardwareReuseEvidence, isHardwareRequirementDraft, loadMasterRequirements, mergeHardwareRequirementFields, reviewHardwareRequirementCoverage, traceHardwareRequirements } from "@/lib/hardware-requirement-trace";
@@ -265,7 +265,14 @@ export function SharedDocumentVault({
     originalRecordIds.length>0&&(engineeringOriginals.isPending||engineeringOriginals.isFetching));
   const engineeringDraft = internalHardwareDraft
     ? mergeApprovedEngineeringSources(draft,relatedEngineeringRecords,undefined,engineeringOriginals.data??[]) : draft;
-  const mappedDraft = trace.length ? mergeHardwareRequirementFields(engineeringDraft,trace) : engineeringDraft;
+  const circuits = internalHardwareDraft && (hardwareTemplate === "BRINGUP-MATRIX" || hardwareTemplate === "STATION-WIRING")
+    ? reviewJigCircuits(relatedEngineeringRecords,recordId) : undefined;
+  const circuitDraft = circuits ? {
+    ...engineeringDraft,
+    missingFields:[...engineeringDraft.missingFields,...circuits.missingFields],
+    sections:[...engineeringDraft.sections,{title:circuits.title,rows:circuits.rows}],
+  } : engineeringDraft;
+  const mappedDraft = trace.length ? mergeHardwareRequirementFields(circuitDraft,trace) : circuitDraft;
   const ownerInputScope = `${scope}:${projectId}:${recordId}:${hardwareTemplate ?? ""}`;
   const ownerInputs = hardwareOwnerInputs[ownerInputScope] ?? {};
   const ownerFields = internalHardwareDraft ? editableHardwareDraftFields(mappedDraft) : [];

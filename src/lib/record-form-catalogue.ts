@@ -412,6 +412,7 @@ export function recordFields(spec: RecordFormSpec, type: string): RecordField[] 
     {key:"fixtureWiring",label:"Fixture interconnect drawing reference"},
     {key:"instrumentList",label:"Required instruments and IDs"},
     {key:"harnessCircuitMap",label:"Harness connections"}, {key:"harnessWireSpecification",label:"Wire colors and gauges"},
+    {key:"jigCircuitRows",label:"Jig rows separated by ; — connector | pin | channel | signal | DRIVE/SENSE/BIDIRECTIONAL/PASSIVE | color | gauge | CONNECTED/NC/DNP. For NC or DNP leave channel, direction, color and gauge empty."},
     {key:"signalDirections",label:"Signal drive and sense directions"}, {key:"ncDnpCircuits",label:"NC and DNP circuits"},
     {key:"benchSupplyRating",label:"Bench supply rating"}, {key:"currentLimitSetting",label:"Approved current limit setting"},
     {key:"relayMatrix",label:"Relay matrix"}, {key:"loadMap",label:"Simulated load specification"},

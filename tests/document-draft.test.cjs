@@ -168,6 +168,32 @@ test('workbook uses an approved exact-baseline tolerance and leaves readings bla
   assert.doesNotMatch(strFromU8(withUnresolved['xl/worksheets/sheet3.xml']), /INT-0999|INT-0048/);
 });
 
+test('approved fixture circuit rows reach the Jig Connection Map as separate columns', async () => {
+  const { reviewJigCircuits } = await import('../src/lib/hardware-engineering-sources.ts');
+  const { buildHardwareDraftWorkbook } = await import('../src/lib/hardware-draft-xlsx.ts');
+  const { unzipSync, strFromU8 } = require('fflate');
+  const fixture = {id:'fixture-id',type:'Fixture wiring',reference:'JIG-TEST-01',status:'approved',fields:{revision:'04',jigCircuitRows:'J1|1|A1|Synthetic sense input|SENSE|Blue|24 AWG|CONNECTED;J1|2||Reserved||||NC;J1|3||Unused option||||DNP'}};
+  const verified = reviewJigCircuits([fixture]);
+  assert.deepEqual(verified.missingFields, []);
+  assert.deepEqual(verified.rows[1].slice(3), ['J1','2','','Reserved','','','','NC']);
+  const snapshot = {templateType:'BRINGUP-MATRIX',releaseStatus:'Unissued',sections:[verified]};
+  const map = strFromU8(unzipSync(buildHardwareDraftWorkbook(snapshot,'Fixture test'))['xl/worksheets/sheet4.xml']);
+  assert.match(map, />Fixture channel<.*>Wire gauge<.*>Reviewed fixture revision</);
+  assert.match(map, /r="C8"[^>]*><is><t[^>]*>A1<.*r="G8"[^>]*><is><t[^>]*>24 AWG</);
+  assert.match(map, />JIG-TEST-01 · Rev 04 · Record fixture-id</);
+  assert.match(map, />NC</);
+  assert.match(map, />DNP</);
+  assert.deepEqual(reviewJigCircuits([fixture,{...fixture,id:'other',reference:'JIG-TEST-02'}],fixture.id).rows,verified.rows);
+  assert.equal(reviewJigCircuits([fixture,{...fixture,id:'other',status:'draft'}],'other').missingFields.length,1);
+  const changed = mapValue => ({...fixture,fields:{...fixture.fields,jigCircuitRows:mapValue}});
+  for (const records of [[{...fixture,status:'draft'}], [fixture,{...fixture,id:'other',reference:'JIG-TEST-02'}], [changed('J1|2|A2|Reserved||||NC')], [changed('J1|2||Reserved||||NC;J1|2||Option||||DNP')]]) {
+    const blocked = reviewJigCircuits(records);
+    assert.equal(blocked.missingFields.length, 1);
+    assert.match(blocked.rows[0][1], /^BLOCKED/);
+    assert.match(blocked.rows[0][2], /Owner EHW \/ EMF/);
+  }
+});
+
 test('reviewed NCR evidence fills linked fields and a failed retest leaves a release blocker', async () => {
   const { buildHardwareRetestHistory, mergeHardwareRetestHistory } = await import('../src/lib/hardware-retest-evidence.ts');
   const record = (id, type, fields) => ({ id, type, reference: id, status: 'approved', fields: { revision: '01', ...fields } });

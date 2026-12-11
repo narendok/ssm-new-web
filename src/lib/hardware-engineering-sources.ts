@@ -106,6 +106,46 @@ function approvedSources(records: readonly AnalysisRecord[]) {
   });
 }
 
+export const jigCircuitColumns = ["DUT connector", "DUT pin", "Fixture channel", "Signal", "Direction", "Wire color", "Wire gauge", "Connection state"] as const;
+export const jigCircuitSection = "Reviewed jig circuits";
+
+export function reviewJigCircuits(records: readonly AnalysisRecord[], selectedRecordId?: string) {
+  const selected = records.find(record => record.id === selectedRecordId);
+  const fixtureId = selected && sourceKind(selected.type) === "fixture" ? selected.id : undefined;
+  const fixtures = approvedSources(records).filter(({record,kind}) => kind === "fixture" && (!fixtureId || record.id === fixtureId));
+  const reviewLabel = "Confirm reviewed jig circuit map";
+  const reviewOwner = "Owner EHW / EMF · Release review pending";
+  const cite = (fixture: (typeof fixtures)[number]) => `${fixture.record.reference} · Rev ${fixture.revision} · Record ${fixture.record.id}`;
+  const block = (reason: string, sources: string[]) => ({
+    title: jigCircuitSection,
+    rows: [[reviewLabel, `BLOCKED — ${reason}`, [...sources, reviewOwner].join(" · ")]],
+    missingFields: [reviewLabel],
+  });
+  if (fixtures.length !== 1) return block(fixtures.length ? "Select the intended approved fixture revision" : "No approved fixture revision is visible", fixtures.map(cite));
+  const fixture = fixtures[0]!;
+  const source = cite(fixture);
+  const map = fixture.record.fields["jigCircuitRows"]?.trim();
+  if (!map) return block("Record the DUT-to-fixture circuit rows on the approved fixture revision", [source]);
+
+  const seen = new Set<string>();
+  const rows: string[][] = [];
+  for (const [index, row] of map.split(";").entries()) {
+    const cells = row.split("|").map(cell => cell.trim());
+    const [connector, pin, channel, signal, direction, color, gauge, state] = cells;
+    const circuit = `${connector?.toUpperCase()}|${pin?.toUpperCase()}`;
+    const connected = state === "CONNECTED";
+    if (cells.length !== jigCircuitColumns.length || !connector || !pin || seen.has(circuit) ||
+      (connected ? !channel || !signal || !direction || !["DRIVE", "SENSE", "BIDIRECTIONAL", "PASSIVE"].includes(direction) || !color || !gauge
+        : (state !== "NC" && state !== "DNP") || Boolean(channel || direction || color || gauge))) {
+      return block(`Check required columns, connection state, and unique DUT pin on row ${index + 1}`, [source]);
+    }
+    seen.add(circuit);
+    const summary = connected ? `${signal} · ${direction} · Fixture ${channel} · ${color} · ${gauge}` : `${state}${signal ? ` · ${signal}` : ""}`;
+    rows.push([`${connector} · ${pin}`, summary, source, ...cells]);
+  }
+  return { title: jigCircuitSection, rows, missingFields: [] };
+}
+
 const wiredFields = [
   {id:"INT-0121",field:"wiredDataRate",kinds:["pinout","firmware"]},
   {id:"INT-0122",field:"wiredMessageDefinition",kinds:["firmware"]},
