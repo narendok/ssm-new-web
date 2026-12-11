@@ -392,6 +392,22 @@ export function recordFields(spec: RecordFormSpec, type: string): RecordField[] 
         : field;
     });
   const stage=hardwareStageForRecordType(type);
+  const powerTimingFields = [
+    {key:"startupSequence",label:"Boot sequence and timing"},
+    {key:"resetReleaseTiming",label:"Reset release timing and conditions"},
+    {key:"shutdownSequence",label:"Shutdown order and timing"},
+    {key:"wakeSources",label:"Wake sources"},
+  ];
+  if (type === "Schematic") return [
+    ...fields,
+    {key:"railEnablePins",label:"Rail enable pins and polarity"},
+    {key:"powerGoodTiming",label:"Power-good timing and conditions"},
+    ...powerTimingFields,
+    {key:"activeCurrentBudget",label:"Active current budget and conditions"},
+    {key:"standbyCurrentBudget",label:"Standby current budget and conditions"},
+    {key:"sleepCurrentBudget",label:"Sleep current budget and conditions"},
+    {key:"deepSleepCurrentBudget",label:"Deep-sleep current budget and conditions"},
+  ];
   if (type === "Firmware release" && stage) return [
     ...fields.filter(field=>field.key!=="gate"),
     {key:"recordStage",label:"Stage · automatic",kind:"text",readOnly:true,automaticValue:stage.code,automaticLabel:stage.label},
@@ -408,6 +424,7 @@ export function recordFields(spec: RecordFormSpec, type: string): RecordField[] 
     {key:"wiredInterfaceType",label:"Wired interface for the release"},
     {key:"wiredDataRate",label:"Wired data rate with units"},
     {key:"wiredMessageDefinition",label:"Message or DBC specification reference"},
+    ...powerTimingFields,
   ];
   if (type === "Pinout schedule") return [...fields,
     {key:"pinMap",label:"Pinout or pinout document reference"},

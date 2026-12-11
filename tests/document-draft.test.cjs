@@ -342,6 +342,25 @@ test('hardware comparisons preserve conflicting locked values and match equivale
   assert.match(conflict.rows[1].join(' '), /conflicting locked values.*12 V.*24 V.*24000 mV.*QA \/ EHW.*SOR B.*SOR A/);
 });
 
+test('HSI power sequencing carries reviewed design values, locked wake source and missing mode limits', async () => {
+  const {mergeApprovedEngineeringSources,annotateHardwareDraftBlockers}=await import('../src/lib/hardware-engineering-sources.ts');
+  const {mergeHardwareRequirementFields}=await import('../src/lib/hardware-requirement-trace.ts');
+  const {recordFields,recordFormSpec}=await import('../src/lib/record-form-catalogue.ts');
+  const draft=buildDocumentDraft('HSI power contract','TEST',undefined,undefined,'HSI');
+  const schematic={id:'schematic',reference:'TEST-SCH',type:'Schematic',status:'approved',fields:{revision:'03',railEnablePins:'Synthetic EN_A',powerGoodTiming:'Synthetic 20 ms',activeCurrentBudget:'Synthetic 42 mA',wakeSources:'Auxiliary'}};
+  const firmware={id:'firmware',reference:'TEST-FW',type:'Firmware release',status:'draft',fields:{revision:'02',deepSleepCurrentBudget:'Synthetic 3 mA'}};
+  const wake={id:'INT-0057',section:'Protocol and verification',field:'INT-0057 · Wake source',value:'Ignition',owner:'FW',source:'Requirements Rev 1 v48 · Owner FW',missing:false};
+  const result=annotateHardwareDraftBlockers(mergeHardwareRequirementFields(mergeApprovedEngineeringSources(draft,[schematic,firmware]),[wake]));
+  const rows=result.sections.find(section=>section.title==='Power sequencing and current budgets').rows;
+  const field=name=>rows.find(row=>row[0]===name);
+  assert.match(field('powerGoodTiming').join(' '),/20 ms.*TEST-SCH · Rev 03/);
+  assert.match(field('wakeSources').join(' '),/BLOCKED.*Auxiliary.*Ignition.*TEST-SCH · Rev 03.*INT-0057/);
+  assert.match(field('deepSleepCurrentBudget').join(' '),/TBD.*Owner EHW \/ FW/);
+  assert.ok(result.missingFields.includes('deepSleepCurrentBudget'));
+  assert.ok(recordFields(recordFormSpec('EHW'),'Schematic').some(item=>item.key==='deepSleepCurrentBudget'));
+  assert.ok(recordFields(recordFormSpec('FW'),'Firmware release').some(item=>item.key==='resetReleaseTiming'));
+});
+
 test('hardware setup and handoff read approved records, and calibration must cover the exact fixture revision', async () => {
   const { mergeApprovedEngineeringSources } = await import('../src/lib/hardware-engineering-sources.ts');
   const { projectLinkModeForRecordType, recordFormSpec, recordFieldValues } = await import('../src/lib/record-form-catalogue.ts');

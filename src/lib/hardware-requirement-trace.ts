@@ -46,6 +46,7 @@ const exactFields: Record<string, string> = {
   minimumOperatingVoltage: "INT-0048",
   maximumOperatingVoltage: "INT-0049",
   maximumWakeLatency: "INT-0058",
+  wakeSources: "INT-0057",
   batteryNominalVoltage: "INT-0060",
   requiredBackupDuration: "INT-0062",
   digitalInputCount: "INT-0072",
