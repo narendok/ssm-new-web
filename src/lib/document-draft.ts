@@ -285,7 +285,7 @@ export const DOCUMENT_TEMPLATE_VERSION = "2026-11-15.1";
 const revisedHardwareTemplates = new Set(["HSI", "BRINGUP-MATRIX", "STATION-WIRING", "UNIT-EVIDENCE"]);
 
 function documentTemplateVersion(type: string | undefined) {
-  if (type === "HSI") return "2026-12-11.7";
+  if (type === "HSI") return "2026-12-11.8";
   if (type === "BRINGUP-MATRIX") return "2026-12-11.9";
   if (type === "STATION-WIRING") return "2026-12-11.7";
   if (type === "UNIT-EVIDENCE") return "2026-12-11.7";
@@ -445,7 +445,7 @@ export function restoreDocumentDraftSnapshot(snapshot: PersistedDocumentDraftSna
   if (!type || !snapshot.templateVersion || snapshot.releaseStatus !== "Unissued" || !Array.isArray(snapshot.sections)) return undefined;
   const sections = snapshot.sections.filter(section =>
     typeof section.title === "string" && Array.isArray(section.rows) && section.rows.every(row => Array.isArray(row) && row.length >= 2 && row.every(value => typeof value === "string"))
-  ).map(section => ({ title: section.title, rows: section.rows.map(row => [row[0] ?? "", row[1] ?? "", row[2] ?? ""]) }));
+  ).map(section => ({ title: section.title, rows: section.rows.map(row => [row[0] ?? "", row[1] ?? "", row[2] ?? "", ...row.slice(3)]) }));
   if (sections.length !== snapshot.sections.length) return undefined;
   if (snapshot.documentBody?.trim()) sections.push({ title: "Saved auto-draft content", rows: [["Draft body", snapshot.documentBody, "Saved unissued template content"]] });
   const isClientDeliverable = CLIENT_DELIVERABLE_TYPES.has(type);

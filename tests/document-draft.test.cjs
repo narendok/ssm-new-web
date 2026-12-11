@@ -539,14 +539,9 @@ test('operational templates resolve from real hub IDs and retain sourced unissue
   assert.equal(report.snapshot.source.fields.measuredRails,'3.27 V');
 });
 
-test('Word rendition preserves draft status and escaped source data in an A4 document', () => {
+test('Word rendition preserves draft status and escaped source data in an A4 document', async () => {
   const { unzipSync, strFromU8 } = require('fflate');
-  const exporterSource = fs.readFileSync(path.resolve(__dirname, '../src/lib/document-draft-docx.ts'), 'utf8');
-  const exporter = ts.transpileModule(exporterSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-  const wordModule = { exports: {} };
-  new Function('module', 'exports', 'require', exporter)(wordModule, wordModule.exports,
-    (name) => name === './document-draft' ? draftModule.exports : require(name));
-  const { buildDraftDocx } = wordModule.exports;
+  const { buildDraftDocx } = await import('../src/lib/document-draft-docx.ts');
   const source = { reference: 'ENQ-TEST', fields: { requirements: 'A & B < 10\nSecond line' } };
   const draft = buildDocumentDraft('Statement of Requirements', 'TEST-SOR-01', source);
   const document = { documentId: 'TEST-SOR-01', title: 'Statement of Requirements', revision: 'Rev 01', project: 'TEST project', stage: 'TG_0' };
@@ -560,6 +555,26 @@ test('Word rendition preserves draft status and escaped source data in an A4 doc
   assert.match(strFromU8(parts['word/header.xml']), /Test &amp; Co/);
   assert.match(strFromU8(parts['word/footer.xml']), /w:instr="PAGE"/);
   assert.throws(() => buildDraftDocx(document, buildDocumentDraft('BOM', 'TEST-BOM-01'), settings), /unavailable/);
+});
+
+test('saved HSI exports reviewed MCU pins as a Word table and blocks unresolved pinout sources', async () => {
+  const {reviewMcuPinout} = await import('../src/lib/hardware-engineering-sources.ts');
+  const {buildDraftDocx} = await import('../src/lib/document-draft-docx.ts');
+  const {unzipSync,strFromU8} = require('fflate');
+  const pinout = {id:'pinout-id',type:'Pinout schedule',reference:'PIN-TEST-01',status:'approved',fields:{revision:'03',mcuPinRows:'PA0|SENSE|ANALOG|N/A|None|High-Z|ADC1;PB1|ENABLE|OUTPUT|High|Pull-down|Low|GPIOB'}};
+  const matrix = reviewMcuPinout([pinout]);
+  assert.deepEqual(matrix.missingFields,[]);
+  const restored = restoreDocumentDraftSnapshot({templateType:'HSI',templateVersion:'v1',releaseStatus:'Unissued',sections:[matrix],missingFields:[]});
+  assert.deepEqual(restored.sections[0].rows[1].slice(3),['PB1','ENABLE','OUTPUT','High','Pull-down','Low','GPIOB']);
+  const parts = unzipSync(buildDraftDocx({documentId:'HSI-01',title:'HSI pin matrix',revision:'Rev 01'},restored,{companyName:'TEST',techCenter:'',plantLocation:'',confidentialityNotice:'',complianceFooter:''}));
+  const body = strFromU8(parts['word/document.xml']);
+  assert.match(body,/PIN-TEST-01 · Rev 03.*<w:tbl>.*<w:tblHeader\/>.*Pull configuration.*Reset state.*PA0.*ADC1.*PB1.*GPIOB/);
+  for(const records of [[{...pinout,status:'draft'}],[pinout,{...pinout,id:'another'}],[{...pinout,fields:{...pinout.fields,mcuPinRows:'PA0|SENSE|ANALOG||None|High-Z|ADC1'}}]]){
+    const blocked = reviewMcuPinout(records);
+    assert.equal(blocked.missingFields.length,1);
+    assert.match(blocked.rows[0][1],/^BLOCKED/);
+    assert.match(blocked.rows[0][2],/Owner EHW \/ FW/);
+  }
 });
 
 test('different document types use different sections without hardware boilerplate in commercial or HR records', () => {

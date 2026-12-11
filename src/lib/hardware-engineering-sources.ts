@@ -109,6 +109,38 @@ function approvedSources(records: readonly AnalysisRecord[]) {
 export const jigCircuitColumns = ["DUT connector", "DUT pin", "Fixture channel", "Signal", "Direction", "Wire color", "Wire gauge", "Connection state"] as const;
 export const jigCircuitSection = "Reviewed jig circuits";
 
+export const mcuPinColumns = ["MCU pin", "Net", "Direction", "Active state", "Pull configuration", "Reset state", "Peripheral"] as const;
+export const mcuPinSection = "Reviewed MCU pinout matrix";
+
+export function reviewMcuPinout(records: readonly AnalysisRecord[], selectedRecordId?: string) {
+  const selected = records.find(record => record.id === selectedRecordId);
+  const pinoutId = selected && sourceKind(selected.type) === "pinout" ? selected.id : undefined;
+  const schedules = approvedSources(records).filter(({record,kind}) => kind === "pinout" && (!pinoutId || record.id === pinoutId));
+  const label = "Confirm reviewed MCU pinout matrix";
+  const cite = (item: (typeof schedules)[number]) => `${item.record.reference} · Rev ${item.revision} · Record ${item.record.id}`;
+  const blocked = (reason: string) => ({title:mcuPinSection,missingFields:[label],rows:[
+    [label, `BLOCKED — ${reason}`, [...schedules.map(cite), "Owner EHW / FW · Release review pending"].join(" · ")],
+  ]});
+  if (schedules.length !== 1) return blocked(schedules.length ? "Select the intended approved pinout schedule" : "No approved pinout schedule is visible");
+  const schedule = schedules[0]!;
+  const data = schedule.record.fields["mcuPinRows"]?.trim();
+  if (!data) return blocked("Record the MCU pin rows on the approved pinout schedule");
+  const source = cite(schedule);
+  const rows: string[][] = [];
+  const seen = new Set<string>();
+  for (const [index, row] of data.split(";").entries()) {
+    const cells = row.split("|").map(cell => cell.trim());
+    const [pin, net, direction, active, pull, reset, peripheral] = cells;
+    if (cells.length !== mcuPinColumns.length || !pin || !net || !direction || !active || !pull || !reset || !peripheral ||
+      seen.has(pin.toUpperCase()) || !["INPUT", "OUTPUT", "BIDIRECTIONAL", "ANALOG", "HIGH-Z", "POWER", "NC"].includes(direction)) {
+      return blocked(`Check required states, direction and unique pin on row ${index + 1}`);
+    }
+    seen.add(pin.toUpperCase());
+    rows.push([pin, `${net} · ${direction} · Active ${active} · Pull ${pull} · Reset ${reset} · Peripheral ${peripheral}`, source, ...cells]);
+  }
+  return {title:mcuPinSection,rows,missingFields:[]};
+}
+
 export function reviewJigCircuits(records: readonly AnalysisRecord[], selectedRecordId?: string) {
   const selected = records.find(record => record.id === selectedRecordId);
   const fixtureId = selected && sourceKind(selected.type) === "fixture" ? selected.id : undefined;

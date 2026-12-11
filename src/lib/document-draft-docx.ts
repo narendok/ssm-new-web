@@ -1,6 +1,7 @@
 import { strToU8, zipSync } from "fflate";
 import type { PrintableDocumentProps, TemplateSettingsProps } from "@/components/DocumentStandardViewer";
 import { supportsDraftDocx, type buildDocumentDraft, type PersistedDocumentDraftSnapshot } from "./document-draft";
+import { mcuPinColumns, mcuPinSection } from "./hardware-engineering-sources";
 
 const word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -19,6 +20,16 @@ function paragraph(value: string, heading = false) {
   return `<w:p><w:r>${heading ? '<w:rPr><w:b/><w:sz w:val="28"/></w:rPr>' : ""}${lines.join("<w:br/>")}</w:r></w:p>`;
 }
 
+function pinoutTable(rows: string[][]) {
+  const widths = [700, 1350, 1200, 1050, 1650, 1250, 1650];
+  const tableRow = (values: readonly string[], header = false) => `<w:tr>${header ? "<w:trPr><w:tblHeader/></w:trPr>" : ""}${values.map(value =>
+    `<w:tc>${paragraph(value)}</w:tc>`).join("")}</w:tr>`;
+  const borders = ["top", "left", "bottom", "right", "insideH", "insideV"].map(side => `<w:${side} w:val="single" w:sz="4" w:color="B8B8B8"/>`).join("");
+  const sources = [...new Set(rows.map(row => row[2]).filter((source): source is string => Boolean(source)))];
+  const grid = `<w:tblGrid>${widths.map(width => `<w:gridCol w:w="${width}"/>`).join("")}</w:tblGrid>`;
+  return `${sources.map(source => paragraph(`Reviewed pinout: ${source}`)).join("")}<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${borders}</w:tblBorders></w:tblPr>${grid}${tableRow(mcuPinColumns,true)}${rows.map(row => tableRow(row.slice(3))).join("")}</w:tbl>`;
+}
+
 export function buildDraftDocx(
   document: PrintableDocumentProps,
   draft: ReturnType<typeof buildDocumentDraft> & { snapshot: Pick<PersistedDocumentDraftSnapshot, "requirementBaseline"> },
@@ -35,10 +46,12 @@ export function buildDraftDocx(
     paragraph(draft.snapshot.classification),
     paragraph(`Source: ${draft.snapshot.source?.reference ?? "No linked source"}`),
     ...(baseline ? [paragraph(`Requirements baseline: Rev ${baseline.revision} · version ${baseline.version} · ${baseline.sheetId}`)] : []),
-    ...draft.sections.flatMap((section) => [
-      paragraph(section.title, true),
-      ...section.rows.map(([field, value, source]) => paragraph(`${field}: ${value ?? ""}${source ? ` (${source})` : ""}`)),
-    ]),
+    ...draft.sections.flatMap((section) => {
+      const reviewedPins = draft.type === "HSI" && section.title === mcuPinSection && section.rows.length > 0 &&
+        section.rows.every(row => row.length === mcuPinColumns.length + 3 && row[2] && row[2] === section.rows[0]?.[2]);
+      return [paragraph(section.title, true), ...(reviewedPins ? [pinoutTable(section.rows)]
+        : section.rows.map(([field, value, source]) => paragraph(`${field}: ${value ?? ""}${source ? ` (${source})` : ""}`)))];
+    }),
     ...(draft.missingFields.length ? [
       paragraph("Outstanding review items", true),
       ...draft.missingFields.map(field => paragraph(field)),
