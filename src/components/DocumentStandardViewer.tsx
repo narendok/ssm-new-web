@@ -14,7 +14,7 @@ import {
   FileCode,
   X,
 } from "lucide-react";
-import { supportsDraftDocx, type buildDocumentDraft, type DraftSource } from "@/lib/document-draft";
+import { supportsDraftDocx, type buildDocumentDraft, type DraftSource, type PersistedDocumentDraftSnapshot } from "@/lib/document-draft";
 import { NativeAttachmentCard } from "./NativeAttachmentCard";
 
 export type PrintableDocumentProps = {
@@ -51,7 +51,7 @@ export function DocumentStandardViewer({
   settingsSourceNotice,
 }: {
   document: PrintableDocumentProps;
-  draft: ReturnType<typeof buildDocumentDraft>;
+  draft: ReturnType<typeof buildDocumentDraft> & { snapshot: Pick<PersistedDocumentDraftSnapshot, "requirementBaseline"> };
   source?: DraftSource | undefined;
   settings: TemplateSettingsProps;
   onClose: () => void;
@@ -81,8 +81,11 @@ export function DocumentStandardViewer({
   };
 
   const formattedDate = document.date || new Date().toISOString().slice(0, 10);
+  const baseline = draft.snapshot.requirementBaseline;
+  const baselineLabel = baseline ? `Rev ${baseline.revision} · version ${baseline.version} · Sheet ${baseline.sheetId}` : undefined;
 
   const copyMarkdown = () => {
+    const cell = (value = "") => value.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
     const md = [
       `# ${document.title}`,
       `**Document ID:** ${document.documentId} | **Rev:** ${document.revision} | **Date:** ${formattedDate}`,
@@ -92,16 +95,18 @@ export function DocumentStandardViewer({
       "---",
       "",
       `### Scope & Source Baseline: ${source?.reference || "None"}`,
+      ...(baselineLabel ? [`**Approved requirements baseline:** ${baselineLabel}`] : []),
       source?.notes ? `> Notes: ${source.notes}\n` : "",
       ...draft.sections.map((sec, idx) =>
         [
           `### ${idx + 1}.0 ${sec.title}`,
           "| Field | Available Information | Source Reference |",
           "| :--- | :--- | :--- |",
-          ...sec.rows.map((row) => `| ${row[0] ?? ""} | ${row[1] ?? ""} | ${row[2] ?? ""} |`),
+          ...sec.rows.map((row) => `| ${cell(row[0])} | ${cell(row[1])} | ${cell(row[2])} |`),
           "",
         ].join("\n")
       ),
+      ...(draft.missingFields.length ? ["### Outstanding review items", ...draft.missingFields.map(field => `- ${cell(field)}`), ""] : []),
       "### Review & Sign-off Ledger",
       `| Role | Name | Status | Date |`,
       `| :--- | :--- | :--- | :--- |`,
@@ -314,6 +319,15 @@ export function DocumentStandardViewer({
               </div>
             </section>
 
+            {draft.missingFields.length > 0 && (
+              <section aria-label="Outstanding review items" className="mt-5 rounded-lg border border-warning/40 p-3 text-xs">
+                <h3 className="font-semibold text-foreground">Outstanding review items</h3>
+                <ul className="mt-2 list-disc space-y-1 pl-4 text-muted-foreground">
+                  {draft.missingFields.map((field, index) => <li key={`${index}-${field}`} className="break-words">{field}</li>)}
+                </ul>
+              </section>
+            )}
+
             {/* TIER 2: SCOPE, BASELINE REFERENCES & NATIVE ATTACHMENTS */}
             <section className="mt-6 border border-border rounded-lg bg-panel p-4 space-y-3">
               <div className="flex items-center justify-between border-b border-border pb-2">
@@ -325,6 +339,8 @@ export function DocumentStandardViewer({
                   Source Ref: {source?.reference || "Direct Entry"}
                 </span>
               </div>
+
+              {baselineLabel && <p className="break-words text-xs text-muted-foreground">Approved requirements baseline · {baselineLabel}</p>}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                 <div>

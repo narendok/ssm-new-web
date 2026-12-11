@@ -1,6 +1,42 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {vaultProjectId,vaultRelatedRecords,attachmentRevisionOptions,vaultDisplayDocuments,parseVaultDraftSnapshot}=require('../src/lib/shared-vault.ts');
 const {verifyControlledFileBytes}=require('../src/lib/controlled-file-integrity.ts');
+const {savedDraftOriginals}=require('../src/lib/saved-draft-originals.ts');
+const {readVaultDocumentId,setVaultDocumentParam}=require('../src/lib/shared-vault.ts');
+
+test('Vault links carry one canonical document ID and preserve other navigation state',()=>{
+  const id='180c64dc-8e65-43c9-ad98-bb027296a942';
+  const url=new URL('http://localhost:5181/?signedout=1');
+  setVaultDocumentParam(url,id.toUpperCase());
+  assert.equal(readVaultDocumentId(url.searchParams),id);
+  assert.equal(url.searchParams.get('signedout'),'1');
+  url.searchParams.append('vaultDocument',id);
+  assert.equal(readVaultDocumentId(url.searchParams),undefined);
+  setVaultDocumentParam(url);
+  assert.equal(url.href,'http://localhost:5181/?signedout=1');
+  assert.equal(readVaultDocumentId(new URLSearchParams({vaultDocument:'not-an-id'})),undefined);
+});
+
+test('saved hardware drafts expose only unambiguous verified original references',()=>{
+  const id=n=>`20000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
+  const digest='a'.repeat(64);
+  const attached=(file,doc,sha=digest)=>` · File ${id(file)} · Document ${id(doc)} · Rev 02 · SHA-256 ${sha}`;
+  const schematic=['Original · SCH-1','bench.sch · Verified original',`SCH-1 · approved${attached(1,20)}`];
+  const snapshot={templateType:'BRINGUP-MATRIX',sections:[
+    {title:'Engineering original file review',rows:[schematic,['Original · BOM-1','BLOCKED — Wrong revision',`BOM-1${attached(2,21)}`]]},
+    {title:'Firmware and Jig Handoff',rows:[['firmwareOriginal','fixture.bin',`FW-1${attached(3,22)} · Verified original`]]},
+    {title:'Verified reusable PCB evidence',rows:[['Reusable PCB · Controller','For reuse',`Asset ${id(30)} · File ${id(4)} · Rev 01 · SHA-256 ${digest}`]]},
+    {title:'Test Parameters',rows:[
+      ['INT-0047 · Supply','24 V',`Requirements Rev 1 v2 · Vault document ${id(23)} · File ${id(5)} · Rev 01 · SHA-256 ${digest} · SOR (System Voltage, L2) · sample.txt · Customer Requirements`],
+      ['INT-0048 · Supply','12 V',`Requirements Rev 1 v2 · Vault document ${id(25)} · File ${id(7)} · Rev 01 · SHA-256 ${digest}0 · SOR (System Voltage, L3)`],
+    ]},
+    {title:'Owner notes',rows:[['Note','Untrusted',`Copied evidence${attached(6,24)}`]]},
+  ]};
+  assert.deepEqual(savedDraftOriginals(snapshot).map(({fileId})=>fileId),[id(1),id(3),id(4),id(5)]);
+  snapshot.sections[0].rows.push(['Original · Conflict','same.sch · Verified original',`SCH-1${attached(1,20,'b'.repeat(64))}`]);
+  assert.ok(!savedDraftOriginals(snapshot).some(original=>original.fileId===id(1)));
+  assert.deepEqual(savedDraftOriginals({...snapshot,templateType:'QUO'}),[]);
+});
 test('Vault uses explicit canonical project links, never filenames or approval guesses',()=>{
   const projects=[{id:'p',reference:'HLPL-P-01',type:'Project',fields:{}}];
   const doc={id:'d',title:'HLPL-P-01 approved certificate.pdf',metadata:{},document_type:'Certificate',department_id:'qa',record_id:null};
@@ -16,7 +52,26 @@ test('Vault uses explicit canonical project links, never filenames or approval g
   const unrelated={id:'u',reference:'REC-02',title:'Unlinked record',type:'Drawing',status:'Draft',fields:{project_id:'elsewhere'}};
   assert.deepEqual(vaultRelatedRecords([...projects,source,task,unrelated],'p').map(record=>record.id),['r']);
   assert.deepEqual(vaultRelatedRecords([...projects,source],'missing'),[]);
+  const other = {...projects[0],id:'another',reference:'HLPL-P-02'};
+  const coordinationOnly = {...source,id:'linked',fields:{}};
+  const records = [...projects,other,source,coordinationOnly];
+  assert.deepEqual(vaultRelatedRecords(records,'p',new Map([['r',['HLPL-P-01']],['linked',['p']]])).map(record=>record.id),['r','linked']);
+  assert.deepEqual(vaultRelatedRecords(records,'p',new Map([['r',['another']],['linked',['p','another']]])),[]);
   assert.deepEqual(attachmentRevisionOptions([{revision:'02'},{revision:'01'},{revision:'02'},{revision:'invalid'}]),['01','02','03']);
+});
+test('Unit Evidence links only one verified file at the cited test run revision', async () => {
+  const { reviewUnitTestOriginals } = await import('../src/lib/hardware-retest-evidence.ts');
+  const run = {id:'run-01',reference:'RUN-01',fields:{revision:'02'}};
+  const original = {recordId:run.id, documentId:'20000000-0000-4000-8000-000000000020',fileId:'20000000-0000-4000-8000-000000000001',revision:'02',name:'run.log',documentType:'Unit test evidence',checksum:'a'.repeat(64),verified:true};
+  const review = files => reviewUnitTestOriginals([run],files);
+  const saved = files => savedDraftOriginals({templateType:'UNIT-EVIDENCE',sections:[review(files)]});
+  assert.equal(saved([original])[0].fileId, original.fileId);
+  assert.deepEqual(review([original]).missingFields, []);
+  for (const files of [[{...original,revision:'01'}], [{...original,verified:false}], [{...original,recordId:'different-run'}], [original,{...original,fileId:'20000000-0000-4000-8000-000000000009'}]]) {
+    assert.match(review(files).rows[0][1], /^BLOCKED/);
+    assert.match(review(files).rows[0][2], /Owner EMF \/ QA/);
+    assert.deepEqual(saved(files), []);
+  }
 });
 test('Private upload completion rejects altered content even with equal byte length',async()=>{
   const bytes=new TextEncoder().encode('test').buffer;

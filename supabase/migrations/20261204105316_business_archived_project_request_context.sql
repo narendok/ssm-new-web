@@ -5,27 +5,25 @@ DO $migration$
 DECLARE
   definition text := pg_get_functiondef('public.get_shared_test_workspace()'::regprocedure);
   marker constant text := $marker$AND EXISTS (
-       SELECT 1 FROM operational_records linked
-       WHERE linked.organization_id=a.organization_id AND linked.archived_at IS NULL
-         AND private.shared_test_record_visible(linked.id)
-         AND (
-           linked.fields->>'projectId'=p.id::text OR linked.fields->>'project_id'=p.id::text
-           OR linked.fields->>'linkedProjectId'=p.id::text OR linked.fields->>'project'=p.id::text
-           OR linked.fields->>'projectCode'=p.reference OR linked.fields->>'project_code'=p.reference
-           OR linked.fields->>'projectReference'=p.reference
-         )
-     )$marker$;
+          SELECT 1 FROM visible_records linked
+          WHERE linked.fields->>'projectId' = p.id::text
+            OR linked.fields->>'project_id' = p.id::text
+            OR linked.fields->>'linkedProjectId' = p.id::text
+            OR linked.fields->>'project' = p.id::text
+            OR linked.fields->>'projectCode' = p.reference
+            OR linked.fields->>'project_code' = p.reference
+            OR linked.fields->>'projectReference' = p.reference
+        )$marker$;
   replacement constant text := $replacement$AND (
        EXISTS (
-         SELECT 1 FROM operational_records linked
-         WHERE linked.organization_id=a.organization_id AND linked.archived_at IS NULL
-           AND private.shared_test_record_visible(linked.id)
-           AND (
-             linked.fields->>'projectId'=p.id::text OR linked.fields->>'project_id'=p.id::text
-             OR linked.fields->>'linkedProjectId'=p.id::text OR linked.fields->>'project'=p.id::text
-             OR linked.fields->>'projectCode'=p.reference OR linked.fields->>'project_code'=p.reference
-             OR linked.fields->>'projectReference'=p.reference
-           )
+         SELECT 1 FROM visible_records linked
+         WHERE linked.fields->>'projectId' = p.id::text
+           OR linked.fields->>'project_id' = p.id::text
+           OR linked.fields->>'linkedProjectId' = p.id::text
+           OR linked.fields->>'project' = p.id::text
+           OR linked.fields->>'projectCode' = p.reference
+           OR linked.fields->>'project_code' = p.reference
+           OR linked.fields->>'projectReference' = p.reference
        )
        OR EXISTS (
          SELECT 1 FROM business_items linked

@@ -47,6 +47,37 @@ interface Rpc {
     args?: Record<string, Json>,
   ): Promise<{ data: unknown; error: { message: string } | null }>;
 }
+export const getVerifiedProjectPcbRevisions = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ projectId: z.string().uuid() }))
+  .handler(async ({ context, data }) => {
+    const result = await (context.supabase as unknown as Rpc).rpc("get_lifecycle_workspace");
+    if (result.error) throw Error(result.error.message);
+    const workspace = snapshot.parse(result.data);
+    const links = workspace.uses.filter((use) => use.projectId === data.projectId);
+    const revisions = await Promise.all(links.map(async (use) => {
+      const asset = workspace.assets.find((entry) => entry.id === use.assetRevisionId);
+      if (!asset || asset.definition["kind"] !== "PCB") return null;
+      const file = workspace.files.find((entry) => entry.id === asset.fileId && entry.documentId === asset.documentId);
+      if (!file) return null;
+      const receipt = await (context.supabase as unknown as Rpc).rpc("get_controlled_original_verification", { p_file_id: file.id });
+      if (receipt.error || !receipt.data || typeof receipt.data !== "object" || !("verified" in receipt.data) || receipt.data.verified !== true) return null;
+      const parameters = asset.definition["masterParameters"];
+      return {
+        id: asset.id,
+        fileId: file.id,
+        title: typeof asset.definition["title"] === "string" ? asset.definition["title"] : file.title,
+        revision: file.revision,
+        checksum: file.checksum,
+        assessment: use.assessment,
+        parameters: parameters && typeof parameters === "object" && !Array.isArray(parameters)
+          ? Object.fromEntries(Object.entries(parameters).filter((entry): entry is [string, string] => /^INT-\d{4}$/.test(entry[0]) && typeof entry[1] === "string"))
+          : {},
+      };
+    }));
+    return revisions.filter((revision): revision is NonNullable<typeof revision> => revision !== null);
+  });
+
 export const setProjectCertificationScope = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((data) =>
@@ -206,6 +237,10 @@ export const mutateLifecycleWorkspace = createServerFn({ method: "POST" })
     )
       throw Error("Invalid lifecycle definition.");
     if (data.action === "publish_asset") {
+      const definition = z.object({
+        masterParameters: z.record(z.string().regex(/^INT-\d{4}$/), z.string().trim().min(1).max(2000)).optional(),
+      }).passthrough().parse(data.payload["definition"]);
+      if (Object.keys(definition.masterParameters ?? {}).length > 699) throw Error("Too many master parameters for one reusable revision.");
       const fileId = z.string().uuid().parse(data.payload["fileId"]);
       const { data: file, error } = await context.supabase
         .from("controlled_document_files")

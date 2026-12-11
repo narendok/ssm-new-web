@@ -1,6 +1,7 @@
 import { ProjectMasterSpecSheet } from './ProjectMasterSpecSheet';
-import { readLifecycleBaseline, projectLifecycleStages, recordedStageOmissions } from '@/lib/lifecycle-baseline';
+import { readLifecycleBaseline, projectLifecycleStages, recordedStageOmissions, defaultLifecycleRevision, COMPANY_PHASES } from '@/lib/lifecycle-baseline';
 import { ProjectLifecycleConfiguration } from './ProjectLifecycleConfiguration';
+import { ProjectLifecycleGantt } from './ProjectAnalysisOverview';
 import { getProjectInputs, type InputSnapshot } from '@/lib/project-inputs.functions';
 import { SharedMasterSelect } from "@/components/SharedMasterSelect";
 import { Button } from "@/components/ui/button";
@@ -95,6 +96,7 @@ type Props = {
   onOpenRecords?: (()=>void) | undefined;
   onOpenDocument: (id: string) => void;
   onUpdateTask: (id: string, patch: Partial<TaskRecord>, action: string) => boolean | void | Promise<boolean | void>;
+  stageTaskAssignees?: (id: string) => TeamMember[] | undefined;
   onCreateTask: (task: {
     title: string;
     priority: TaskRecord["priority"];
@@ -133,7 +135,8 @@ export function DepartmentProjectWorkspace(props: Props) {
     ...sharedDocs.filter((sd) => !props.documents.some((d) => d.id === sd.id || d.title === sd.title)),
   ];
   const isSalesDept = departmentCode.toUpperCase() === "SAL";
-  const canOpenProjectInputs = ["SAL", "EHW", "FW", "SW", "MECH"].includes(departmentCode.toUpperCase());
+  const canOpenProjectInputs = departmentCode.toUpperCase() === "SAL" ||
+    Boolean(props.sharedTestMembership && !props.sharedTestMembership.isClient && ["admin", "department_lead"].includes(props.sharedTestMembership.role));
   const canOpenReusableAssets = departmentOwnsReusableDesignAssets(departmentCode);
   const initialWorkspaceTab = props.initialTab === "team"
     ? "overview"
@@ -148,6 +151,9 @@ export function DepartmentProjectWorkspace(props: Props) {
     }
   }, [props.initialTab]);
   const [recordSearch, setRecordSearch] = useState(props.recordTypeFilter ?? "");
+  const [stageWork, setStageWork] = useState<{ projectId: string; code: string } | null>(null);
+  const [stageTaskSaving, setStageTaskSaving] = useState<string | null>(null);
+  const [stageTaskMessage, setStageTaskMessage] = useState("");
   const [projectSearch, setProjectSearch] = useState("");
   useEffect(() => {
     setRecordSearch(props.recordTypeFilter ?? "");
@@ -167,13 +173,15 @@ export function DepartmentProjectWorkspace(props: Props) {
   const [quickTaskDueDate, setQuickTaskDueDate] = useState("");
   const [quickTaskSaving, setQuickTaskSaving] = useState(false);
   const [quickTaskError, setQuickTaskError] = useState("");
+  const [walkthroughPhaseCode, setWalkthroughPhaseCode] = useState("");
+  const [walkthroughStageCode, setWalkthroughStageCode] = useState("");
 
   const project = projects.find((item) => item.reference === projectScope || item.id === projectScope);
   const quickSelectedProject = projects.find((item) => item.id === quickTaskProject || item.reference === quickTaskProject);
   const quickSelectedTrack = quickSelectedProject ? getRecordedProjectTrack(quickSelectedProject.fields) : null;
   const quickStageOptions = quickSelectedTrack ? getApplicableStagesForTrack(quickSelectedTrack) : [];
   const quickCurrentStage = quickSelectedProject?.fields["currentStage"] || quickSelectedProject?.fields["lifecycleStage"] || quickSelectedProject?.fields["stage"] || "";
-  const openProjectInputs=()=>props.onOpenInputs?.(project?.fields['sourceOpportunityId'] || project?.id);
+  const openProjectInputs=()=>props.onOpenInputs?.(project?.id);
   let inputSnapshot:InputSnapshot|undefined=inputSheets.data;
   if(!props.sharedTestMembership && typeof window!=='undefined'){
     try{const saved=JSON.parse(localStorage.getItem('ssm:demo-project-input-sheets:v1')||'null') as InputSnapshot|null;if(saved&&Array.isArray(saved.sheets)&&Array.isArray(saved.events))inputSnapshot=saved;}catch{/* Absent local draft data stays absent. */}
@@ -236,6 +244,14 @@ export function DepartmentProjectWorkspace(props: Props) {
     });
     return state.stages;
   }, [project, track, completedStageCodes, currentStageCode]);
+  const lifecycleDefinitions = React.useMemo(
+    () => readLifecycleBaseline(project?.fields["lifecycleBaseline"]) || defaultLifecycleRevision(),
+    [project?.id, project?.fields["lifecycleBaseline"]],
+  );
+  const lifecycleDefinitionByCode = React.useMemo(
+    () => new Map(lifecycleDefinitions.stages.map(stage => [stage.code, stage])),
+    [lifecycleDefinitions],
+  );
   const all = projectScope === "all" || activeTab === "dashboard";
   const records = all ? props.records : recordsForProject(props.records, project);
   const documents = (all ? workspaceDocuments : project ? documentsForProject(workspaceDocuments, records, project) : []).filter(document => matchesWorkspaceDocument(document, props.recordTypeFilter));
@@ -275,6 +291,15 @@ export function DepartmentProjectWorkspace(props: Props) {
   const portfolioPendingApprovals = props.approvals.filter((approval) => approval.outcome === "Pending");
   const projectScopedRecords = project ? recordsForProject(props.records, project).filter((record) => record.id !== project.id && record.status !== "Archived") : [];
   const projectTasks = projectScopedRecords.filter((record) => record.type === "Task");
+  const stageWorkCode = project && stageWork?.projectId === project.id ? stageWork.code : "";
+  const stageWorkMatches = (record: TaskRecord) =>
+    ["stageCode", "stage_code", "recordStage", "lifecycleStage", "stage"].some(
+      (key) => record.fields[key]?.trim().toUpperCase() === stageWorkCode.toUpperCase(),
+    );
+  const openStageWork = (code: string) => {
+    if (!project) return;
+    setStageWork({ projectId: project.id, code });
+  };
   const projectOpenTasks = projectTasks.filter((task) => !["completed", "cancelled"].includes(task.status.toLowerCase()));
   const projectPendingApprovals = approvals.filter((approval) => approval.outcome === "Pending");
   const lifecycleCompletedCount = projectLifecycleState?.filter((stage) => stage.status === "completed").length ?? 0;
@@ -282,12 +307,35 @@ export function DepartmentProjectWorkspace(props: Props) {
   const lifecyclePhases = React.useMemo(() => {
     const phases = new Map<string, typeof projectLifecycleState>();
     for (const stage of projectLifecycleState || []) {
-      const rows = phases.get(stage.phaseCode) || [];
+      const phase = lifecycleDefinitionByCode.get(stage.stageCode)?.phase || stage.phaseCode;
+      const rows = phases.get(phase) || [];
       rows.push(stage);
-      phases.set(stage.phaseCode, rows);
+      phases.set(phase, rows);
     }
-    return [...phases.entries()];
-  }, [projectLifecycleState]);
+    return [...phases.entries()].sort(([a], [b]) => {
+      const ai = COMPANY_PHASES.findIndex(([code]) => code === a);
+      const bi = COMPANY_PHASES.findIndex(([code]) => code === b);
+      if (ai < 0) return bi < 0 ? a.localeCompare(b) : 1;
+      if (bi < 0) return -1;
+      return ai - bi;
+    });
+  }, [project?.id, projectLifecycleState, lifecycleDefinitionByCode]);
+  useEffect(() => {
+    setWalkthroughPhaseCode("");
+    setWalkthroughStageCode("");
+  }, [project?.id]);
+  const currentWalkthroughPhase = lifecyclePhases.find(([phase]) => phase === walkthroughPhaseCode)
+    || lifecyclePhases.find(([, stages]) => stages?.some(stage => stage.stageCode === currentStageCode))
+    || lifecyclePhases[0];
+  const currentWalkthroughStage = currentWalkthroughPhase?.[1]?.find(stage => stage.stageCode === walkthroughStageCode)
+    || currentWalkthroughPhase?.[1]?.find(stage => stage.stageCode === currentStageCode)
+    || currentWalkthroughPhase?.[1]?.[0];
+  const currentWalkthroughTemplate = currentWalkthroughStage
+    ? CANONICAL_STAGE_TEMPLATES.find(stage => stage.stageCode === currentWalkthroughStage.stageCode)
+    : undefined;
+  const walkthroughStageTasks = currentWalkthroughStage
+    ? projectTasks.filter(task => [task.fields["stageCode"], task.fields["lifecycleStage"], task.fields["stage"]].some(code => code?.toUpperCase() === currentWalkthroughStage.stageCode.toUpperCase()))
+    : [];
 
   const normalizedRecordSearch = recordSearch.trim().toLowerCase();
   const documentsForRecord = (record: TaskRecord) =>
@@ -302,6 +350,8 @@ export function DepartmentProjectWorkspace(props: Props) {
       linkedDocuments.some((document) => `${document.title} ${document.type}`.toLowerCase().includes(normalizedRecordSearch));
   };
   const filteredDeptRecords = deptWorkRecords.filter(recordMatchesSearch);
+  const stageWorkTasks = stageWorkCode ? projectTasks.filter(stageWorkMatches) : [];
+  const stageWorkDeliverables = stageWorkCode ? deptWorkRecords.filter(stageWorkMatches) : [];
   const duplicateReferenceCounts = new Map<string, number>();
   for (const record of filteredDeptRecords) {
     const reference = record.reference.trim().toUpperCase();
@@ -315,16 +365,16 @@ export function DepartmentProjectWorkspace(props: Props) {
   const registerRowCount = filteredDeptRecords.length + standaloneDocuments.length;
 
   return (
-    <main className="space-y-4" aria-label={activeTab === "dashboard" ? "Department dashboard" : "Department project workspace"}>
-      {/* 1. Compact Header: Left title/lead, Right compact project selector and action */}
+    <main className="space-y-4" aria-label={activeTab === "dashboard" ? "Department dashboard" : "Department work"}>
+      {/* Compact department work header and project-scoped actions */}
       <header className="rounded-xl border border-border/80 bg-card px-3 py-2 shadow-xs">
         <div className="grid gap-1.5">
           <div className="flex min-w-0 items-center gap-2">
             <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-primary">
-              {departmentCode} · {activeTab === "dashboard" ? "DASHBOARD" : "WORKSPACE"}
+              {departmentCode} · {activeTab === "dashboard" ? "DASHBOARD" : "DEPARTMENT WORK"}
             </span>
-            <h1 title={`${departmentName} — ${activeTab === "dashboard" ? "Dashboard" : "Project Workspace"}`} className="min-w-0 flex-1 truncate text-sm font-bold leading-5 tracking-tight text-foreground">
-              {departmentName} — {activeTab === "dashboard" ? "Dashboard" : "Project Workspace"}
+            <h1 title={`${departmentName} — ${activeTab === "dashboard" ? "Dashboard" : "Department Work"}`} className="min-w-0 flex-1 truncate text-sm font-bold leading-5 tracking-tight text-foreground">
+              {departmentName} — {activeTab === "dashboard" ? "Dashboard" : "Department Work"}
             </h1>
             <span className="hidden shrink-0 font-mono text-[10px] text-muted-foreground sm:inline">
               Lead: <strong className="text-foreground">{lead}</strong>
@@ -332,11 +382,28 @@ export function DepartmentProjectWorkspace(props: Props) {
           </div>
 
           {activeTab !== "dashboard" && <div className="flex min-w-0 flex-wrap items-center gap-1.5 pb-0.5">
+            <label className="flex min-w-0 flex-1 items-center gap-2 text-xs font-medium sm:max-w-md">
+              <span className="shrink-0">Project</span>
+              <select
+                aria-label="Select project for department work"
+                className="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+                value={project?.id ?? "all"}
+                onChange={(event) => {
+                  props.onProjectChange(event.target.value);
+                  setProjectSearch("");
+                  setRecordSearch("");
+                }}
+              >
+                <option value="all">All projects</option>
+                {projects.map((item) => (
+                  <option key={item.id} value={item.id}>{item.reference} · {item.title}</option>
+                ))}
+              </select>
+            </label>
             {activeTab === "overview" && <label className="relative min-w-56 flex-1 sm:max-w-md">
               <Search className="absolute left-2.5 top-2 size-3.5 text-muted-foreground" />
               <input type="search" aria-label="Search projects" placeholder={project ? "Switch project…" : "Search projects…"} value={projectSearch} onChange={event=>setProjectSearch(event.target.value)} className="h-8 w-full rounded-md border border-border bg-background pl-8 pr-3 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring" />
             </label>}
-            {!all && <Button type="button" variant="outline" size="sm" onClick={()=>props.onProjectChange("all")} className="h-8 shrink-0 whitespace-nowrap border-border bg-background px-2.5 text-xs">All projects</Button>}
 
             {props.onCreateProject && <Button type="button" variant="outline" size="sm" onClick={props.onCreateProject} className="h-8 shrink-0 whitespace-nowrap border-border bg-background px-2.5 text-xs">New Project</Button>}
             {canOpenProjectInputs && <Button
@@ -344,7 +411,7 @@ export function DepartmentProjectWorkspace(props: Props) {
               variant="outline"
               size="sm"
               onClick={openProjectInputs}
-              disabled={!props.onOpenInputs}
+              disabled={!props.onOpenInputs || !project}
               className="h-8 shrink-0 whitespace-nowrap border-2 border-primary/70 bg-primary/10 px-2.5 text-xs text-primary shadow-xs hover:border-primary hover:bg-primary/15"
               title="Open project inputs and feasibility; the input coordinator can import requirements there"
             >
@@ -421,7 +488,7 @@ export function DepartmentProjectWorkspace(props: Props) {
               <button type="button" title="Analysis" aria-label={`Analysis for ${item.reference}`} onClick={()=>{props.onProjectChange(item.id);props.onOpenAnalysis?.(item.id);}} className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-background px-2 text-[10px] font-medium text-foreground hover:border-primary/50 hover:bg-accent"><ChevronRight className="size-3"/><span>Analysis</span></button>
             </div>
           </article>)}
-          {!visibleProjects.length && <p role="status" className="col-span-full py-5 text-center text-xs text-muted-foreground">No projects match this search.</p>}
+          {!visibleProjects.length && <p role="status" className="col-span-full py-5 text-center text-xs text-muted-foreground">{projects.length ? "No projects match this search." : "No saved, authorized projects are available for this workspace. Preview/sample projects are not shown as company work."}</p>}
         </div>
       </section>}
 
@@ -513,37 +580,60 @@ export function DepartmentProjectWorkspace(props: Props) {
             <p className="text-[10px] font-mono uppercase tracking-wide text-muted-foreground">{label}</p><p className="mt-0.5 text-lg font-bold text-foreground">{value}</p><p className="truncate text-[10px] text-muted-foreground">{detail}</p>
           </div>)}
         </div>
-        <div className="rounded-lg border border-border/80 p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2"><Clock className="size-4 text-primary"/><div><h4 className="text-xs font-semibold text-foreground">Lifecycle workflow</h4><p className="text-[10px] text-muted-foreground">{track ? `${lifecycleCompletedCount} of ${projectLifecycleState?.length || 0} applicable stages recorded complete` : "Lifecycle track is not recorded"}</p></div></div>
-            {projectLifecycleState?.length ? <span className="font-mono text-xs font-semibold text-primary">{lifecycleProgress}%</span> : null}
-          </div>
-          {projectLifecycleState?.length ? <>
-            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Recorded lifecycle completion" aria-valuemin={0} aria-valuemax={100} aria-valuenow={lifecycleProgress}><div className="h-full rounded-full bg-primary transition-[width] duration-700 motion-reduce:transition-none" style={{ width: `${lifecycleProgress}%` }}/></div>
-            <div className="mt-3 max-h-80 space-y-3 overflow-y-auto pr-1">
-              {lifecyclePhases.map(([phase, stages]) => <div key={phase}>
-                <div className="mb-1 flex items-center justify-between"><h5 className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{phase}</h5><span className="text-[10px] text-muted-foreground">{stages?.filter((stage) => stage.status === "completed").length || 0}/{stages?.length || 0} complete</span></div>
-                <div className="grid gap-1 sm:grid-cols-2">
-                  {stages?.map((stage) => <div key={stage.stageCode} className="flex min-w-0 items-center gap-2 rounded-md border border-border/60 bg-muted/15 px-2 py-1.5 text-[10px] transition-colors hover:border-primary/30">
-                    <span className={`size-2 shrink-0 rounded-full ${stage.status === "completed" ? "bg-emerald-500" : stage.status === "in_progress" ? "animate-pulse bg-primary" : stage.status === "ready" ? "bg-sky-500" : "bg-muted-foreground/35"}`} aria-hidden="true"/>
-                    <span className="min-w-0 flex-1 truncate"><span className="mr-1 font-mono font-semibold text-foreground">{stage.stageCode}</span>{stage.name}</span>
-                    <span className="shrink-0 text-muted-foreground">{stage.status.replaceAll("_", " ")}</span>
-                  </div>)}
-                </div>
-              </div>)}
+        {projectLifecycleState?.length ? <>
+          <section aria-label="Project phases and stages walkthrough" className="rounded-lg border border-border/80 p-3">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2"><Clock className="size-4 text-primary"/><div><h4 className="text-xs font-semibold text-foreground">Project phases &amp; stage walkthrough</h4><p className="text-[10px] text-muted-foreground">Follow the governed sequence; stage readiness comes from saved prerequisites and approvals.</p></div></div>
+              <span className="font-mono text-xs font-semibold text-primary">{lifecycleProgress}% complete</span>
             </div>
-          </> : <p className="mt-2 rounded-md bg-muted/30 p-2 text-[11px] text-muted-foreground">No configured lifecycle stages are available for this project. Add or confirm the project track and lifecycle baseline to show an accurate workflow.</p>}
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
-            <p className="text-[10px] text-muted-foreground">Stage changes and reviews use the existing authorized workflow controls.</p>
-            {props.onAdvanceStage && <button type="button" onClick={() => { setSelectedTargetStage(""); setAdvanceNotes(""); setAdvanceError(""); setAdvanceModalOpen(true); }} className="rounded-md border border-primary/50 bg-primary/5 px-2.5 py-1.5 text-[10px] font-semibold text-primary hover:bg-primary/10">Advance / request review</button>}
-          </div>
-        </div>
+            <div className="mb-3 flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Project lifecycle phases">
+              {lifecyclePhases.map(([phase, stages], index) => {
+                const done = stages?.filter(stage => stage.status === "completed").length || 0;
+                const phaseIndex = COMPANY_PHASES.findIndex(([code]) => code === phase);
+                const title = COMPANY_PHASES.find(([code]) => code === phase)?.[1] || (stages?.[0] ? CANONICAL_STAGE_TEMPLATES.find(stage => stage.stageCode === stages[0]!.stageCode)?.phaseTitle : undefined) || phase;
+                const phaseLabel = phase.startsWith("TG_") ? `TG-${phase.slice(3)}` : `Phase ${phaseIndex + 1}`;
+                const active = currentWalkthroughPhase?.[0] === phase;
+                const phaseActive = stages?.some(stage => stage.status === "in_progress" || stage.status === "ready");
+                return <button key={phase} type="button" role="tab" aria-selected={active} onClick={() => { setWalkthroughPhaseCode(phase); setWalkthroughStageCode(""); }} className={`min-w-40 flex-1 rounded-lg border px-3 py-2 text-left transition-all duration-200 ${active ? "border-primary bg-primary/10 shadow-sm" : "border-border bg-muted/20 hover:border-primary/40"}`}>
+                  <span className="flex items-center justify-between gap-2"><span className="text-[9px] font-mono uppercase tracking-wide text-muted-foreground">{phaseLabel || `Phase ${index + 1}`}</span><span className={`size-2 rounded-full ${done === stages?.length ? "bg-emerald-500" : phaseActive ? "animate-pulse bg-primary" : "bg-muted-foreground/40"}`} aria-hidden="true"/></span>
+                  <strong className="mt-1 block truncate text-[11px] text-foreground">{title}</strong>
+                  <span className="mt-0.5 block text-[10px] text-muted-foreground">{done}/{stages?.length || 0} stages complete</span>
+                </button>;
+              })}
+            </div>
+            {currentWalkthroughPhase && <>
+              <div className="flex gap-2 overflow-x-auto pb-2" aria-label={`${currentWalkthroughPhase[0]} stages`}>
+                {currentWalkthroughPhase[1]?.map((stage, index) => {
+                  const selected = currentWalkthroughStage?.stageCode === stage.stageCode;
+                  const tone = stage.status === "completed" ? "border-emerald-500/40 bg-emerald-500/5" : stage.status === "in_progress" ? "border-primary bg-primary/10" : stage.status === "ready" ? "border-sky-500/40 bg-sky-500/5" : "border-border bg-muted/15";
+                  return <button key={stage.stageCode} type="button" aria-pressed={selected} onClick={() => setWalkthroughStageCode(stage.stageCode)} className={`min-w-48 flex-1 rounded-md border p-2 text-left transition-all duration-200 hover:-translate-y-0.5 ${tone} ${selected ? "ring-1 ring-primary/50" : ""}`}>
+                    <span className="flex items-center justify-between gap-2"><span className="font-mono text-[10px] font-bold text-primary">{stage.stageCode}</span><span className="text-[9px] capitalize text-muted-foreground">{stage.status.replaceAll("_", " ")}</span></span>
+                    <strong className="mt-1 block text-[10px] leading-4 text-foreground">{index + 1}. {stage.name}</strong>
+                  </button>;
+                })}
+              </div>
+              {currentWalkthroughStage && <div key={currentWalkthroughStage.stageCode} className="grid gap-3 rounded-lg border border-border/70 bg-muted/15 p-3 text-[11px] animate-in fade-in slide-in-from-bottom-1 duration-200 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2"><strong className="font-mono text-primary">{currentWalkthroughStage.stageCode}</strong><strong className="text-foreground">{currentWalkthroughStage.name}</strong><span className="rounded border border-border px-1.5 py-0.5 capitalize text-muted-foreground">{currentWalkthroughStage.status.replaceAll("_", " ")}</span></div>
+                  <p className="mt-1 text-muted-foreground">Owner: <span className="font-medium text-foreground">{currentWalkthroughStage.ownerDepartment}</span>{currentWalkthroughStage.prerequisites.length > 0 && <> · Depends on {currentWalkthroughStage.prerequisites.map(code => `${code} ${projectLifecycleState?.find(stage => stage.stageCode === code)?.status || "unavailable"}`).join(", ")}</>}</p>
+                  {(currentWalkthroughTemplate?.t01.description || currentWalkthroughTemplate?.t02.description) && <p className="mt-1 line-clamp-2 text-muted-foreground">{currentWalkthroughTemplate.t01.description || currentWalkthroughTemplate.t02.description}</p>}
+                  <p className="mt-1 text-muted-foreground">{walkthroughStageTasks.length} linked task{walkthroughStageTasks.length === 1 ? "" : "s"} in the project workspace</p>
+                </div>
+                <div className="flex shrink-0 flex-wrap gap-1.5">
+                  <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-[10px]" onClick={() => openStageWork(currentWalkthroughStage.stageCode)}>Open stage work</Button>
+                  {props.onAdvanceStage && <button type="button" onClick={() => { setSelectedTargetStage(""); setAdvanceNotes(""); setAdvanceError(""); setAdvanceModalOpen(true); }} className="rounded-md border border-primary/50 bg-primary/5 px-2.5 py-1.5 text-[10px] font-semibold text-primary hover:bg-primary/10">Advance / request review</button>}
+                </div>
+              </div>}
+            </>}
+          </section>
+          <ProjectLifecycleGantt fields={project.fields} workflowStages={projectLifecycleState?.map(stage => ({code:stage.stageCode,name:stage.name,phase:lifecycleDefinitionByCode.get(stage.stageCode)?.phase || "TG_0",prerequisites:stage.prerequisites,status:stage.status}))}/>
+        </> : <p className="mt-2 rounded-md bg-muted/30 p-2 text-[11px] text-muted-foreground">No configured lifecycle stages are available for this project. Add or confirm the project track and lifecycle baseline to show an accurate walkthrough and Gantt.</p>}
       </section>}
 
       {/* Dashboard owns the count summary; Work stays project-focused. */}
       {activeTab === "overview" && project && <details className="rounded-xl border border-border bg-card p-3">
         <summary className="cursor-pointer text-sm font-semibold">Project specifications</summary>
-        <div className="mt-3"><ProjectMasterSpecSheet project={project} records={records} documents={documents} inputSheet={inputSheet} inputEvents={inputSnapshot?.events.filter(e=>e.sheet_id===inputSheet?.id)} onOpenStageRecords={code=>{setActiveTab("records");setRecordSearch(code);}} onOpenInputs={openProjectInputs} onOpenRecord={props.onOpenRecord} onOpenDocument={props.onOpenDocument} canViewCommercial={["FIN","PUR"].includes(departmentCode.toUpperCase())}/></div>
+        <div className="mt-3"><ProjectMasterSpecSheet project={project} records={records} documents={documents} inputSheet={inputSheet} inputEvents={inputSnapshot?.events.filter(e=>e.sheet_id===inputSheet?.id)} onOpenStageRecords={openStageWork} onOpenInputs={openProjectInputs} onOpenRecord={props.onOpenRecord} onOpenDocument={props.onOpenDocument} canViewCommercial={["FIN","PUR"].includes(departmentCode.toUpperCase())}/></div>
       </details>}
       {activeTab === "overview" && project && props.sharedTestMembership && <details className="rounded-xl border border-border bg-card p-3">
         <summary className="cursor-pointer text-sm font-semibold">Lifecycle configuration</summary>
@@ -830,7 +920,7 @@ export function DepartmentProjectWorkspace(props: Props) {
                 Records & Deliverables ({registerRowCount})
               </h2>
               <p className="text-xs text-muted-foreground mt-0.5">
-                One project-scoped list. A department record and its linked original file appear together; approvals remain in Approvals.
+                Department records and their linked originals for the selected project.
               </p>
             </div>
             {props.onCreateDeliverable && <button type="button" onClick={props.onCreateDeliverable} className="flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"><Plus className="size-3.5"/>Add document</button>}
@@ -910,6 +1000,96 @@ export function DepartmentProjectWorkspace(props: Props) {
         </section>
       )}
 
+      <Dialog open={Boolean(stageWorkCode)} onOpenChange={(open) => { if (!open) { setStageWork(null); setStageTaskMessage(""); } }}>
+        <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Stage work · {stageWorkCode}</DialogTitle>
+            <DialogDescription>{project?.reference} · {project?.title}</DialogDescription>
+          </DialogHeader>
+          <section className="space-y-2" aria-label="Stage tasks">
+            <h3 className="text-sm font-semibold">Tasks ({stageWorkTasks.length})</h3>
+            {stageWorkTasks.length === 0 && <p className="text-xs text-muted-foreground">No saved tasks are visible for this stage.</p>}
+            <ul className="space-y-1">
+              {stageWorkTasks.map((task) => {
+                const status = sharedWorkspace.data?.tasks.find((saved) => saved.id === task.id)?.status || task.fields["workStatus"] || task.status;
+                const assignees = props.stageTaskAssignees?.(task.id);
+                const assigneeId = task.fields["assigneeId"] || "";
+                const dueDate = task.fields["dueDate"] || "";
+                return <li key={task.id} className="flex flex-wrap items-center gap-2 rounded-md border border-border px-2 py-1.5 text-xs">
+                <span className="font-medium">{task.title}</span>
+                <span className="text-muted-foreground">{task.fields["assignee"] || "Unassigned"}</span>
+                <span className="ml-auto rounded border border-border px-2 py-0.5">{status}</span>
+                {dueDate && <span className="text-muted-foreground">Due {dueDate}</span>}
+                {documentsForRecord(task).map((document) => <Button key={document.id} type="button" variant="link" size="sm" onClick={() => {
+                  setStageWork(null);
+                  props.onOpenDocument(document.id);
+                }}>{document.title}</Button>)}
+                {assignees && <form key={task.updatedAt} className="flex w-full flex-wrap items-end gap-2" onSubmit={async (event) => {
+                  event.preventDefault();
+                  if (stageTaskSaving) return;
+                  const data = new FormData(event.currentTarget);
+                  const assignee = assignees.find((member) => member.id === data.get("assignee"));
+                  const nextDueDate = String(data.get("dueDate") ?? "");
+                  const nextStatus = String(data.get("status") ?? status);
+                  setStageTaskSaving(task.id);
+                  setStageTaskMessage("");
+                  try {
+                    const saved = await props.onUpdateTask(task.id, {
+                      ...(nextStatus === "Complete" ? { status: "Released" } : nextStatus === "In review" ? { status: "In review" } : nextStatus === "Open" || nextStatus === "In Progress" ? { status: "Open" } : {}),
+                      fields: {
+                        ...(assignee && assignee.id !== assigneeId ? { assignee: assignee.name, assigneeId: assignee.id } : {}),
+                        ...(nextDueDate !== dueDate ? { dueDate: nextDueDate } : {}),
+                        ...(nextStatus === "In Progress" ? { workStatus: "In progress" } : {}),
+                      },
+                    }, "Stage task updated");
+                    setStageTaskMessage(saved === false ? "Could not save the task. Check your permissions or refresh and try again." : "Task saved.");
+                  } catch {
+                    setStageTaskMessage("Could not save the task. Try again.");
+                  } finally {
+                    setStageTaskSaving(null);
+                  }
+                }}>
+                  <fieldset disabled={Boolean(stageTaskSaving)} className="flex flex-wrap items-end gap-2">
+                    <label className="grid gap-1">Assignee
+                      <select name="assignee" defaultValue={assigneeId} className="rounded border border-input bg-background p-1">
+                        {!assignees.some((member) => member.id === assigneeId) && <option value={assigneeId}>{task.fields["assignee"] || "Unassigned"}</option>}
+                        {assignees.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
+                      </select>
+                    </label>
+                    <label className="grid gap-1">Due date
+                      <input name="dueDate" type="date" defaultValue={dueDate} className="rounded border border-input bg-background p-1" />
+                    </label>
+                    <label className="grid gap-1">Status
+                      <select name="status" defaultValue={status} className="rounded border border-input bg-background p-1">
+                        {[...new Set([status, "Open", "In Progress", "In review", "Complete"])].map((option) => <option key={option} disabled={status === "In review" && option === "Complete"}>{option}</option>)}
+                      </select>
+                    </label>
+                    <Button type="submit" size="sm">{stageTaskSaving === task.id ? "Saving…" : "Save task"}</Button>
+                  </fieldset>
+                </form>}
+              </li>})}
+            </ul>
+            {stageTaskMessage && <p role="status" className="text-xs">{stageTaskMessage}</p>}
+          </section>
+          <section className="space-y-2" aria-label="Stage deliverables">
+            <h3 className="text-sm font-semibold">Deliverables ({stageWorkDeliverables.length})</h3>
+            {stageWorkDeliverables.length === 0 && <p className="text-xs text-muted-foreground">No linked deliverables are visible for this stage.</p>}
+            <ul className="space-y-1">
+              {stageWorkDeliverables.map((record) => <li key={record.id} className="rounded-md border border-border px-2 py-1.5 text-xs">
+                <Button type="button" variant="link" size="sm" className="h-auto justify-start whitespace-normal px-0 text-left" onClick={() => {
+                  setStageWork(null);
+                  props.onOpenRecord(record.id);
+                }}>{record.title}</Button>
+                <span className="ml-2 text-muted-foreground">{record.status}</span>
+                {documentsForRecord(record).map((document) => <Button key={document.id} type="button" variant="link" size="sm" className="block h-auto px-0" onClick={() => {
+                  setStageWork(null);
+                  props.onOpenDocument(document.id);
+                }}>Open reference file · {document.title}</Button>)}
+              </li>)}
+            </ul>
+          </section>
+        </DialogContent>
+      </Dialog>
       {/* SUBVIEW 4: APPROVALS & REVIEWS */}
       {activeTab === "approvals" && (
         <section aria-label="Project approvals register" className="rounded-xl border border-border bg-card p-5 shadow-xs space-y-4">

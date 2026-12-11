@@ -13,6 +13,7 @@ export function projectLinkModeForRecordType(
   if ((code === "SAL" && type === "Enquiry") || ["HR", "HROPS", "HR/OPS"].includes(code)) return "none";
   const stageBound = stages.some(stage => stage.department.toUpperCase() === code && stage.exitTypes.includes(type));
   if (stageBound) return "required";
+  if (["Fixture wiring", "Pinout schedule", "Station calibration review", "Unit test record", "Unit retest"].includes(type)) return "required";
   if (code === "SAL" && ["Opportunity", "Order", "Handover"].includes(type)) return "optional";
   const spec = recordFormSpec(code);
   const projectField = spec?.fields.find(field => field.key === "projectId" || field.key === "project_id" || field.master === "projects");
@@ -171,7 +172,7 @@ export const formSpecs: Partial<Record<string, RecordFormSpec>> = {
     ],
   },
   ehw: {
-    types: ["PRS", "Hardware tracker", "Schematic", "BOM", "Gerber release"],
+    types: ["PRS", "Hardware tracker", "Schematic", "BOM", "Gerber release", "Fixture wiring", "Pinout schedule"],
     fields: [
       { key: "controlledNumber", label: "Controlled number", required: true },
       { key: "title", label: "Title", required: true },
@@ -229,7 +230,7 @@ export const formSpecs: Partial<Record<string, RecordFormSpec>> = {
     ],
   },
   qa: {
-    types: ["APQP gate", "DVP&R", "IQC", "IPQC", "FQC", "8D CAPA", "Certificate"],
+    types: ["APQP gate", "DVP&R", "IQC", "IPQC", "FQC", "8D CAPA", "Certificate", "Station calibration review", "Unit test record", "Unit retest"],
     fields: [
       { key: "controlledNumber", label: "Controlled number", required: true },
       { key: "title", label: "Title", required: true },
@@ -243,7 +244,7 @@ export const formSpecs: Partial<Record<string, RecordFormSpec>> = {
     ],
   },
   emf: {
-    types: ["Line startup checklist", "PFD", "PFMEA", "Control plan"],
+    types: ["Line startup checklist", "PFD", "PFMEA", "Control plan", "Fixture wiring", "Unit test record", "Unit retest"],
     fields: [
       { key: "controlledNumber", label: "Controlled number", required: true },
       { key: "title", label: "Title", required: true },
@@ -347,6 +348,27 @@ export function recordFormSpec(department: string, configuredTypes?:string[]): R
 }
 export function recordFields(spec: RecordFormSpec, type: string): RecordField[] {
   const baseSpec=spec.sourceSpec||spec;
+  if (type === "Unit test record" || type === "Unit retest") return [
+    {key:"serialNumber",label:"Unit serial number",required:true},
+    ...(type === "Unit retest" ? [
+      {key:"ncrReference",label:"NCR record reference",required:true},
+      {key:"originalFailedRun",label:"Original failed run reference",required:true},
+      {key:"previousTestRun",label:"Immediately preceding run reference",required:true},
+    ] : []),
+    {key:"result",label:"Recorded result",kind:"select",options:["PASS","FAIL","BLOCKED","NT","NA"],required:true},
+    {key:"pcbSerialNumber",label:"PCB serial number"},
+    {key:"operator",label:"Operator initials"},
+    {key:"testDate",label:"Recorded test date and time"},
+    {key:"testEvidence",label:"Controlled test evidence reference"},
+    {key:"rawTestLogs",label:"Raw log reference"},
+    {key:"waveformEvidence",label:"Waveform or instrument evidence reference"},
+  ];
+  if (type === "Station calibration review") return [
+    {key:"fixtureReference",label:"Approved fixture record reference",required:true},
+    {key:"fixtureRevision",label:"Approved fixture record revision",required:true},
+    {key:"calibrationEvidence",label:"Calibration certificates and instrument coverage",required:true},
+    {key:"calibrationValidThrough",label:"Earliest calibration expiry (UTC)",kind:"date",required:true},
+  ];
   const evidenceStage=type.startsWith('Stage evidence · ')?hardwareStageForRecordType(type):undefined;
   if(evidenceStage)return [{key:'recordStage',label:'Stage · automatic',kind:'text',readOnly:true,automaticValue:evidenceStage.code,automaticLabel:evidenceStage.label},
     {key:'evidenceSummary',label:'Evidence / draft content',required:true},{key:'sourceReferences',label:'Source references'},{key:'assumptions',label:'Assumptions / unresolved items'}];
@@ -362,6 +384,41 @@ export function recordFields(spec: RecordFormSpec, type: string): RecordField[] 
         : field;
     });
   const stage=hardwareStageForRecordType(type);
+  if (type === "Firmware release" && stage) return [
+    ...fields.filter(field=>field.key!=="gate"),
+    {key:"recordStage",label:"Stage · automatic",kind:"text",readOnly:true,automaticValue:stage.code,automaticLabel:stage.label},
+    {key:"firmwareRevision",label:"Firmware build or binary identity"},
+    {key:"firmwareBuildDate",label:"Firmware build date",kind:"date"},
+    {key:"firmwareChecksum",label:"Declared SHA-256"},
+    {key:"supportedPcbRevision",label:"Supported PCB revision"},
+    {key:"programmingInstructions",label:"Programming instructions"},
+    {key:"commandProtocol",label:"Command protocol"},
+    {key:"testModeEntry",label:"Test mode entry"},
+    {key:"testModeExit",label:"Test mode exit and restoration"},
+    {key:"expectedResponses",label:"Expected responses"},
+    {key:"serialLoggingContract",label:"Serial logging contract"},
+    {key:"wiredInterfaceType",label:"Wired interface for the release"},
+    {key:"wiredDataRate",label:"Wired data rate with units"},
+    {key:"wiredMessageDefinition",label:"Message or DBC specification reference"},
+  ];
+  if (type === "Pinout schedule") return [...fields,
+    {key:"pinMap",label:"Pinout or pinout document reference"},
+    {key:"wiredInterfaceType",label:"Wired interface on this pinout"},
+    {key:"wiredDataRate",label:"Wired data rate with units"},
+    {key:"wiredTerminationPreference",label:"Approved termination preference"},
+  ];
+  if (type === "Fixture wiring") return [...fields,
+    {key:"stationRevision",label:"Station revision"}, {key:"jigRevision",label:"Jig revision"},
+    {key:"fixtureWiring",label:"Fixture interconnect drawing reference"},
+    {key:"instrumentList",label:"Required instruments and IDs"},
+    {key:"harnessCircuitMap",label:"Harness connections"}, {key:"harnessWireSpecification",label:"Wire colors and gauges"},
+    {key:"signalDirections",label:"Signal drive and sense directions"}, {key:"ncDnpCircuits",label:"NC and DNP circuits"},
+    {key:"benchSupplyRating",label:"Bench supply rating"}, {key:"currentLimitSetting",label:"Approved current limit setting"},
+    {key:"relayMatrix",label:"Relay matrix"}, {key:"loadMap",label:"Simulated load specification"},
+    {key:"protectionLimits",label:"Protection limits"}, {key:"esdControls",label:"ESD controls"},
+    {key:"emergencyStop",label:"Emergency stop provision"}, {key:"reversePolarityProtection",label:"Reverse-polarity protection"},
+    {key:"currentFoldback",label:"Current foldback"},
+  ];
   if(stage&&baseSpec!==formSpecs['ehw'])return [...fields.filter(f=>!(type==='Firmware release'&&f.key==='gate')),{key:'recordStage',label:'Stage · automatic',kind:'text',readOnly:true,automaticValue:stage.code,automaticLabel:stage.label}];
   return fields;
 }

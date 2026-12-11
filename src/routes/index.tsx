@@ -1,5 +1,3 @@
-import { getScenario } from "@/lib/lifecycle-scenarios";
-import { withS10DemoFeasibilitySources } from "@/lib/s10-demo-feasibility";
 import { createUuid } from "@/lib/id";
 import { configuredTicketGroups } from "@/lib/department-ticket-groups";
 import { validateApprovalProjectLink } from "@/lib/approval-master-links";
@@ -89,11 +87,13 @@ import { recordsForProject, documentsForProject } from "@/lib/project-workspace"
 import { SharedOperationalWorkspace } from "@/components/SharedOperationalWorkspace";
 import { SharedDocumentVault } from "@/components/SharedDocumentVault";
 import { registerSharedDocument } from "@/lib/shared-vault.functions";
+import { readVaultDocumentId, setVaultDocumentParam } from "@/lib/shared-vault";
 import { getSharedTestWorkspace, mutateSharedTestWorkspace } from "@/lib/shared-test.functions";
 import { getProjectInputs, mutateProjectInputs } from "@/lib/project-inputs.functions";
 import { PROJECT_INPUT_PARAMETERS } from "@/lib/project-inputs";
 import { importSharedSor, type SorImportRun } from "@/lib/sor-import-flow";
 import { SharedPortalSearch } from "@/components/SharedPortalSearch";
+import { PortalVoiceAssistant } from "@/components/PortalVoiceAssistant";
 import { useBusinessDate } from "@/hooks/use-business-date";
 import { SharedTestWorkspace } from "@/components/SharedTestWorkspace";
 import {
@@ -3795,10 +3795,23 @@ function Portal() {
   };
   const [analysisSourceId, setAnalysisSourceId] = useState<string | undefined>();
   const [analysisProjectId, setAnalysisProjectId] = useState<string | undefined>();
-  const [analysisInitialTab, setAnalysisInitialTab] = useState<"analysis" | "inputs" | "scenarios">("analysis");
-  const [pendingSorFile, setPendingSorFile] = useState<File | undefined>();
+  const [analysisInitialTab, setAnalysisInitialTab] = useState<"analysis" | "inputs">("analysis");
+  const [pendingSorFile, setPendingSorFile] = useState<{ file: File; verifiedReference: string }>();
   const [vaultDocumentId, setVaultDocumentId] = useState<string | undefined>();
   const [vaultProjectId, setVaultProjectId] = useState<string | undefined>();
+  const wasInSharedVault = useRef(false);
+  useEffect(() => {
+    if (!testMembership || signedOut) {
+      wasInSharedVault.current = false;
+      return;
+    }
+    if (wasInSharedVault.current && view !== "vault") {
+      const url = new URL(window.location.href);
+      setVaultDocumentParam(url);
+      window.history.replaceState(window.history.state, "", url);
+    }
+    wasInSharedVault.current = view === "vault";
+  }, [view, testMembership, signedOut]);
   const [notice, setNotice] = useState<string | null>(null);
   const [departmentContext, setDepartmentContext] = useState<string | null>(() => {
     if (
@@ -4148,9 +4161,12 @@ function Portal() {
         : "home",
     );
     setDepartmentContext(null);
-    setView(new URLSearchParams(window.location.search).has("expenseId") ? "budgets" : "queue");
-    setSelectedId(null);
     const url = new URL(window.location.href);
+    const linkedDraftId = membership.isClient ? undefined : readVaultDocumentId(url.searchParams);
+    setVaultDocumentId(linkedDraftId);
+    setVaultProjectId(undefined);
+    setView(linkedDraftId ? "vault" : url.searchParams.has("expenseId") ? "budgets" : "queue");
+    setSelectedId(null);
     url.searchParams.delete("signedout");
     if (authenticatedPersona.id === "admin") url.searchParams.delete("role");
     else url.searchParams.set("role", authenticatedPersona.id);
@@ -4407,6 +4423,20 @@ function Portal() {
               record.type === "Customer" &&
               !state.records.some((existing) => existing.id === record.id),
           );
+          const handoffRecords = pack.records.filter(
+            (record) =>
+              record.fields["fixtureKey"]?.startsWith("HANDOFF-") &&
+              !state.records.some((existing) => existing.id === record.id) &&
+              records.some((project) =>
+                project.type === "Project" &&
+                ownedIds.has(project.id) &&
+                project.reference === record.fields["projectId"],
+              ),
+          );
+          if (handoffRecords.some((record) =>
+            records.some((existing) => existing.reference === record.reference),
+          )) throw new Error("A sample handoff reference already belongs to another record.");
+          const addedRecords = [...customerRecords, ...handoffRecords];
           const newCustomers = pack.customers.filter(
             (customer) =>
               !customersRegistry.some(
@@ -4414,7 +4444,7 @@ function Portal() {
               ),
           );
           const changed =
-            customerRecords.length > 0 ||
+            addedRecords.length > 0 ||
             newCustomers.length > 0 ||
             linkedProjectCount > 0 ||
             linkedEnquiryCount > 0;
@@ -4424,9 +4454,9 @@ function Portal() {
             ...state,
             roleLifecyclePack: {
               ...state.roleLifecyclePack,
-              records: [...new Set([...state.roleLifecyclePack.records, ...customerRecords.map((record) => record.id)])],
+              records: [...new Set([...state.roleLifecyclePack.records, ...addedRecords.map((record) => record.id)])],
             },
-            records: [...records, ...customerRecords],
+            records: [...records, ...addedRecords],
             enquiriesOpportunities,
             customersRegistry: [...customersRegistry, ...newCustomers],
             masters: {
@@ -4437,8 +4467,8 @@ function Portal() {
               {
                 id: createId(),
                 at: now(),
-                action: "Role lifecycle demo customer links refreshed",
-                detail: `${customerRecords.length} fictional Customer masters added; ${linkedProjectCount} unchanged sample Projects and ${linkedEnquiryCount} unchanged enquiries linked by exact fixture identity. Edited rows were preserved.`,
+                action: "Role lifecycle demo refreshed",
+                detail: `${customerRecords.length} fictional Customer masters and ${handoffRecords.length} handoff records added; ${linkedProjectCount} unchanged sample Projects and ${linkedEnquiryCount} unchanged enquiries linked by exact fixture identity. Edited rows were preserved.`,
               },
               ...state.audit,
             ],
@@ -5754,11 +5784,9 @@ function Portal() {
       persona.kind === "admin",
   );
   const analysisLocalRecords = persona.kind === "lead" || persona.kind === "member" ? leadRecords : activeRecords;
-  const analysisSample = !testMembership && portal.demoLoaded ? getScenario("S10") : undefined;
-  const analysisFixture = analysisSample
-    ? withS10DemoFeasibilitySources(analysisLocalRecords, analysisSample)
-        .find((record) => record.type === "Project" && record.fields["demoFixtureKey"] === analysisSample.fixtureKey)
-    : undefined;
+  const analysisProjects = persona.kind === "lead" || persona.kind === "member" ? leadProjects : selectableProjects;
+  const hideLocalPreviewData =
+    portal.demoLoaded && !testMembership && !(import.meta.env.DEV && allowLocalDemoPreview);
   const scopedAlerts = portal.alerts.filter(
     (alert) =>
       persona.kind === "admin" ||
@@ -5949,8 +5977,6 @@ function Portal() {
           onOpenCustomerRegister={() => setCustomerRegisterOpen(true)}
           onOpenAi4tLifecycle={() => openCurrentProjectLifecycle()}
           onOpenProjectAnalysis={(section = "analysis") => { setAnalysisInitialTab(section); setView("analysis"); }}
-          analysisSection={analysisInitialTab}
-          showAnalysisScenarios={!testMembership}
           onOpenDrive={openDocuments}
           onOpenDraftHub={() => setDraftHubOpen(true)}
           onOpenDirectory={() => setDirectoryOpen(true)}
@@ -6438,8 +6464,8 @@ function Portal() {
             <DepartmentProjectWorkspace
               key={`${persona.id}:${activeDepartmentScope}:${view}`}
               salesPipeline={{
-                customers: portal.customersRegistry ?? defaultCustomers,
-                enquiries: portal.enquiriesOpportunities ?? defaultEnquiriesOpportunities,
+                customers: hideLocalPreviewData ? [] : portal.customersRegistry ?? defaultCustomers,
+                enquiries: hideLocalPreviewData ? [] : portal.enquiriesOpportunities ?? defaultEnquiriesOpportunities,
                 onOpenNewEnquiry: () => handleOpenCreate("Enquiry"),
                 onOpenCustomerRegister: () => setCustomerRegisterOpen(true),
                 onOpenFeasibilityGate: (projectCode) => {
@@ -6487,11 +6513,11 @@ function Portal() {
               dashboardAudience={persona.kind === "member" ? "member" : persona.kind === "admin" ? "admin" : "lead"}
               dashboardAssignee={persona.person.split(" · ")[0]}
               lead={leadName}
-              records={leadRecords}
-              projects={leadProjects}
-              documents={scopedDocuments}
+              records={hideLocalPreviewData ? [] : leadRecords}
+              projects={hideLocalPreviewData ? [] : leadProjects}
+              documents={hideLocalPreviewData ? [] : scopedDocuments}
               sharedTestMembership={testMembership ?? undefined}
-              approvals={portal.approvals
+              approvals={hideLocalPreviewData ? [] : portal.approvals
                 .map(approvalScope)
                 .filter((approval) => approvalInDepartment(approval, activeDepartmentScope))}
               approvalPersona={persona}
@@ -6508,13 +6534,15 @@ function Portal() {
               onApproveApproval={handleApproveGate}
               onRejectApproval={handleRejectGate}
               onReturnApproval={handleReturnGate}
-              team={allTeamMembers.filter((member) => member.area === activeDepartmentScope)}
+              team={hideLocalPreviewData ? [] : allTeamMembers.filter((member) => member.area === activeDepartmentScope)}
+              canCreateRecord={Boolean(testMembership)}
+              canCreateTask={Boolean(testMembership)}
               projectScope={projectScopes[active.id] ?? "all"}
               onProjectChange={(scope) =>
                 setProjectScopes((current) => ({ ...current, [active.id]: scope as ProjectScope }))
               }
               onCreateProject={
-                activeDepartmentScope === "sales" ? () => handleOpenCreate("Project") : undefined
+                !hideLocalPreviewData && activeDepartmentScope === "sales" ? () => handleOpenCreate("Project") : undefined
               }
               onCreateRecord={() =>
                 handleOpenCreate(
@@ -6527,7 +6555,7 @@ function Portal() {
                       },
                 )
               }
-              onCreateDeliverable={() => {
+              onCreateDeliverable={!hideLocalPreviewData ? () => {
                 const scope = projectScopes[effectiveArea];
                 const project = portal.records.find(
                   (record) =>
@@ -6538,7 +6566,7 @@ function Portal() {
                 setDocumentUploadProjectId(project?.id);
                 setDocumentUploadRequested(true);
                 setModal("documents");
-              }}
+              } : undefined}
               onOpenRecord={(id) => {
                 const record = leadRecords.find((item) => item.id === id);
                 if (record) openRecord(record);
@@ -6599,7 +6627,8 @@ function Portal() {
                 initialProjectId={analysisProjectId}
                 initialTab={analysisInitialTab}
                 onShowProgress={(id) => { setAnalysisSourceId(undefined); setAnalysisProjectId(id); setAnalysisInitialTab("analysis"); }}
-                initialSorFile={pendingSorFile}
+                initialSorFile={pendingSorFile?.file}
+                initialSorFileReference={pendingSorFile?.verifiedReference}
                 onInitialSorFileConsumed={()=>setPendingSorFile(undefined)}
                 onOpenProject={(project) => {
                   setSelectedProjectId(project.reference);
@@ -6618,15 +6647,12 @@ function Portal() {
                 initialProjectId={analysisProjectId}
                 initialTab={analysisInitialTab}
                 onShowProgress={(id) => { setAnalysisSourceId(undefined); setAnalysisProjectId(id); setAnalysisInitialTab("analysis"); }}
-                projects={analysisFixture
-                  ? [...(persona.kind === "lead" || persona.kind === "member" ? leadProjects : selectableProjects).filter((project) => project.id !== analysisFixture.id), analysisFixture]
-                  : persona.kind === "lead" || persona.kind === "member" ? leadProjects : selectableProjects}
-                sampleProjectId={analysisFixture?.id}
-                onOpenSampleRequirements={(id) => { setAnalysisSourceId(undefined); setAnalysisProjectId(id); setAnalysisInitialTab("inputs"); }}
-                records={analysisLocalRecords}
-                documents={scopedDocuments}
+                projects={hideLocalPreviewData ? [] : analysisProjects}
+                records={hideLocalPreviewData ? [] : analysisLocalRecords}
+                documents={hideLocalPreviewData ? [] : scopedDocuments}
                 viewerDepartmentCode={persona.kind === "lead" || persona.kind === "member" ? effectiveArea.toUpperCase() : undefined}
                 canSwitchAnalysisDepartment={persona.kind === "admin"}
+                canViewRequirements={false}
                 renderProjectInputs={(projectId, openAnalysis) => (
                   <ProjectInputsWorkspace
                     key={projectId === "all" ? (analysisSourceId ?? projectId) : projectId}
@@ -6668,9 +6694,9 @@ function Portal() {
               initialUploadProfileId={documentUploadProfileId}
               initialUploadDepartmentCode={documentUploadDepartmentCode}
               onUploadOpenConsumed={() => setDocumentUploadRequested(false)}
-              onOpenRequirements={(sourceId,sourceFile)=>{
+              onOpenRequirements={(sourceId,file,verifiedReference)=>{
                 setAnalysisSourceId(sourceId);
-                setPendingSorFile(sourceFile);
+                setPendingSorFile({file,verifiedReference});
                 setView("analysis");
               }}
               renderLibrary={(library) => (
@@ -7164,12 +7190,14 @@ function Portal() {
           ) : persona.kind === "admin" && adminDepartment === "all" && adminProjectFilter !== "all" && view === "queue" ? (
             <ProjectAnalysisOverview
               key={`admin-project-analysis:${adminProjectFilter}`}
-              projects={selectableProjects as any}
-              records={activeRecords as any}
-              documents={scopedDocuments as any}
+              projects={(hideLocalPreviewData ? [] : selectableProjects) as any}
+              records={(hideLocalPreviewData ? [] : activeRecords) as any}
+              documents={(hideLocalPreviewData ? [] : scopedDocuments) as any}
               initialProjectId={adminProjectFilter}
               initialTab="analysis"
               showProjectSelector={false}
+              canSwitchAnalysisDepartment
+              canViewRequirements={false}
               renderProjectInputs={(projectId) => (
                 <ProjectInputsWorkspace
                   key={projectId}
@@ -7492,8 +7520,6 @@ function Portal() {
           onOpenCustomerRegister={() => setCustomerRegisterOpen(true)}
           onOpenAi4tLifecycle={() => openCurrentProjectLifecycle()}
           onOpenProjectAnalysis={(section = "analysis") => { setAnalysisInitialTab(section); setView("analysis"); }}
-          analysisSection={analysisInitialTab}
-          showAnalysisScenarios={!testMembership}
           onOpenDrive={openDocuments}
           onOpenDraftHub={() => setDraftHubOpen(true)}
           onOpenDirectory={() => setDirectoryOpen(true)}
@@ -8847,6 +8873,7 @@ function Portal() {
           {notice}
         </div>
       )}
+      {testMembership && !signedOut && <PortalVoiceAssistant />}
     </main>
   );
 }
@@ -18335,8 +18362,6 @@ function MobileMenu({
   onOpenCustomerRegister,
   onOpenAi4tLifecycle,
   onOpenProjectAnalysis,
-  analysisSection,
-  showAnalysisScenarios,
   onOpenDrive,
   onOpenDraftHub,
   onOpenDirectory,
@@ -18370,8 +18395,6 @@ function MobileMenu({
   onOpenCustomerRegister?: (() => void) | undefined;
   onOpenAi4tLifecycle?: (() => void) | undefined;
   onOpenProjectAnalysis?: RoleAwareSidebarProps["onOpenProjectAnalysis"];
-  analysisSection?: RoleAwareSidebarProps["analysisSection"];
-  showAnalysisScenarios?: boolean | undefined;
   onOpenDrive?: (() => void) | undefined;
   onOpenDraftHub?: (() => void) | undefined;
   onOpenDirectory?: (() => void) | undefined;
@@ -18412,8 +18435,6 @@ function MobileMenu({
           onOpenCustomerRegister={onOpenCustomerRegister}
           onOpenAi4tLifecycle={onOpenAi4tLifecycle}
           onOpenProjectAnalysis={onOpenProjectAnalysis}
-          analysisSection={analysisSection}
-          showAnalysisScenarios={showAnalysisScenarios}
           onOpenDrive={onOpenDrive}
           onOpenDraftHub={onOpenDraftHub}
           onOpenDirectory={onOpenDirectory}

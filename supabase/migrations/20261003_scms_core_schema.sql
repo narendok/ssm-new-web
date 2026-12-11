@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS pmss_specs (
     operating_temp_max NUMERIC DEFAULT 85.0,
     ip_rating VARCHAR(20) DEFAULT 'IP67',
     io_channels JSONB DEFAULT '{"analog_inputs": 8, "digital_inputs": 16, "high_side_outputs": 8, "can_buses": 2}'::jsonb,
-    aec_q_grade VARCHAR(20) DEFAULT 'Grade 1 (-40C to +125C)',
+    aec_q_grade VARCHAR(40) DEFAULT 'Grade 1 (-40C to +125C)',
     ais140_compliant BOOLEAN DEFAULT TRUE,
     iso7637_compliant BOOLEAN DEFAULT TRUE,
     rohs_compliant BOOLEAN DEFAULT TRUE,

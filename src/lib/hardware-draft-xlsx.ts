@@ -1,0 +1,99 @@
+import { strToU8, zipSync } from "fflate";
+import type { PersistedDocumentDraftSnapshot } from "./document-draft";
+import { blockedTestRequirements } from "./hardware-engineering-sources";
+
+const sheetNames = ["Procedure", "EOL Setup", "Test Parameters", "Jig Connection Map", "Firmware and Jig Handoff"];
+const matrixHeaders = [
+  "Test ID / Master ID", "Stage", "Net / Test Point", "Stimulus / Condition", "Nominal Expected",
+  "Min / Max Tolerance", "Tolerance Source & Revision", "Actual Reading", "Units",
+  "Result (PASS/FAIL/BLOCKED/NT/NA)", "Tech Initials", "Timestamp", "Requirement provenance",
+];
+const namespace = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+const relationships = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const packageRelationships = "http://schemas.openxmlformats.org/package/2006/relationships";
+const specificationReference = "TCU03_HND_RA_20261123 · Rev 1.0 · Bring-Up Procedure";
+const procedureControls = [
+  ["Mandatory power isolation", "Power the DUT off before mating harnesses, attaching probes, moving jumpers, or changing load connections.", specificationReference],
+  ["Required stage order", "Visual and ESD check → unpowered continuity and short check → current-limited power-up → rail verification → programming → functional and communication checks → shipping configuration restoration.", specificationReference],
+  ["Before energizing", "Verify the locked requirements, schematic, BOM, pinout and approved current-limit setting. Stop if any required source or setting is missing.", specificationReference],
+  ["Before dispatch", "Verify restoration to the released shipping configuration and retain the applicable inspection and raw test evidence.", specificationReference],
+];
+
+function xml(value: string) {
+  return value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "")
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+}
+
+function sheetXml(rows: string[][], widths: number[]) {
+  const columns = widths.map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`).join("");
+  const data = rows.map((row, index) => `<row r="${index + 1}">${row.map((value, col) =>
+    `<c r="${String.fromCharCode(65 + col)}${index + 1}" t="inlineStr"><is><t xml:space="preserve">${xml(value)}</t></is></c>`,
+  ).join("")}</row>`).join("");
+  return `<worksheet xmlns="${namespace}"><cols>${columns}</cols><sheetData>${data}</sheetData></worksheet>`;
+}
+
+export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnapshot, title: string) {
+  if (snapshot.templateType !== "BRINGUP-MATRIX" || snapshot.releaseStatus !== "Unissued") {
+    throw Error("A saved unissued Bring-Up & Test draft is required.");
+  }
+  const source = snapshot.requirementBaseline;
+  const meta = [
+    [title, "Draft · Unissued"],
+    ["Project", snapshot.projectReference || "Not recorded"],
+    ["Requirements baseline", source ? `Rev ${source.revision} · version ${source.version} · ${source.sheetId}` : "Not recorded"],
+    [],
+  ];
+  const sections = new Map(snapshot.sections.map(({ title, rows }) => [title, rows]));
+  const testRows = sections.get("Test Parameters") ?? [];
+  const testBlockers = blockedTestRequirements(snapshot.sections);
+  const tolerances = new Map<string, string[][]>();
+  for (const row of sections.get("Reviewed test tolerances") ?? []) {
+    if (row[0]) tolerances.set(row[0], [...(tolerances.get(row[0]) ?? []), row]);
+  }
+  const traced = [
+    ...testRows.filter(([field]) => /^INT-\d{4} · /.test(field ?? "")),
+    ...(sections.get("Applicable locked master requirements") ?? []),
+  ];
+  const files: Record<string, Uint8Array> = {};
+  sheetNames.forEach((name, index) => {
+    const templateRows = (sections.get(name) ?? [])
+      .filter(([field]) => name !== "Test Parameters" || !/^INT-\d{4} · /.test(field ?? ""))
+      .map(([field, value, provenance]) => [field ?? "", value ?? "", provenance ?? ""]);
+    const matrix = traced.map(([label, value, provenance]) => {
+      const [id = "", ...parts] = (label ?? "").split(" · ");
+      const [, legacyUnit = "", legacyOwner = ""] = provenance?.split(" · ") ?? [];
+      const units = provenance?.match(/(?:^| · )Unit (.+?)(?= · |$)/)?.[1]
+        ?? (/^[A-Z]{2,5}$/.test(legacyOwner) && !legacyUnit.startsWith("Owner ") ? legacyUnit : "");
+      const matches = tolerances.get(id) ?? [];
+      const blocker = testBlockers.get(id);
+      const [, limits, limitSource, limitUnit, condition] = matches.length === 1 && !blocker ? matches[0]! : [];
+      const referenceOnly = blocker ? `Reference only — ${blocker.toLowerCase()}`
+        : matches.length > 1 ? "Reference only — conflicting approved tolerances" : "Reference only — not a pass/fail limit";
+      return [id, snapshot.projectStage ?? "", parts.join(" · "), condition ?? "", value ?? "",
+        limits ?? referenceOnly, limitSource ?? "", "", limitUnit ?? units, "", "", "", provenance ?? ""];
+    });
+    const rows = name === "Test Parameters"
+      ? [...meta, ["Test specification", "Draft value", "Source"], ...templateRows, [], matrixHeaders, ...matrix]
+      : [...meta, ["Field", "Draft value", "Source"], ...(name === "Procedure" ? procedureControls : []),
+        ...templateRows, ...(name === "Procedure" ? (snapshot.missingFields ?? []).map(field =>
+          ["Outstanding review item", field, "Saved draft review register"]) : []), ...(name === "Firmware and Jig Handoff"
+        ? [
+            ...(sections.get("Requirements source") ?? []),
+            ...(sections.get("Unresolved requirement mappings") ?? []),
+            ...(sections.get("Other selected requirement dispositions") ?? []),
+            ...(sections.get("Approved engineering sources") ?? []),
+            ...(sections.get("Wired interface source comparisons") ?? []),
+            ...(sections.get("Withheld test tolerances") ?? []),
+            ...(sections.get("Engineering original file review") ?? []),
+            ...(sections.get("Verified reusable PCB evidence") ?? []),
+          ] : [])];
+    files[`xl/worksheets/sheet${index + 1}.xml`] = strToU8(sheetXml(rows, name === "Test Parameters"
+      ? [35, 24, 44, 28, 28, 40, 35, 20, 14, 36, 16, 23, 64] : [36, 56, 58]));
+  });
+  files["xl/workbook.xml"] = strToU8(`<workbook xmlns="${namespace}" xmlns:r="${relationships}"><sheets>${sheetNames.map((name, i) => `<sheet name="${xml(name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`);
+  files["xl/_rels/workbook.xml.rels"] = strToU8(`<Relationships xmlns="${packageRelationships}">${sheetNames.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${relationships}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}</Relationships>`);
+  files["_rels/.rels"] = strToU8(`<Relationships xmlns="${packageRelationships}"><Relationship Id="rId1" Type="${relationships}/officeDocument" Target="xl/workbook.xml"/></Relationships>`);
+  files["[Content_Types].xml"] = strToU8(`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheetNames.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`);
+  return zipSync(files);
+}

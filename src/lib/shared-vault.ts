@@ -5,9 +5,22 @@ import type { PersistedDocumentDraftSnapshot } from "./document-draft";
 export type VaultDraftSnapshot=PersistedDocumentDraftSnapshot & {ingestionReview?:{status:string;checksum:string;fileName:string;warnings:string[];fields:{key:string;label:string;value:string;confidence:string;provenance:{sourceFile:string;row?:number;column?:string;line?:number;locator?:string}}[];lineItems:{rowNumber:number;mpn:string;description:string;quantity:number;unitRate:string;total:string;provenance:{sourceFile:string;row?:number;column?:string;line?:number;locator?:string}}[];matches:{project:string;customer:string;supplier:string}}};
 export type VaultDisplayDocument={id:string;title:string;type:string;url:string;cloudDocumentId:string;departmentId?:string|undefined;projectId?:string|undefined;linkedRecordRefs:string[];part:string;revision?:string|undefined;lifecycle:"Draft";classification:string;uploadScope:"common"|"internal"|"client"|"department";autoDraftSnapshot?:VaultDraftSnapshot|undefined};
 const text=(value:unknown)=>typeof value==="string"?value:"";
+const vaultDocumentParam = "vaultDocument";
+
+export function readVaultDocumentId(search: URLSearchParams) {
+  const ids = search.getAll(vaultDocumentParam);
+  const id = ids.length === 1 ? ids[0] : undefined;
+  return id && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id) ? id.toLowerCase() : undefined;
+}
+
+export function setVaultDocumentParam(url: URL, id?: string) {
+  if (id) url.searchParams.set(vaultDocumentParam, id);
+  else url.searchParams.delete(vaultDocumentParam);
+}
+
 const projectAliasKeys=["projectId","project_id","linkedProjectId","projectCode","project_code","projectReference","project"] as const;
-function exactProjectLink(fields:Record<string,string>,projects:AnalysisRecord[]):string|undefined{
-  const tokens=[...new Set(projectAliasKeys.map(key=>text(fields[key]).trim()).filter(Boolean))];
+function exactProjectLink(fields:Record<string,string>,projects:AnalysisRecord[],coordinated:readonly string[]=[]):string|undefined{
+  const tokens=[...new Set([...projectAliasKeys.map(key=>text(fields[key])),...coordinated].map(value=>value.trim()).filter(Boolean))];
   if(!tokens.length)return undefined;
   const matches=tokens.map(token=>projects.filter(project=>project.type==="Project"&&(project.id===token||project.reference===token)));
   if(matches.some(projectsForToken=>projectsForToken.length!==1))return undefined;
@@ -26,10 +39,10 @@ export function vaultProjectId(doc:VaultDocument,records:AnalysisRecord[]):strin
   return metadataMatch||sourceProject;
 }
 /** Only actual non-task records with an unambiguous exact project link can be attached as a document source. */
-export function vaultRelatedRecords(records:AnalysisRecord[],projectId:string):AnalysisRecord[]{
+export function vaultRelatedRecords(records:AnalysisRecord[],projectId:string,coordinated?:ReadonlyMap<string, readonly string[]>):AnalysisRecord[]{
   const projects=records.filter(record=>record.type==="Project");
   if(!projects.some(project=>project.id===projectId))return [];
-  return records.filter(record=>record.id!==projectId&&record.type!=="Project"&&record.type!=="Task"&&exactProjectLink(record.fields,projects)===projectId);
+  return records.filter(record=>record.id!==projectId&&record.type!=="Project"&&record.type!=="Task"&&exactProjectLink(record.fields,projects,coordinated?.get(record.id))===projectId);
 }
 export function vaultDisplayDocuments(documents:VaultDocument[],records:AnalysisRecord[]):VaultDisplayDocument[]{
   return documents.map(doc=>{
@@ -48,7 +61,7 @@ export function parseVaultDraftSnapshot(value:unknown):VaultDraftSnapshot|undefi
   const validText=(input:unknown):input is string=>typeof input==="string";
   if(snapshot["releaseStatus"]!=="Unissued"||!validText(snapshot["templateVersion"])||!Array.isArray(snapshot["missingFields"])||!snapshot["missingFields"].every(validText)||!Array.isArray(snapshot["sections"]))return undefined;
   if(!(snapshot["templateType"]===null||validText(snapshot["templateType"]))||!(snapshot["catalogueFamilyId"]===null||validText(snapshot["catalogueFamilyId"])))return undefined;
-  if(!(snapshot["sourceRecordId"]===null||validText(snapshot["sourceRecordId"]))||!(snapshot["projectRecordId"]===null||validText(snapshot["projectRecordId"])))return undefined;
+  if(!(snapshot["sourceRecordId"]==null||validText(snapshot["sourceRecordId"]))||!(snapshot["projectRecordId"]===null||validText(snapshot["projectRecordId"])))return undefined;
   if(typeof snapshot["completionPercentage"]!=="number"||snapshot["completionPercentage"]<0||snapshot["completionPercentage"]>100)return undefined;
   const sections=snapshot["sections"];
   if(!sections.every(section=>!!section&&typeof section==="object"&&!Array.isArray(section)&&validText((section as Record<string,unknown>)["title"])&&Array.isArray((section as Record<string,unknown>)["rows"])&&((section as Record<string,unknown>)["rows"] as unknown[]).every(row=>Array.isArray(row)&&row.length>=2&&row.every(validText))))return undefined;
@@ -69,7 +82,7 @@ export function parseVaultDraftSnapshot(value:unknown):VaultDraftSnapshot|undefi
     templateType:snapshot["templateType"] as string|null,
     templateVersion:snapshot["templateVersion"],
     catalogueFamilyId:snapshot["catalogueFamilyId"] as string|null,
-    sourceRecordId:snapshot["sourceRecordId"] as string|null,
+    sourceRecordId:validText(snapshot["sourceRecordId"])?snapshot["sourceRecordId"]:null,
     projectRecordId:snapshot["projectRecordId"] as string|null,
     sourceReference:validText(snapshot["sourceReference"])?snapshot["sourceReference"]:null,
     projectReference:validText(snapshot["projectReference"])?snapshot["projectReference"]:null,
@@ -82,6 +95,10 @@ export function parseVaultDraftSnapshot(value:unknown):VaultDraftSnapshot|undefi
     sections:sections.map(section=>({title:(section as Record<string,unknown>)["title"] as string,rows:(section as Record<string,unknown>)["rows"] as string[][]})),
     ...(baseline?{requirementBaseline:baseline as NonNullable<PersistedDocumentDraftSnapshot["requirementBaseline"]>}:{}),
     ...(bomSource?{bomSource:bomSource as NonNullable<PersistedDocumentDraftSnapshot["bomSource"]>}:{}),
+    ...(snapshot["priorDraft"] && typeof snapshot["priorDraft"] === "object" &&
+      typeof (snapshot["priorDraft"] as Record<string,unknown>)["documentId"] === "string" &&
+      typeof (snapshot["priorDraft"] as Record<string,unknown>)["reference"] === "string"
+      ? {priorDraft:snapshot["priorDraft"] as NonNullable<PersistedDocumentDraftSnapshot["priorDraft"]>} : {}),
     ...(validText(snapshot["documentBody"])?{documentBody:snapshot["documentBody"]}:{}),
     ...(snapshot["ingestionReview"]&&typeof snapshot["ingestionReview"]==="object"&&!Array.isArray(snapshot["ingestionReview"])?{ingestionReview:snapshot["ingestionReview"] as NonNullable<VaultDraftSnapshot["ingestionReview"]>}:{}),
   };

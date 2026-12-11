@@ -35,6 +35,8 @@ interface SmartSorImporterModalProps {
   isOpen: boolean;
   onClose: () => void;
   onImportSor: (sorData: ParsedSorResult, sourceFile?: File) => Promise<void> | void;
+  hideEmbeddedWizard?: boolean;
+  initialWizardConfiguration?: Record<string, unknown> | undefined;
   initialEnquiryTitle?: string | undefined;
   initialCustomerName?: string | undefined;
   initialCustomerId?: string | undefined;
@@ -53,6 +55,8 @@ export function SmartSorImporterModal({
   isOpen,
   onClose,
   onImportSor,
+  hideEmbeddedWizard = false,
+  initialWizardConfiguration,
   initialEnquiryTitle,
   initialCustomerName,
   initialCustomerId,
@@ -68,7 +72,8 @@ export function SmartSorImporterModal({
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
   const [rawText, setRawText] = useState("");
   const [parsed, setParsed] = useState<ParsedSorResult>(() => {
-    return { ...parseSorText(""), projectTitle: initialEnquiryTitle || "", customerName: initialCustomerName || "" };
+    const draft = initialWizardConfiguration ? guidedConfigurationToDraft(initialWizardConfiguration) : undefined;
+    return { ...parseSorText(""), ...draft, projectTitle: initialEnquiryTitle || draft?.projectTitle || "", customerName: initialCustomerName || "" };
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -91,7 +96,7 @@ export function SmartSorImporterModal({
   }, [isOpen, initialCustomerId]);
 
   useEffect(() => {
-    if (!isOpen || purpose !== "inputs") return;
+    if (!isOpen || purpose !== "inputs" || hideEmbeddedWizard) return;
     const bridgeId = createUuid();
     setWizardBridgeId(bridgeId);
     const receiveWizardDraft = (event: MessageEvent) => {
@@ -124,7 +129,7 @@ export function SmartSorImporterModal({
     };
     window.addEventListener("message", receiveWizardDraft);
     return () => window.removeEventListener("message", receiveWizardDraft);
-  }, [isOpen, purpose]);
+  }, [isOpen, purpose, hideEmbeddedWizard]);
 
   useEffect(() => {
     if (!isOpen || !initialFile || initialFileProcessed.current === initialFile) return;
@@ -361,7 +366,7 @@ export function SmartSorImporterModal({
                 <Upload className="size-3.5" />
                 Upload Document File
               </button>
-              {purpose === "inputs" && (
+              {purpose === "inputs" && !hideEmbeddedWizard && (
                 <button
                   type="button"
                   onClick={() => setActiveTab("guided")}
@@ -381,7 +386,7 @@ export function SmartSorImporterModal({
         {/* Content Body */}
         <div className="flex-1 overflow-y-auto px-6 py-4 space-y-5">
           {/* Top Selection Mode Area */}
-          {activeTab === "guided" && purpose === "inputs" && (
+          {activeTab === "guided" && purpose === "inputs" && !hideEmbeddedWizard && (
             <div className="space-y-2">
               <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-foreground">
                 Wizard output is a draft suggestion. Review it with the customer; nothing is approved or locked by importing it.

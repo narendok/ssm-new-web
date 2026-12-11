@@ -1,8 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { verifyControlledFileBytes } from "./controlled-file-integrity";
 import { requireVerifiedOriginal } from './verified-original.server';
+import { engineeringOriginalTypes, type EngineeringOriginal } from './engineering-originals';
+import { parseVaultDraftSnapshot } from './shared-vault';
+import { savedDraftOriginals } from './saved-draft-originals';
 
 const bucket = "controlled-documents";
 const fileInput = z.object({
@@ -117,13 +121,24 @@ export const completeControlledDocumentUpload = createServerFn({ method: "POST" 
 
 export const getControlledDocumentDownload = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((data) => z.object({ fileId: z.string().uuid() }).parse(data))
+  .validator((data) => z.object({ fileId: z.string().uuid(), draftDocumentId: z.string().uuid().optional() }).parse(data))
   .handler(async ({ data, context }) => {
     const { data: accessRows, error: accessErr } = await context.supabase.rpc("get_controlled_file_access", {
       p_file_id: data.fileId,
     });
     if (accessErr || !accessRows?.[0]) throw new Error(accessErr?.message || "This file is unavailable in your department access.");
     const file = accessRows[0];
+    if (data.draftDocumentId) {
+      const { data: draft, error } = await context.supabase.from("documents").select("metadata")
+        .eq("id", data.draftDocumentId).eq("metadata->>scope", "internal").maybeSingle();
+      const metadata = z.object({draftSnapshot:z.unknown()}).safeParse(draft?.metadata);
+      const snapshot = metadata.success ? parseVaultDraftSnapshot(metadata.data.draftSnapshot) : undefined;
+      const original = savedDraftOriginals(snapshot).find(candidate => candidate.fileId === file.file_id);
+      if (error || !original || original.revision !== file.revision || original.checksum !== file.checksum.toLowerCase() ||
+        original.documentId && original.documentId !== file.document_id) {
+        throw Error("The file does not match a verified original cited by this saved draft.");
+      }
+    }
     await requireVerifiedOriginal(context.supabase,data.fileId);
     const { data: signed, error: signedError } = await context.supabase.storage
       .from(bucket)
@@ -148,4 +163,32 @@ export const listControlledDocumentFiles = createServerFn({ method: "GET" })
       const {storage_path:_,...visible}=file;
       return {...visible,originalAvailable:!stored.error&&Boolean(stored.data?.some(object=>object.name===filename))};
     }));
+  });
+
+export const listEngineeringOriginals = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((data) => z.object({ projectId: z.string().uuid(), recordIds: z.array(z.string().uuid()).min(1).max(50) }).parse(data))
+  .handler(async ({ data, context }): Promise<EngineeringOriginal[]> => {
+    const client = context.supabase;
+    const { data: documents, error } = await client.from("documents").select("id,record_id,document_type")
+      .in("record_id", data.recordIds)
+      .in("document_type", Object.values(engineeringOriginalTypes).flat())
+      .eq("metadata->>scope", "internal")
+      .eq("metadata->>projectId", data.projectId);
+    if (error) throw error;
+    if (!documents.length) return [];
+    const { data: files, error: fileError } = await client.from("controlled_document_files")
+      .select("id,document_id,original_name,revision,checksum")
+      .in("document_id", documents.map(document => document.id)).is("superseded_at", null);
+    if (fileError) throw fileError;
+    const byId = new Map(documents.map(document => [document.id, document]));
+    const originals = await Promise.all(files.map(async file => {
+      const document = byId.get(file.document_id);
+      if (!document?.record_id || document.document_type === "Firmware binary" && !/\.(bin|hex|elf)$/i.test(file.original_name)) return null;
+      const result = await (client as SupabaseClient).rpc("get_controlled_original_verification", { p_file_id: file.id });
+      const receipt = z.object({ verified: z.literal(true), fileId: z.literal(file.id) }).safeParse(result.data);
+      return { recordId:document.record_id, documentId:file.document_id, fileId:file.id, revision:file.revision, name:file.original_name, documentType:document.document_type,
+        checksum:file.checksum, verified:!result.error && receipt.success };
+    }));
+    return originals.filter(original => original !== null);
   });

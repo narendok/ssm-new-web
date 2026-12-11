@@ -1,0 +1,239 @@
+import type { AnalysisRecord } from "./project-analysis-data";
+import type { InputSheet } from "./project-inputs";
+import { engineeringOriginalTypes, type EngineeringOriginal } from "./engineering-originals";
+
+const evidenceTypes = new Set(["test run", "unit test record", "unit retest", "test evidence", "test report", "inspection", "eol test report", "dvp", "dvp&r"]);
+const allowedResults = new Set(["PASS", "FAIL", "BLOCKED", "NT", "NA"]);
+const approvedStatuses = new Set(["approved", "released", "frozen"]);
+
+export function buildHardwareRetestHistory(relatedRecords: readonly AnalysisRecord[], baseline?: Pick<InputSheet, "id" | "version">, selectedRecordId?: string) {
+  const approved = relatedRecords.filter((record) =>
+    approvedStatuses.has(record.status.trim().toLowerCase()) && Boolean(record.fields["revision"]?.trim()),
+  );
+  const evidence = approved.filter((record) => evidenceTypes.has(record.type.trim().toLowerCase()));
+  const ncrs = approved.filter((record) => record.type.trim().toLowerCase() === "ncr");
+  const rows: string[][] = [];
+  const missingFields: string[] = [];
+  const verifiedFields = new Map<string, { value: string; source: string }[]>();
+  const evidenceRuns = new Map<string, AnalysisRecord>();
+  const addressedFailures = new Set<string>();
+  const supersededRetests = new Set<string>();
+  const terminalRetestsBySerial = new Map<string, Set<string>>();
+  const cite = (record: AnalysisRecord) => `${record.reference} · Rev ${record.fields["revision"]?.trim() || "not recorded"} · ${record.status} · Record ${record.id}`;
+  const capture = (field: string, value: string, record: AnalysisRecord) => {
+    const entries = verifiedFields.get(field) ?? [];
+    entries.push({ value, source: cite(record) });
+    verifiedFields.set(field, entries);
+  };
+  const result = (record: AnalysisRecord | undefined) => {
+    const value = (record?.fields["result"] || record?.fields["testResult"] || "").trim().toUpperCase();
+    return allowedResults.has(value) ? value : undefined;
+  };
+  const captureRun = (run: AnalysisRecord) => {
+    evidenceRuns.set(run.id, run);
+    capture("testRunReference", run.reference, run);
+    const outcome = result(run);
+    if (outcome) capture("recordedResults", outcome, run);
+    for (const field of ["serialNumber", "pcbSerialNumber", "operator", "testDate", "testEvidence", "rawTestLogs", "waveformEvidence"]) {
+      const value = run.fields[field]?.trim();
+      if (value) capture(field, value, run);
+    }
+  };
+  const resolve = (value: string | undefined) => {
+    if (!value?.trim()) return undefined;
+    const matches = evidence.filter((record) => record.id === value.trim() || record.reference === value.trim());
+    return matches.length === 1 ? matches[0] : undefined;
+  };
+  const selectedRun = relatedRecords.find(record => record.id === selectedRecordId && evidenceTypes.has(record.type.trim().toLowerCase()));
+  const selectedSerial = selectedRun?.fields["serialNumber"]?.trim();
+  const dispatchRecords = baseline ? approved.filter(record => /^(dispatch sign-off|dispatch inspection)$/i.test(record.type.trim()) &&
+    (!selectedRun || Boolean(selectedSerial && record.fields["serialNumber"]?.trim() === selectedSerial)) &&
+    record.fields["requirementSheetId"] === baseline.id && record.fields["requirementVersion"] === String(baseline.version)) : [];
+  const unitSerial = selectedSerial || (dispatchRecords.length === 1 ? dispatchRecords[0]?.fields["serialNumber"]?.trim() : undefined);
+  if (selectedRun) {
+    if (evidence.includes(selectedRun) && selectedSerial && result(selectedRun)) {
+      captureRun(selectedRun);
+      rows.push([`Selected unit test · ${selectedSerial}`, `${selectedRun.reference} · ${result(selectedRun)}`, cite(selectedRun)]);
+    } else {
+      missingFields.push(`${selectedRun.reference} · confirm reviewed unit serial and result`);
+      rows.push([`Selected unit test · ${selectedRun.reference}`, "BLOCKED — reviewed unit serial and result required", `${cite(selectedRun)} · Owner QA · Release review pending`]);
+    }
+  }
+
+  const retestSequence = (ncr: AnalysisRecord, original: AnalysisRecord | undefined, serial: string | undefined) => {
+    const attempts = evidence.filter(run => {
+      const link = run.fields["ncrReference"]?.trim();
+      return run.id !== original?.id && (link === ncr.id || link === ncr.reference) &&
+        (run.type.trim().toLowerCase() === "unit retest" || Boolean(run.fields["previousTestRun"]?.trim()));
+    });
+    const legacy = resolve(ncr.fields["retestRun"]);
+    if (!original || result(original) !== "FAIL" || !serial) return { ordered: [], unresolved: attempts };
+    if (!attempts.length) {
+      const declaredLink = legacy && ["ncrReference","originalFailedRun","previousTestRun"].some(field => legacy.fields[field]?.trim());
+      return { ordered:legacy && !declaredLink ? [legacy] : [], unresolved:legacy && declaredLink ? [legacy] : [] };
+    }
+    const byPrevious = new Map<string, AnalysisRecord[]>();
+    for (const run of attempts) {
+      const previous = resolve(run.fields["previousTestRun"]);
+      if (run.id === original.id || resolve(run.fields["originalFailedRun"])?.id !== original.id ||
+        run.fields["serialNumber"]?.trim() !== serial || !previous || !result(run)) continue;
+      byPrevious.set(previous.id, [...(byPrevious.get(previous.id) ?? []), run]);
+    }
+    const seen = new Set([original.id]);
+    const ordered: AnalysisRecord[] = [];
+    let predecessor = original;
+    for (;;) {
+      const next = byPrevious.get(predecessor.id);
+      if (next?.length !== 1 || seen.has(next[0]!.id)) break;
+      predecessor = next[0]!;
+      seen.add(predecessor.id);
+      ordered.push(predecessor);
+    }
+    const unresolved = attempts.filter(run => !seen.has(run.id));
+    if (legacy && (legacy.id === original.id || !seen.has(legacy.id)) && !unresolved.some(run => run.id === legacy.id)) unresolved.push(legacy);
+    return { ordered, unresolved };
+  };
+  for (const ncr of ncrs) {
+    const original = resolve(ncr.fields["originalFailedRun"]);
+    const serial = original?.fields["serialNumber"]?.trim();
+    if (unitSerial && serial && serial !== unitSerial) continue;
+    const rootCause = ncr.fields["rootCause"]?.trim();
+    rows.push([`NCR · ${ncr.reference}`, rootCause || "Root cause not recorded", cite(ncr)]);
+    capture("ncrReference", ncr.reference, ncr);
+    if (rootCause) capture("rootCause", rootCause, ncr);
+    if (original && result(original) === "FAIL") {
+      evidenceRuns.set(original.id, original);
+      rows.push([`Original failed run · ${ncr.reference}`, `${original.reference} · FAIL`, cite(original)]);
+      capture("originalFailedRun", `${original.reference} · FAIL`, original);
+      if (serial && !selectedRun) capture("serialNumber", serial, original);
+    } else {
+      missingFields.push(`${ncr.reference} · approved original failed run`);
+      rows.push([`Original failed run · ${ncr.reference}`, "BLOCKED — approved failed run not confirmed", cite(ncr)]);
+    }
+    const sequence = retestSequence(ncr, original, serial);
+    for (const run of sequence.ordered) {
+      if (serial && run.fields["serialNumber"]?.trim() === serial) evidenceRuns.set(run.id, run);
+    }
+    const retest = sequence.ordered.at(-1);
+    const retestResult = result(retest);
+    if (sequence.ordered.length > 1 || sequence.unresolved.length) {
+      for (const [index, run] of sequence.ordered.entries()) {
+        rows.push([`Retest attempt ${index + 1} · ${ncr.reference}`, `${run.reference} · ${result(run) ?? "Result unresolved"}`, cite(run)]);
+      }
+    }
+    for (const run of sequence.unresolved) {
+      rows.push([`Unresolved retest link · ${ncr.reference}`, `${run.reference} · ${result(run) ?? "Result unresolved"} · Confirm run sequence`, `${cite(run)} · Owner QA · Release review pending`]);
+    }
+    if (original && result(original) === "FAIL" && retest && original.id !== retest.id &&
+      serial && serial === retest.fields["serialNumber"]?.trim() && retestResult && rootCause && !sequence.unresolved.length) {
+      if (sequence.ordered.length === 1) rows.push([`Linked retest · ${ncr.reference}`, `${retest.reference} · ${retestResult}`, cite(retest)]);
+      capture("retestRun", `${retest.reference} · ${retestResult}`, retest);
+      if (retestResult === "PASS") {
+        addressedFailures.add(original.id);
+        const terminals = terminalRetestsBySerial.get(serial) ?? new Set<string>();
+        terminals.add(retest.id);
+        terminalRetestsBySerial.set(serial, terminals);
+        for (const run of sequence.ordered.slice(0,-1)) {
+          supersededRetests.add(run.id);
+          if (result(run) === "FAIL") addressedFailures.add(run.id);
+        }
+      }
+      if (retestResult !== "PASS") missingFields.push(`${ncr.reference} · passing retest or reviewed disposition`);
+    } else {
+      missingFields.push(`${ncr.reference} · separately approved retest link`);
+      rows.push([`Linked retest · ${ncr.reference}`, "BLOCKED — confirm run order, unit serial, result and NCR root cause", `${cite(ncr)} · Owner QA · Release review pending`]);
+    }
+  }
+  if (dispatchRecords.length === 1) {
+    const dispatch = dispatchRecords[0]!;
+    const fields = dispatch.fields;
+    const serial = fields["serialNumber"]?.trim();
+    const finalRun = resolve(fields["finalTestRun"]);
+    const unresolvedFailure = evidence.some(run => run.fields["serialNumber"]?.trim() === serial && result(run) === "FAIL" && !addressedFailures.has(run.id));
+    const unreviewedFailures = relatedRecords.filter(run => serial && run.fields["serialNumber"]?.trim() === serial &&
+      evidenceTypes.has(run.type.trim().toLowerCase()) && result(run) === "FAIL" && !evidence.includes(run));
+    for (const run of unreviewedFailures) {
+      missingFields.push(`${run.reference} · QA review of recorded failure`);
+      rows.push([`Unreviewed failure · ${serial}`, `${run.reference} · recorded FAIL, review pending`, `${cite(run)} · Owner QA · Release review pending`]);
+    }
+    const configuration = fields["shippingConfiguration"]?.trim();
+    const removal = fields["overrideRemovalEvidence"]?.trim();
+    const signOff = fields["approvalEvidence"]?.trim();
+    const terminalRetests = serial ? terminalRetestsBySerial.get(serial) : undefined;
+    const precedingRun = resolve(finalRun?.fields["previousTestRun"]);
+    const followsTerminal = finalRun && (!terminalRetests || terminalRetests.has(finalRun.id) ||
+      Boolean(precedingRun && terminalRetests.has(precedingRun.id)));
+    if (serial && finalRun && finalRun.fields["serialNumber"]?.trim() === serial && result(finalRun) === "PASS" && !supersededRetests.has(finalRun.id) && !unresolvedFailure &&
+      followsTerminal &&
+      !missingFields.length && fields["restorationVerified"]?.trim().toLowerCase() === "yes" && configuration && removal && signOff) {
+      capture("dispatchReference", dispatch.reference, dispatch);
+      capture("shippingConfiguration", configuration, dispatch);
+      capture("overrideRemovalEvidence", removal, dispatch);
+      capture("approvalEvidence", signOff, dispatch);
+      evidenceRuns.set(finalRun.id, finalRun);
+      if (!selectedRun) {
+        verifiedFields.delete("serialNumber");
+        captureRun(finalRun);
+      }
+      rows.push([`Dispatch sign-off · ${serial}`, `${dispatch.reference} · Final test ${finalRun.reference} · PASS`, `${cite(dispatch)} · ${cite(finalRun)}`]);
+    } else {
+      missingFields.push(`${dispatch.reference} · verify restoration, same-unit passing test and sign-off evidence`);
+      rows.push([`Dispatch sign-off · ${dispatch.reference}`, "BLOCKED — dispatch evidence does not establish release readiness", cite(dispatch)]);
+    }
+  } else if (dispatchRecords.length > 1) {
+    missingFields.push("Dispatch sign-off · multiple approved records require unit selection");
+    rows.push(...dispatchRecords.map(dispatch => ["Dispatch sign-off candidate", dispatch.reference, cite(dispatch)]));
+  }
+  return { title: "NCR evidence and retest history", rows, missingFields, verifiedFields, evidenceRuns: [...evidenceRuns.values()] };
+}
+
+export function reviewUnitTestOriginals(runs: readonly AnalysisRecord[], originals: readonly EngineeringOriginal[]) {
+  const missingFields: string[] = [];
+  const rows = runs.map(run => {
+    const revision = run.fields["revision"]?.trim();
+    const label = `Unit evidence original · ${run.reference}`;
+    const citation = `${run.reference} · Rev ${revision} · Record ${run.id}`;
+    const attached = originals.filter(file => file.recordId === run.id && file.documentType === engineeringOriginalTypes.unitTest[0]);
+    const exact = attached.filter(file => file.revision === revision);
+    const file = exact.length === 1 ? exact[0] : undefined;
+    if (file?.verified && /^[a-f0-9]{64}$/i.test(file.checksum)) {
+      return [label, `${file.name} · Verified original`,
+        `${citation} · File ${file.fileId} · Document ${file.documentId} · Rev ${file.revision} · SHA-256 ${file.checksum}`];
+    }
+    missingFields.push(label);
+    const issue = exact.length > 1 ? "Resolve multiple evidence originals at the approved run revision"
+      : file ? "Verify the stored bytes of the evidence original" : "Attach the evidence original at the approved run revision";
+    const candidates = attached.map(candidate => `File ${candidate.fileId} · Rev ${candidate.revision}`).join(" | ");
+    return [label, `BLOCKED — ${issue}`, [citation, candidates, "Owner EMF / QA · Release review pending"].filter(Boolean).join(" · ")];
+  });
+  return { title: "Unit test original file review", rows, missingFields };
+}
+
+export function mergeHardwareRetestHistory<T extends {
+  sections: { title: string; rows: string[][] }[];
+  missingFields: string[];
+  completionPercentage: number;
+}>(draft: T, history: ReturnType<typeof buildHardwareRetestHistory>): T {
+  if (!history.rows.length) return draft;
+  const missing = new Set(draft.missingFields);
+  let linkedFields = 0;
+  let standardFields = 0;
+  const sections = draft.sections.map(section => {
+    const unitFieldSection = section.title === "Unit test record" || section.title === "NCR and retest" || section.title === "Dispatch sign-off" || section.title === "Review preparation";
+    if (!unitFieldSection) return section;
+    standardFields += section.rows.length;
+    return { ...section, rows: section.rows.map(([field = "", value = "", source = ""]) => {
+      const entries = history.verifiedFields.get(field);
+      if (!entries || entries.length !== 1 || !missing.has(field)) return [field, value, source];
+      missing.delete(field);
+      linkedFields++;
+      return [field, entries[0]!.value, entries[0]!.source];
+    }) };
+  });
+  return {
+    ...draft,
+    missingFields: [...new Set([...missing, ...history.missingFields])],
+    completionPercentage: standardFields ? Math.min(100, draft.completionPercentage + Math.round(linkedFields / standardFields * 100)) : draft.completionPercentage,
+    sections: [...sections, { title: history.title, rows: history.rows }],
+  };
+}

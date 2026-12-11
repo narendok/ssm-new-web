@@ -17,14 +17,14 @@ export type RoleLifecyclePackManifest = {
   checkpoints:{scenario:string;title:string;track:CanonicalProjectTrack;projectId:string;projectReference:string;applicableStages:number;plannedTasks:number;phaseCoverage:string[]}[];
   gaps:string[];
 };
-const scenarios: {key:string;title:string;track:CanonicalProjectTrack;internal?:boolean}[] = [
-  {key:'LC2-P01',title:'Internal harness continuity jig',track:'hardware_only',internal:true},
-  {key:'LC2-P05',title:'Existing controller firmware correction',track:'firmware_only'},
-  {key:'LC2-P07',title:'Internal service application',track:'software_only',internal:true},
-  {key:'LC2-P03',title:'Fleet tracker hardware and firmware PoC',track:'hardware_firmware'},
-  {key:'LC2-P09',title:'Existing device connectivity upgrade',track:'firmware_software_existing_hardware'},
-  {key:'LC2-P04',title:'Connected vehicle gateway pilot',track:'hardware_firmware_software'},
-  {key:'LC2-P08',title:'Existing product deployment',track:'ready_made'},
+const scenarios: {key:string;title:string;track:CanonicalProjectTrack;scenarioScope:string;internal?:boolean}[] = [
+  {key:'LC2-P01',title:'Internal harness continuity jig',track:'hardware_only',internal:true,scenarioScope:'Design the fixture PCB and harness. Reuse the bench tester and existing diagnostics software.'},
+  {key:'LC2-P05',title:'Existing controller firmware correction',track:'firmware_only',scenarioScope:'Change firmware on the existing in-house controller. Keep the PCB, harness and service application unchanged.'},
+  {key:'LC2-P07',title:'Internal service application',track:'software_only',internal:true,scenarioScope:'Build a service dashboard using the existing device API. Keep device hardware and firmware unchanged.'},
+  {key:'LC2-P03',title:'Fleet tracker hardware and firmware PoC',track:'hardware_firmware',scenarioScope:'Design a new tracker PCB and firmware. Reuse the existing fleet portal and its ingestion API.'},
+  {key:'LC2-P09',title:'Existing device connectivity upgrade',track:'firmware_software_existing_hardware',scenarioScope:'Integrate new firmware and cloud ingestion with a commercially available gateway. Verify the supplier interface and reuse qualification.'},
+  {key:'LC2-P04',title:'Connected vehicle gateway pilot',track:'hardware_firmware_software',scenarioScope:'Build the gateway electronics, firmware and cloud application with one cross-department integration plan.'},
+  {key:'LC2-P08',title:'Existing product deployment',track:'ready_made',scenarioScope:'Deploy an existing catalog product. Verify compatibility, configure and install it, and hand it over to support.'},
 ];
 
 /** Build additive fictional fixtures from the selected Settings revision, never from old sample defaults. */
@@ -70,7 +70,7 @@ export function buildRoleLifecyclePack(revision:LifecycleRevision, departments:S
     const stages=projectLifecycleStages(revision,scenario.track);
     const entry=stages.find(s=>s.prerequisites.length===0);
     if(!entry)throw new Error(`${scenario.track}: no eligible entry stage in the selected lifecycle.`);
-    const project=add(`PRJ-${n}`,'Project',`${scenario.title} · checkpoint`,entry.department,{track:scenario.track,projectTrack:scenario.track,scope:scenario.internal?'Internal':'Client',...customerFields,lifecycleBaseline:baseline,currentStage:entry.code,lifecycleStage:entry.code,completedStages:'[]',fixtureMode:'checkpoint',syntheticHistory:'Simulated prerequisite feasibility only; no executed review or signature',demoScenario:scenario.key},'Fictional project checkpoint for the selected track. No gate is completed and no approval, release, stock transaction or real business decision is represented.');
+    const project=add(`PRJ-${n}`,'Project',`${scenario.title} · checkpoint`,entry.department,{track:scenario.track,projectTrack:scenario.track,scope:scenario.internal?'Internal':'Client',...customerFields,lifecycleBaseline:baseline,currentStage:entry.code,lifecycleStage:entry.code,completedStages:'[]',fixtureMode:'checkpoint',syntheticHistory:'Simulated prerequisite feasibility only; no executed review or signature',demoScenario:scenario.key,scenarioScope:scenario.scenarioScope},'Fictional project checkpoint for the selected track. No gate is completed and no approval, release, stock transaction or real business decision is represented.');
     const row={scenario:scenario.key,title:scenario.title,track:scenario.track,projectId:project.id,projectReference:project.reference,applicableStages:stages.length,plannedTasks:stages.reduce((n,s)=>n+s.tasks.length,0),phaseCoverage:[...new Set(stages.map(s=>s.phase))]};
     manifest.checkpoints.push(row);
     for(const task of entry.tasks){
@@ -79,6 +79,18 @@ export function buildRoleLifecyclePack(revision:LifecycleRevision, departments:S
       if(!owner.lead)manifest.gaps.push(`${task.department}: lead is unassigned; ${scenario.key}/${entry.code}/${task.id} needs assignment.`);
       add(`TASK-${n}-${task.id}`,'Task',task.title,task.department,{projectId:project.reference,projectCode:project.reference,stageCode:entry.code,lifecycleStage:entry.code,templateTaskKey:`${project.id}:${entry.code}:${task.id}`,lifecycleRevision:revision.id,assignee:owner.lead,workStatus:'To do'},task.description);
     }
+  }
+  const hardwareCheckpoint = manifest.checkpoints.find((checkpoint) => checkpoint.track === 'hardware_firmware');
+  if (hardwareCheckpoint && active.some((department) => departmentCode(department.code.replace(/^DEMO-/, '')) === 'EHW') &&
+      active.some((department) => departmentCode(department.code.replace(/^DEMO-/, '')) === 'FW')) {
+    const projectLink = { projectId: hardwareCheckpoint.projectReference, projectCode: hardwareCheckpoint.projectReference };
+    const donor = add('HANDOFF-HSI', 'Schematic', 'Hardware interface draft', 'EHW', {
+      ...projectLink, department: 'EHW', nextAction: 'Review and approve the hardware interface before firmware bring-up.',
+    }, 'Fictional hardware interface draft. No approval or release has been recorded.');
+    add('HANDOFF-FW', 'Task', 'Review hardware interface for firmware bring-up', 'FW', {
+      ...projectLink, department: 'FW', dependsOn: donor.reference, workflowKind: 'operational',
+      assignee: find('FW').lead, workStatus: 'To do',
+    }, 'Fictional receiver task. The hardware interface must be approved before bring-up.');
   }
   for(const d of active){
     const code=departmentCode(d.code.replace(/^DEMO-/,''));

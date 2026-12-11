@@ -9,6 +9,461 @@ const draftModule = { exports: {} };
 new Function('module', 'exports', compiled)(draftModule, draftModule.exports);
 const { buildDocumentDraft, appendDraftSourceSection, restoreDocumentDraftSnapshot } = draftModule.exports;
 
+test('P4 reports only project-specific approved allocations and separates spend from commitments', async () => {
+  const { buildProjectBudgetVarianceDraft } = await import('../src/lib/project-budget-variance-draft.ts');
+  const item = { id: 'included', kind: 'allocation', projectId: 'project', departmentId: 'EHW', version: 2,
+    data: { status: 'Approved', currency: 'INR', allocatedAmount: 100, spentAmount: 120, committedAmount: 5,
+      category: 'Prototypes', periodId: 'TEST-2026-Q4', startDate: '2026-10-01', endDate: '2026-12-31' } };
+  const result = buildProjectBudgetVarianceDraft('project', 'TEST', 'EHW', [
+    item, { ...item, id: 'other-project', projectId: 'elsewhere' },
+    { ...item, id: 'other-role', departmentId: 'FW' },
+    { ...item, id: 'pending', data: { ...item.data, status: 'Pending' } },
+    { ...item, id: 'incomplete', data: { ...item.data, spentAmount: undefined } },
+  ]);
+  assert.deepEqual(result.sections[1].rows, [['INR', 'Budget 100.00 · Spent 120.00 · Committed 5.00', 'Actual minus budget 20.00 · 20.00% of budget']]);
+  assert.deepEqual(result.sections[2].rows, [['included', 'Version 2',
+    'Authorized project allocation ledger · Prototypes · TEST-2026-Q4 · 2026-10-01 to 2026-12-31']]);
+  assert.ok(result.blockers.some(text => text.includes('incomplete')));
+});
+
+test('P3 totals only approved receipt-backed charges, separately by currency', async () => {
+  const { buildProjectAssetCostDraft } = await import('../src/lib/project-asset-cost-draft.ts');
+  const charge = (id, amount, currency, receiptReference, status = 'approved') => ({
+    id, reference: id, title: id, status, type: 'Prototype consumables',
+    fields: { revision: '01', actualAmount: amount, currency, receiptReference },
+  });
+  const draft = buildProjectAssetCostDraft({ id: 'p', reference: 'TEST' }, [
+    charge('A', '0.10', 'INR', 'R-1'), charge('B', '0.20', 'INR', 'R-2'),
+    charge('C', '1.00', 'USD', 'R-3'), charge('D', '9', 'INR', ''),
+    charge('E', '9', 'INR', 'R-4', 'open'), charge('F', '9', 'INR', 'R-5'),
+  ], ['R-1', 'R-2', 'R-3', 'R-4'].map(reference => ({
+    id: reference, reference, type: 'Goods receipt', status: 'approved', fields: { revision: '02' },
+  })));
+  assert.deepEqual(draft.sections.at(-1).rows.map(row => row.slice(0, 2)), [['INR', '0.30'], ['USD', '1.00']]);
+  assert.ok(draft.blockers.some(blocker => blocker.startsWith('D ·')));
+  assert.doesNotMatch(JSON.stringify(draft), /Receipt R-4/);
+  assert.match(JSON.stringify(draft), /Receipt R-1 Rev 02/);
+  assert.ok(draft.blockers.some(blocker => blocker.startsWith('F ·')));
+});
+
+test('P2 schedule uses the selected department and keeps missing actuals after restoration', async () => {
+  const { buildProjectScheduleDraft } = await import('../src/lib/project-schedule-draft.ts');
+  const estimate = { engineeringHours: 4, plannedDurationDays: 2, stageDurationDays: { HW_31: 2 }, taskPlan: { inspect: { stageCode: 'HW_31', effortHours: 4 } } };
+  const source = { id: 'sheet', revision: 1, version: 2, department_estimates: { EHW: estimate, FW: { ...estimate, engineeringHours: 200 } } };
+  const schedule = buildProjectScheduleDraft(source, 'EHW');
+  const restored = restoreDocumentDraftSnapshot({
+    templateType: 'PROJECT-SCHEDULE', templateVersion: 'test', releaseStatus: 'Unissued',
+    sections: schedule.sections, completionPercentage: 0, missingFields: schedule.blockers,
+  });
+  assert.deepEqual(restored.sections[1].rows[1], ['HW_31', '2 planned days · 4 planned engineering hours', 'Actual duration not recorded']);
+  assert.doesNotMatch(JSON.stringify(restored.sections), /200 hours/);
+  const record = { type: 'Stage execution', status: 'approved', reference: 'TEST-EXEC', fields: {
+    stageCode: 'HW_31', lifecycleRevisionId: 'pin-1', revision: '02',
+    actualStartedAt: '2026-12-10T08:00:00Z', actualCompletedAt: '2026-12-10T12:30:00Z',
+  } };
+  source.department_estimates.EHW.lifecycleRevisionId = 'pin-1';
+  assert.match(buildProjectScheduleDraft(source, 'EHW', [record]).sections[1].rows[1][2], /^4.5 elapsed hours .*TEST-EXEC Rev 02/);
+  assert.match(buildProjectScheduleDraft(source, 'EHW', [record, record]).sections[1].rows[1][2], /Conflicting/);
+  assert.match(buildProjectScheduleDraft(source, 'EHW', [{ ...record, status: 'pending' }]).sections[1].rows[1][2], /not recorded/);
+  const external = { id: 'booking-1', type: 'External lead time', status: 'approved', title: 'Lab booking', reference: 'TEST-LAB', fields: { leadTimeDays: '0', revision: '01' } };
+  const withBooking = buildProjectScheduleDraft(source, 'EHW', [external, { ...external, title: 'Unreviewed booking', status: 'open' }]);
+  assert.deepEqual(withBooking.sections[2].rows[0], ['Lab booking', '0 days', 'TEST-LAB · Rev 01 · Record booking-1']);
+  assert.equal(withBooking.sections[2].rows.some(row => row[0] === 'Unreviewed booking'), false);
+});
+
+test('project audit only cites the selected department and exact project links', async () => {
+  const { buildProjectCycleAudit } = await import('../src/lib/project-cycle-audit.ts');
+  const project = { id: 'project', reference: 'TEST', fields: { currentStage: 'HW_31' } };
+  const doc = { id: 'doc', projectId: 'project', departmentId: 'EHW', uploadScope: 'internal', title: 'Controlled draft' };
+  const approval = { id: 'review', title: 'QA decision', department_id: 'EHW', record_id: 'deliverable', outcome: 'approved', evidence_revision: '03' };
+  const audit = buildProjectCycleAudit(project, [doc, { ...doc, id: 'other', departmentId: 'FW' }], 'EHW', new Set(['deliverable']), [
+    approval, { ...approval, id: 'cross-dept', department_id: 'FW' }, { ...approval, id: 'cross-project', record_id: 'elsewhere' },
+  ]);
+  const register = audit.sections.find(section => section.title === 'Department approval register');
+  assert.equal(register.rows.length, 2);
+  assert.match(register.rows[1][2], /Approval review .* Evidence Rev 03/);
+  assert.doesNotMatch(JSON.stringify(audit), /cross-dept|cross-project|Vault other/);
+  assert.ok(audit.blockers.includes('Controlled release and archival evidence'));
+});
+
+test('stage recommendations distinguish verification planning and test execution', async () => {
+  const { recommendedLifecycleDrafts } = await import('../src/lib/lifecycle-intake-drafts.ts');
+  assert.deepEqual(recommendedLifecycleDrafts('HW_14'), ['DVP-PLAN']);
+  assert.deepEqual(recommendedLifecycleDrafts('HW_31'), ['BRINGUP-MATRIX', 'UNIT-EVIDENCE']);
+  assert.deepEqual(recommendedLifecycleDrafts('G8_04'), ['BRINGUP-MATRIX', 'STATION-WIRING', 'UNIT-EVIDENCE']);
+  assert.deepEqual(recommendedLifecycleDrafts(undefined), []);
+});
+
+test('lifecycle intake keeps zero and false and never promotes proposed values to approved', async () => {
+  const { buildLifecycleIntakeSections } = await import('../src/lib/lifecycle-intake-drafts.ts');
+  const parameter = (id) => ({ id, label: id + ' · Selection', lead: 'EHW' });
+  const code = 'INT-0047';
+  const second = 'INT-0048';
+  const input = {
+    id: 'sheet', revision: 1, version: 4, status: 'Draft', custom_parameters: [parameter(code), parameter(second)],
+    parameter_values: { [code]: { input: '0', finalValue: '0' }, [second]: { input: 'false', finalValue: 'false' } },
+  };
+  const catalogue = [code, second].map(id => ({ id, unit: 'V' }));
+  const draft = buildLifecycleIntakeSections('TECH-CLR', input, catalogue);
+  assert.deepEqual(draft.sections[1].rows.map(row => row[1]), ['Under clarification · 0', 'Under clarification · false']);
+  const approved = buildLifecycleIntakeSections('DVP-PLAN', { ...input, status: 'Approved' }, catalogue);
+  assert.deepEqual(approved.sections[1].rows.map(row => row[1]), ['Approved · 0', 'Approved · false']);
+  assert.equal(approved.blockers.length, 0);
+  assert.ok(approved.sections.every(section => !section.rows.some(row => row.includes('PASS'))));
+});
+
+test('workbook uses an approved exact-baseline tolerance and leaves readings blank', async () => {
+  const { approvedTestTolerances, blockedTestRequirements } = await import('../src/lib/hardware-engineering-sources.ts');
+  const { buildHardwareDraftWorkbook } = await import('../src/lib/hardware-draft-xlsx.ts');
+  const { unzipSync, strFromU8 } = require('fflate');
+  const trace = [{ id: 'INT-0047', section: 'Test Parameters', unit: 'V', missing: false }];
+  const record = { id: 'test-1', reference: 'TEST-LIMIT-01', type: 'Test specification', status: 'approved', fields: {
+    masterId: 'INT-0047', minimumTolerance: '23.5', maximumTolerance: '24.5', toleranceUnit: 'V', testCondition: 'Synthetic bench check',
+    revision: '02', requirementSheetId: 'sheet-1', requirementVersion: '5',
+  } };
+  const baseline = { id: 'sheet-1', version: 5 };
+  assert.equal(approvedTestTolerances([record], { ...baseline, version: 6 }, trace).rows.length, 0);
+  const reviewed = approvedTestTolerances([record], baseline, trace);
+  const snapshot = { templateType: 'BRINGUP-MATRIX', releaseStatus: 'Unissued', sections: [
+    { title: 'Test Parameters', rows: [['INT-0047 · Nominal voltage', '24 V', 'Requirements Rev 1 v5 · Owner EHW · Unit V']] }, reviewed,
+  ] };
+  const sheet = strFromU8(unzipSync(buildHardwareDraftWorkbook(snapshot, 'Synthetic TEST'))['xl/worksheets/sheet3.xml']);
+  assert.match(sheet, /23\.5 to 24\.5 V/);
+  assert.match(sheet, /TEST-LIMIT-01 · Rev 02/);
+  const matrixRow = sheet.match(/<row r="\d+">[^]*?<\/row>/g).find(row => row.includes('>INT-0047<'));
+  assert.match(matrixRow, /<c r="H\d+"[^>]*><is><t[^>]*><\/t>/);
+  assert.match(matrixRow, /<c r="J\d+"[^>]*><is><t[^>]*><\/t>/);
+  const conflict = approvedTestTolerances([record, { ...record, id: 'test-2' }], baseline, trace);
+  assert.equal(conflict.missingFields.length, 1);
+  const conflicted = strFromU8(unzipSync(buildHardwareDraftWorkbook({ ...snapshot, sections: [snapshot.sections[0], conflict] }, 'Synthetic TEST'))['xl/worksheets/sheet3.xml']);
+  assert.match(conflicted, /Reference only — conflicting approved tolerances/);
+  const conflictedSupply = {title:'EOL Setup',rows:[['nominalSupplyVoltage', 'BLOCKED — EHW to reconcile: source «12 V» / locked requirement «24 V»', 'TEST-SCHEMATIC · Rev 01 · INT-0047 · Requirements Rev 1 v5 · Owner EHW']]};
+  const blockers = blockedTestRequirements([snapshot.sections[0], conflictedSupply]);
+  const withheld = approvedTestTolerances([record], baseline, trace, blockers);
+  assert.equal(withheld.rows.length, 0);
+  assert.match(withheld.missingFields[0], /INT-0047.*requires review/);
+  assert.match(withheld.withheldRows[0][2], /TEST-LIMIT-01 · Rev 02/);
+  const oldSnapshotConflict = { ...snapshot, sections: [...snapshot.sections, conflictedSupply] };
+  const conflictExport = strFromU8(unzipSync(buildHardwareDraftWorkbook(oldSnapshotConflict, 'Synthetic TEST'))['xl/worksheets/sheet3.xml']);
+  assert.doesNotMatch(conflictExport, /23\.5 to 24\.5 V/);
+  assert.match(conflictExport, /Reference only — approved engineering source or locked requirement requires review/);
+  const duplicate = { title:'Test Parameters', rows:[...snapshot.sections[0].rows, ['INT-0047 · Nominal voltage','12 V','Requirements Rev 1 v5']] };
+  assert.equal(blockedTestRequirements([duplicate]).get('INT-0047'), 'Multiple locked values require review');
+  const reused = { title:'Verified reusable PCB evidence', rows:[['INT-0047 · Controlled PCB', 'Review difference: PCB «12 V» / baseline «24 V» · EHW', 'Asset pcb-1 · Rev 02']] };
+  assert.equal(blockedTestRequirements([reused]).get('INT-0047'), 'Verified reusable PCB value requires review');
+  const withUnresolved = unzipSync(buildHardwareDraftWorkbook({
+    ...snapshot,
+    missingFields: ['INT-0999 · confirm catalogue mapping'],
+    sections: [...snapshot.sections, {
+      title: 'Unresolved requirement mappings',
+      rows: [['INT-0999 · Legacy input', 'Catalogue mapping pending', 'Requirements Rev 1 v5 · Owner EHW · Release review pending']],
+    }, {
+      title: 'Other selected requirement dispositions',
+      rows: [['INT-0048 · Minimum operating voltage', 'Not applicable · External supply is out of scope', 'Requirements Rev 1 v5 · Owner EHW · Unit V']],
+    }],
+  }, 'Synthetic TEST'));
+  assert.match(strFromU8(withUnresolved['xl/worksheets/sheet1.xml']), /INT-0999 · confirm catalogue mapping/);
+  assert.match(strFromU8(withUnresolved['xl/worksheets/sheet5.xml']), /Requirements Rev 1 v5 · Owner EHW · Release review pending/);
+  assert.match(strFromU8(withUnresolved['xl/worksheets/sheet5.xml']), /Not applicable · External supply is out of scope/);
+  assert.doesNotMatch(strFromU8(withUnresolved['xl/worksheets/sheet3.xml']), /INT-0999|INT-0048/);
+});
+
+test('reviewed NCR evidence fills linked fields and a failed retest leaves a release blocker', async () => {
+  const { buildHardwareRetestHistory, mergeHardwareRetestHistory } = await import('../src/lib/hardware-retest-evidence.ts');
+  const record = (id, type, fields) => ({ id, type, reference: id, status: 'approved', fields: { revision: '01', ...fields } });
+  const history = buildHardwareRetestHistory([
+    record('NCR-1', 'NCR', { originalFailedRun: 'RUN-1', retestRun: 'RUN-2', rootCause: 'Fixture connection' }),
+    record('RUN-1', 'Inspection', { serialNumber: 'TEST-42', result: 'FAIL' }),
+    record('RUN-2', 'Inspection', { serialNumber: 'TEST-42', result: 'FAIL' }),
+  ]);
+  const draft = mergeHardwareRetestHistory(buildDocumentDraft('Unit Evidence', 'UNIT-TEST', undefined, undefined, 'UNIT-EVIDENCE'), history);
+  const row = name => draft.sections.flatMap(section => section.rows).find(([field]) => field === name);
+  assert.equal(row('serialNumber')[1], 'TEST-42');
+  assert.match(row('originalFailedRun')[1], /RUN-1 · FAIL/);
+  assert.match(row('retestRun')[1], /RUN-2 · FAIL/);
+  assert.match(row('retestRun')[2], /Rev 01/);
+  assert.ok(draft.missingFields.includes('NCR-1 · passing retest or reviewed disposition'));
+  assert.ok(draft.missingFields.includes('approvalEvidence'));
+});
+
+test('dispatch needs a passing run for the same unit and the exact reviewed restoration baseline', async () => {
+  const { buildHardwareRetestHistory } = await import('../src/lib/hardware-retest-evidence.ts');
+  const record = (id, type, fields) => ({ id, type, reference: id, status: 'approved', fields: { revision: '01', ...fields } });
+  const run = record('RUN-PASS', 'Inspection', { serialNumber: 'TEST-42', result: 'PASS' });
+  const signOff = record('DISPATCH-1', 'Dispatch sign-off', { serialNumber: 'TEST-42', finalTestRun: 'RUN-PASS', requirementSheetId: 'sheet-1', requirementVersion: '3', restorationVerified: 'yes', shippingConfiguration: 'Synthetic shipping configuration', overrideRemovalEvidence: 'Restoration checklist A', approvalEvidence: 'QA sign-off A' });
+  assert.equal(buildHardwareRetestHistory([run, signOff], { id: 'sheet-1', version: 4 }).verifiedFields.has('approvalEvidence'), false);
+  const verified = buildHardwareRetestHistory([run, signOff], { id: 'sheet-1', version: 3 });
+  assert.equal(verified.verifiedFields.get('approvalEvidence')[0].value, 'QA sign-off A');
+  const openFailure = record('RUN-FAIL', 'Inspection', { serialNumber: 'TEST-42', result: 'FAIL' });
+  const blocked = buildHardwareRetestHistory([run, signOff, openFailure], { id: 'sheet-1', version: 3 });
+  assert.equal(blocked.verifiedFields.has('approvalEvidence'), false);
+  assert.match(blocked.rows[0][1], /^BLOCKED/);
+  const pendingFailure = { ...openFailure, status: 'awaiting_review' };
+  const pending = buildHardwareRetestHistory([run, signOff, pendingFailure], { id: 'sheet-1', version: 3 });
+  assert.equal(pending.verifiedFields.has('approvalEvidence'), false);
+  assert.match(pending.rows[0][1], /recorded FAIL, review pending/);
+  const otherUnit = { ...pendingFailure, fields: { ...pendingFailure.fields, serialNumber: 'TEST-99' } };
+  assert.ok(buildHardwareRetestHistory([run, signOff, otherUnit], { id: 'sheet-1', version: 3 }).verifiedFields.has('approvalEvidence'));
+  const firstPass = record('FIRST-PASS', 'Unit test record', { serialNumber:'NEW-1', pcbSerialNumber:'BOARD-1', result:'PASS', operator:'TT', rawTestLogs:'LOG-1' });
+  const selected = buildHardwareRetestHistory([run, signOff, firstPass], { id: 'sheet-1', version: 3 }, firstPass.id);
+  assert.equal(selected.verifiedFields.get('pcbSerialNumber')[0].value, 'BOARD-1');
+  assert.equal(selected.verifiedFields.get('rawTestLogs')[0].value, 'LOG-1');
+  assert.equal(selected.verifiedFields.has('waveformEvidence'), false);
+  assert.equal(selected.verifiedFields.has('approvalEvidence'), false);
+});
+
+test('dispatch uses the terminal approved retest and retains each failure in the same-unit chain', async () => {
+  const { buildHardwareRetestHistory } = await import('../src/lib/hardware-retest-evidence.ts');
+  const { recordFieldValues, recordFormSpec, projectLinkModeForRecordType } = await import('../src/lib/record-form-catalogue.ts');
+  const record=(id,type,fields,status='approved')=>({id,type,reference:id,status,fields:{revision:'01',...fields}});
+  const baseline={id:'sheet',version:4};
+  const original=record('FAIL-0','Inspection',{serialNumber:'TEST-42',result:'FAIL'});
+  const ncr=record('NCR-1','NCR',{originalFailedRun:'FAIL-0',rootCause:'Synthetic harness continuity issue'});
+  const retest=(id,previousTestRun,result,serialNumber='TEST-42')=>record(id,'Unit retest',recordFieldValues(recordFormSpec('QA'),'Unit retest',{
+    ncrReference:ncr.reference,originalFailedRun:original.reference,previousTestRun,result,serialNumber,
+  }));
+  const first=retest('RETEST-1','FAIL-0','FAIL');
+  const second=retest('RETEST-2','RETEST-1','PASS');
+  const last=retest('RETEST-3','RETEST-2','PASS');
+  const dispatch=(finalTestRun)=>record('SHIP-1','Dispatch sign-off',{serialNumber:'TEST-42',finalTestRun,requirementSheetId:'sheet',requirementVersion:'4',restorationVerified:'yes',shippingConfiguration:'Synthetic released state',overrideRemovalEvidence:'Synthetic checklist',approvalEvidence:'Synthetic QA review'});
+  const build=(finalTestRun,extra=[])=>buildHardwareRetestHistory([ncr,last,original,first,second,dispatch(finalTestRun),...extra],baseline);
+  assert.equal(projectLinkModeForRecordType('QA','Unit retest'),'required');
+  const complete=build(last.id);
+  assert.deepEqual(complete.missingFields,[]);
+  assert.deepEqual(complete.rows.filter(([label])=>label.startsWith('Retest attempt')).map(([,value])=>value),['RETEST-1 · FAIL','RETEST-2 · PASS','RETEST-3 · PASS']);
+  assert.match(complete.rows.find(([label])=>label.startsWith('Original failed run'))[1],/FAIL-0 · FAIL/);
+  assert.ok(complete.verifiedFields.has('approvalEvidence'));
+  assert.equal(build(second.id).verifiedFields.has('approvalEvidence'),false);
+  assert.equal(build('STANDALONE',[record('STANDALONE','Inspection',{serialNumber:'TEST-42',result:'PASS'})]).verifiedFields.has('approvalEvidence'),false);
+  assert.equal(build('FINAL-CHECK',[record('FINAL-CHECK','Inspection',{serialNumber:'TEST-42',result:'PASS',previousTestRun:last.id})]).verifiedFields.has('approvalEvidence'),true);
+  assert.equal(build(last.id,[retest('FORK','RETEST-1','PASS')]).verifiedFields.has('approvalEvidence'),false);
+  assert.equal(build(last.id,[retest('OTHER-UNIT','RETEST-3','PASS','TEST-99')]).verifiedFields.has('approvalEvidence'),false);
+  assert.equal(build(last.id,[record('UNLINKED','Inspection',{serialNumber:'TEST-42',result:'FAIL'})]).verifiedFields.has('approvalEvidence'),false);
+});
+
+test('hardware comparisons preserve conflicting locked values and match equivalent explicit units', async () => {
+  const { engineeringValueKey } = await import('../src/lib/engineering-value.ts');
+  const { compareReusableParameters } = await import('../src/lib/reusable-assets.ts');
+  const { hardwareReuseEvidence, mergeHardwareRequirementFields } = await import('../src/lib/hardware-requirement-trace.ts');
+  const { mergeApprovedEngineeringSources } = await import('../src/lib/hardware-engineering-sources.ts');
+  const cases = [['24.00 V', '24000 mV'], ['1 s', '1000 ms'], ['-0.25 A', '-250 mA'], ['500 kHz', '0.5 MHz'], ['0 V', '-0.0 mV']];
+  for (const [left, right] of cases) assert.equal(engineeringValueKey(left), engineeringValueKey(right));
+  for (const [left, right] of [['24 V', '24 mV'], ['24 mV', '24 MV'], ['24 V DC', '24 V AC'], ['12–24 V', '24 V'], ['24', '24 V'], ['Tamper', 'Auxiliary']]) {
+    assert.notEqual(engineeringValueKey(left), engineeringValueKey(right));
+  }
+  assert.equal(compareReusableParameters({ 'INT-0047': '24 V' }, { 'INT-0047': '24000 mV' })[0].state, 'Equivalent value');
+  assert.deepEqual(compareReusableParameters({ 'INT-0047': ['12 V', '24 V'] }, { 'INT-0047': '24 V' })[0], {
+    id: 'INT-0047', required: '12 V / 24 V', declared: '24 V', state: 'Review conflicting requirements',
+  });
+  const value = { id: 'INT-0047', section: 'Interface baseline', field: 'INT-0047 · Voltage', value: '24 V', missing: false, owner: 'EHW', unit: 'V', source: 'Requirements Rev 1 v5 · SOR A' };
+  const draft = { sections: [{ title: 'Interface baseline', rows: [['nominalSupplyVoltage', '24000 mV', 'Schematic A']] }], missingFields: [], completionPercentage: 100 };
+  const merged = mergeHardwareRequirementFields(draft, [value, { ...value, value: '24000 mV' }]);
+  assert.equal(merged.missingFields.length, 0);
+  assert.match(merged.sections[0].rows[0][2], /Schematic A.*24 V.*SOR A/);
+  const incomplete = mergeHardwareRequirementFields(draft, [value, { ...value, value: 'TBD', missing: true }]);
+  assert.deepEqual(incomplete.missingFields, ['INT-0047 · Voltage']);
+  assert.equal(incomplete.sections[0].rows[0][1], '24000 mV');
+  const records = ['24000 mV', '24 V'].map((nominalSupplyVoltage, index) => ({ id: String(index), reference: `SCH-${index}`, type: 'Schematic', status: 'approved', fields: { revision: '01', nominalSupplyVoltage } }));
+  const sources = mergeApprovedEngineeringSources(draft, records);
+  assert.equal(sources.missingFields.length, 0);
+  assert.match(sources.sections[0].rows[0][2], /SCH-0.*SCH-1/);
+  const pcb = { id: 'pcb', fileId: 'original-pcb-file', title: 'Shared TEST PCB', revision: '02', checksum: 'abcdef', assessment: 'For review', parameters: { 'INT-0047': '24000 mV' } };
+  const match = hardwareReuseEvidence([value], [pcb]);
+  assert.equal(match.missingFields.length, 0);
+  assert.match(match.rows[1].join(' '), /24000 mV · Equivalent to baseline «24 V».*original-pcb-file.*Rev 02.*SOR A/);
+  const conflicting = { ...value, value: '12 V', owner: 'QA', source: 'Requirements Rev 1 v5 · SOR B' };
+  const conflict = hardwareReuseEvidence([conflicting, value], [pcb]);
+  assert.equal(conflict.missingFields.length, 1);
+  assert.match(conflict.rows[1].join(' '), /conflicting locked values.*12 V.*24 V.*24000 mV.*QA \/ EHW.*SOR B.*SOR A/);
+});
+
+test('hardware setup and handoff read approved records, and calibration must cover the exact fixture revision', async () => {
+  const { mergeApprovedEngineeringSources } = await import('../src/lib/hardware-engineering-sources.ts');
+  const { projectLinkModeForRecordType, recordFormSpec, recordFieldValues } = await import('../src/lib/record-form-catalogue.ts');
+  const fixtureValues = { revision: '04', jigRevision: 'JIG-04', harnessWireSpecification: 'Synthetic 22 AWG blue', signalDirections: 'Drive OUT1, sense IN1', currentLimitSetting: 'Synthetic setting for this fixture only', instrumentList: 'TEST-METER-01' };
+  const calibrationValues = { revision: '02', fixtureReference: 'FIX-1', fixtureRevision: '04', calibrationEvidence: 'Synthetic certificate CAL-1 · TEST-METER-01', calibrationValidThrough: '2026-12-31' };
+  const fwValues = { revision: '02', firmwareRevision: 'SYNTHETIC-FW-02', supportedPcbRevision: 'PCB-04', testModeEntry: 'Synthetic documented entry', testModeExit: 'Synthetic documented restoration' };
+  const record = (type, area, reference, values, status='approved') => ({ id: reference, type, area, reference, title: reference, status,
+    fields: recordFieldValues(recordFormSpec(area), type, values),
+  });
+  assert.equal(projectLinkModeForRecordType('QA', 'Station calibration review'), 'required');
+  const fixture = record('Fixture wiring','EMF','FIX-1',fixtureValues);
+  const calibration = record('Station calibration review','QA','CAL-1',calibrationValues);
+  const firmware = record('Firmware release','FW','FW-1',fwValues);
+  const draft = buildDocumentDraft('Bring-up workbook','TEST',undefined,undefined,'BRINGUP-MATRIX');
+  const merged = mergeApprovedEngineeringSources(draft,[fixture,calibration,firmware],'2026-12-11');
+  const row = (document, field) => document.sections.flatMap(section=>section.rows).find(([key])=>key===field);
+  assert.match(row(merged,'harnessWireSpecification').join(' '),/22 AWG blue.*FIX-1 · Rev 04/);
+  assert.match(row(merged,'supportedPcbRevision').join(' '),/PCB-04.*FW-1 · Rev 02/);
+  assert.match(row(merged,'testModeExit').join(' '),/documented restoration.*FW-1 · Rev 02/);
+  assert.match(row(merged,'calibrationEvidence')[2],/CAL-1 · Rev 02.*FIX-1 · Rev 04.*Valid through 2026-12-31/);
+  for (const review of [
+    {...calibration,status:'draft'}, {...calibration,area:'EHW'},
+    {...calibration,fields:{...calibration.fields,fixtureRevision:'03'}},
+    {...calibration,fields:{...calibration.fields,calibrationValidThrough:'2026-12-10'}},
+    {...calibration,fields:{...calibration.fields,calibrationValidThrough:'2027-02-30'}},
+  ]) {
+    const blocked=mergeApprovedEngineeringSources(draft,[fixture,review],'2026-12-11');
+    assert.ok(blocked.missingFields.includes('calibrationEvidence'));
+    assert.match(row(blocked,'calibrationEvidence')[1],/^TBD/);
+  }
+  const station = buildDocumentDraft('Station wiring','TEST',undefined,undefined,'STATION-WIRING');
+  assert.match(row(mergeApprovedEngineeringSources(station,[fixture],'2026-12-11'),'currentLimitSetting')[2],/FIX-1 · Rev 04/);
+});
+
+test('firmware handoff requires a matching verified binary at the exact approved revision', async () => {
+  const { mergeApprovedEngineeringSources } = await import('../src/lib/hardware-engineering-sources.ts');
+  const draft = buildDocumentDraft('Bring-up workbook','TEST',undefined,undefined,'BRINGUP-MATRIX');
+  const digest='a'.repeat(64);
+  const release={id:'fw-release',reference:'FW-01',title:'Synthetic release',type:'Firmware release',status:'approved',fields:{revision:'02',firmwareChecksum:digest,firmwareRevision:'FW-2'}};
+  const original={recordId:release.id,documentId:'doc-1',fileId:'file-2',revision:'02',name:'fixture.bin',documentType:'Firmware binary',checksum:digest,verified:true};
+  const build = (originals, releases=[release]) => mergeApprovedEngineeringSources(draft,releases,'2026-12-11',originals);
+  const field = snapshot => snapshot.sections.flatMap(section=>section.rows).find(([key])=>key==='firmwareChecksum');
+  const verified=build([original]);
+  assert.equal(field(verified)[1],digest);
+  assert.match(field(verified)[2],/FW-01 · Rev 02.*fixture\.bin.*File file-2.*Document doc-1.*Verified original/);
+  assert.equal(verified.missingFields.includes('firmwareOriginal'),false);
+  const cases = [
+    [[],/Verify the original/],
+    [[{...original,revision:'01'}],/Verify the original/],
+    [[{...original,recordId:'another'}],/Verify the original/],
+    [[{...original,verified:false}],/Verify the original/],
+    [[{...original,checksum:'b'.repeat(64)}],/Declared SHA-256.*differs from verified SHA-256/],
+    [[original,{...original,fileId:'file-3'}],/multiple binaries/],
+  ];
+  for (const [originals, error] of cases) {
+    const blocked=build(originals);
+    assert.match(field(blocked)[1],error);
+    assert.ok(blocked.missingFields.includes('firmwareChecksum') && blocked.missingFields.includes('firmwareOriginal'));
+  }
+  assert.match(field(build([original],[release,{...release,id:'other'}]))[1],/intended approved firmware release/);
+});
+
+test('approved engineering original inventory keeps wrong revision, type, and missing receipt open', async () => {
+  const { mergeApprovedEngineeringSources } = await import('../src/lib/hardware-engineering-sources.ts');
+  const draft = buildDocumentDraft('Station Wiring','TEST',undefined,undefined,'STATION-WIRING');
+  const record={id:'schematic-1',reference:'SCH-01',title:'Synthetic schematic',type:'Schematic',status:'approved',fields:{revision:'02',pinMap:'J1 rev 02'}};
+  const file={recordId:record.id,documentId:'doc-1',fileId:'file-1',name:'test.sch',documentType:'Schematic PDF',revision:'02',checksum:'c'.repeat(64),verified:true};
+  const build = originals => mergeApprovedEngineeringSources(draft,[record],'2026-12-11',originals);
+  const inventory = snapshot => snapshot.sections.find(section=>section.title==='Engineering original file review').rows[0];
+  const verified=build([file]);
+  assert.match(inventory(verified).join(' '),/Verified original.*SCH-01 · Rev 02.*File file-1.*Document doc-1.*SHA-256/);
+  assert.ok(!verified.missingFields.includes('Original · SCH-01'));
+  for (const originals of [[],[{...file,revision:'01'}],[{...file,documentType:'BOM'}],[{...file,verified:false}],[file,{...file,fileId:'file-2'}]]) {
+    const blocked=build(originals);
+    assert.match(inventory(blocked).join(' '),/BLOCKED.*Owner EHW.*Release review pending/);
+    assert.ok(blocked.missingFields.includes('Original · SCH-01'));
+  }
+  assert.match(inventory(build([{...file,revision:'01'}]))[2],/File file-1.*Rev 01/);
+});
+
+test('wired source differences preserve both values and suppress usable workbook limits', async () => {
+  const { reviewWiredSourceValues } = await import('../src/lib/hardware-engineering-sources.ts');
+  const { buildHardwareDraftWorkbook } = await import('../src/lib/hardware-draft-xlsx.ts');
+  const { unzipSync,strFromU8 } = await import('fflate');
+  const trace = ['CAN','250 kbit/s','120 ohms at bus ends'].map((value,index)=>({
+    id:['INT-0116','INT-0121','INT-0123'][index],field:['INT-0116 · Interface','INT-0121 · Rate','INT-0123 · Termination'][index],
+    owner:'EHW',value,source:'Requirements Rev 1 v5 · Owner EHW · Applicability wired interface',section:'Test Parameters',missing:false,
+  }));
+  const source = {id:'pinout-1',reference:'TEST-PINOUT-1',type:'Pinout schedule',status:'approved',fields:{revision:'02',wiredInterfaceType:'CAN',wiredDataRate:'500 kbit/s',wiredTerminationPreference:'120 ohms at bus ends'}};
+  const review = reviewWiredSourceValues(trace,[source]);
+  assert.deepEqual([...review.blockedMasterIds],['INT-0121']);
+  assert.match(review.rows[0].join(' '),/250 kbit\/s.*TEST-PINOUT-1 · Rev 02.*500 kbit\/s.*Release review pending/);
+  assert.match(review.rows[1][1],/matches the locked requirement/);
+  assert.equal(reviewWiredSourceValues(trace,[{...source,status:'draft'}]).rows.length,0);
+  assert.match(reviewWiredSourceValues(trace,[{...source,fields:{...source.fields,wiredInterfaceType:'LIN'}}]).rows[0][1],/confirm the same wired interface/);
+  const snapshot={templateType:'BRINGUP-MATRIX',releaseStatus:'Unissued',sections:[
+    {title:'Test Parameters',rows:trace.map(row=>[row.field,row.value,row.source])},
+    {title:review.title,rows:review.rows},
+    {title:'Reviewed test tolerances',rows:[['INT-0121','249 to 251 kbit/s','Synthetic tolerance source','kbit/s','Fixture condition']]},
+  ]};
+  const workbook=unzipSync(buildHardwareDraftWorkbook(snapshot,'Synthetic Wired TEST'));
+  const testParameters=strFromU8(workbook['xl/worksheets/sheet3.xml']);
+  const handoff=strFromU8(workbook['xl/worksheets/sheet5.xml']);
+  assert.match(testParameters,/Reference only — approved wired source requires review/);
+  assert.doesNotMatch(testParameters,/249 to 251 kbit\/s/);
+  assert.match(handoff,/TEST-PINOUT-1 · Rev 02.*500 kbit\/s/);
+});
+
+test('master catalogue coverage keeps missing locked values visible in draft progress', async () => {
+  const { hardwareCoverageSections, hardwareRequirementCoverage, reviewHardwareRequirementCoverage, traceHardwareRequirements, mergeHardwareRequirementFields } = await import('../src/lib/hardware-requirement-trace.ts');
+  const catalogueHtml = fs.readFileSync(path.resolve(__dirname, '../public/design-previews/master-700-parameters.html'), 'utf8');
+  const catalogue = JSON.parse(catalogueHtml.match(/const DATA = (\[[^\r\n]+\]);/)[1]);
+  const coverage = hardwareRequirementCoverage(catalogue);
+  assert.equal(new Set(coverage.map(row => row.id)).size, 699);
+  assert.equal(coverage.length, 699);
+  assert.ok(coverage.every(row => row.destinations.length || row.reason));
+  const mappings = new Map(coverage.map(row => [row.id, row.destinations]));
+  assert.deepEqual(mappings.get('INT-0121').map(row => row.section), ['Protocol and verification', 'Test Parameters']);
+  assert.ok(mappings.get('INT-0123').some(row => row.template === 'STATION-WIRING'));
+  assert.ok(mappings.get('INT-0122').some(row => row.section === 'Firmware and Jig Handoff'));
+  const supportedSections = new Map(['HSI', 'BRINGUP-MATRIX', 'STATION-WIRING', 'UNIT-EVIDENCE'].map(type => [
+    type, new Set(buildDocumentDraft(type, 'TEST', undefined, undefined, type).sections.map(section => section.title)),
+  ]));
+  assert.ok(coverage.every(row => row.destinations.every(destination => supportedSections.get(destination.template)?.has(destination.section))));
+
+  const sheet = {
+    status: 'Approved', project_record_id: 'test-project', revision: '01', version: 2,
+    custom_parameters: [
+      { id: 'voltage', label: 'INT-0047 · Nominal supply voltage', lead: 'EHW' },
+      { id: 'min-voltage', label: 'INT-0048 · Minimum operating voltage', lead: 'EHW' },
+    ],
+    parameter_values: { voltage: { finalValue: '24 V' }, 'min-voltage': { required: true } },
+  };
+  const trace = traceHardwareRequirements(sheet, catalogue, 'HSI');
+  const coverageReview = reviewHardwareRequirementCoverage(sheet, catalogue, 'HSI');
+  assert.equal(coverageReview.length, 2);
+  const missingCatalogueEntry = reviewHardwareRequirementCoverage(sheet, [], 'HSI');
+  assert.ok(missingCatalogueEntry.every(row => row.blocker === 'Confirm catalogue mapping' && row.owner === 'EHW'));
+  const excluded = { ...sheet, parameter_values: { ...sheet.parameter_values, voltage: { required: false } } };
+  assert.match(hardwareCoverageSections(reviewHardwareRequirementCoverage(excluded, catalogue, 'HSI')).missingFields[0], /INT-0047 · Confirm applicability/);
+  excluded.parameter_values.voltage.exclusionReason = 'External supply is out of scope';
+  const exclusion = hardwareCoverageSections(reviewHardwareRequirementCoverage(excluded, catalogue, 'HSI'));
+  assert.equal(exclusion.missingFields.length, 0);
+  assert.match(exclusion.sections[0].rows[0].join(' '), /External supply is out of scope.*Requirements Rev 01 v2.*Owner EHW.*Unit V/);
+  assert.ok(!traceHardwareRequirements(excluded, catalogue, 'HSI').some(row => row.id === 'INT-0047'));
+  assert.match(coverageReview[1].disposition, /Missing locked value/);
+  const original = { sections: [{ title: 'Interface baseline', rows: [['nominalSupplyVoltage', 'TBD', '']] }], missingFields: ['nominalSupplyVoltage'], completionPercentage: 0 };
+  const result = mergeHardwareRequirementFields(original, trace);
+  assert.equal(result.sections[0].rows[0][1], '24 V');
+  assert.equal(result.completionPercentage, 67);
+  assert.match(result.missingFields[0], /^INT-0048/);
+  const repeated = mergeHardwareRequirementFields(original, [...trace, { ...trace[0], value: '12 V' }]);
+  assert.match(repeated.sections[0].rows[0][1], /BLOCKED.*24 V.*12 V/);
+  assert.ok(repeated.missingFields.includes('nominalSupplyVoltage'));
+
+  const fullSheet = {
+    ...sheet,
+    custom_parameters: catalogue.map(entry => ({ id: entry.id, label: `${entry.id} · ${entry.name}`, lead: 'EHW' })),
+    parameter_values: {},
+  };
+  let largestSnapshot = 0;
+  for (const type of ['HSI', 'BRINGUP-MATRIX', 'STATION-WIRING', 'UNIT-EVIDENCE']) {
+    const source = buildDocumentDraft(type, `TEST-${type}`, undefined, undefined, type);
+    const trace = traceHardwareRequirements(fullSheet, catalogue, type);
+    const generated = mergeHardwareRequirementFields(source, trace);
+    const review = hardwareCoverageSections(reviewHardwareRequirementCoverage(fullSheet, catalogue, type));
+    generated.sections.push(...review.sections);
+    generated.missingFields.push(...review.missingFields);
+    const snapshot = JSON.stringify({
+      templateType: type, templateVersion: generated.templateVersion, releaseStatus: 'Unissued',
+      requirementBaseline: { sheetId: 'sheet-1', sourceRecordId: 'sor-1', projectRecordId: 'test-project', revision: 1, version: 2, scope: 'Client' },
+      completionPercentage: generated.completionPercentage, missingFields: generated.missingFields, sections: generated.sections,
+    });
+    largestSnapshot = Math.max(largestSnapshot, Buffer.byteLength(snapshot));
+    const restored = restoreDocumentDraftSnapshot(JSON.parse(snapshot));
+    assert.ok(trace.length > 0, type);
+    assert.deepEqual(restored.sections.map(section => section.rows), generated.sections.map(section => section.rows), type);
+    assert.deepEqual(restored.missingFields, generated.missingFields, type);
+    const accountedIds = new Set(restored.sections.flatMap(section => section.rows).map(([field]) => field.match(/^(INT-\d{4}) · /)?.[1]).filter(Boolean));
+    assert.equal(accountedIds.size, 699, type);
+    for (const row of trace) {
+      assert.ok(restored.sections.some(section => section.title === row.section && section.rows.some(([field]) => field === row.field)), row.id);
+    }
+  }
+  assert.ok(largestSnapshot > 10000 && largestSnapshot < 8 * 1024 * 1024);
+});
+
 test('operational templates resolve from real hub IDs and retain sourced unissued snapshots', () => {
   const cases = [
     ['Hardware Bring-Up & Power-On SOP', 'HLPL-SLCT-EHW-BRINGUP-SOP-01', 'BRINGUP-SOP', 'D01'],

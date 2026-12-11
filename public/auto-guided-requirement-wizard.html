@@ -64,26 +64,50 @@
     .hotspot-active circle.indicator {
       fill: var(--primary) !important;
     }
+    .portal-wizard #wizard-shell { max-width: none; padding: .5rem; }
+    .portal-wizard #wizard-header { display: flex; flex-wrap: wrap; gap: .375rem; align-items: center; margin: 0; padding-bottom: .375rem; }
+    .portal-wizard #wizard-header > * { margin: 0; }
+    .portal-wizard #wizard-toolbar { flex: 1 1 20rem; flex-wrap: wrap; gap: .25rem .5rem; min-width: 0; }
+    .portal-wizard #wizard-identity { flex-wrap: wrap; min-width: 0; }
+    .portal-wizard #wizard-mark, .portal-wizard #portal-project-title { display: none; }
+    .portal-wizard #wizard-actions { flex-wrap: wrap; flex-shrink: 1; }
+    .portal-wizard #guided-draft-status:empty { display: none; }
+    .portal-wizard #wizard-steps { flex: 1 1 32rem; min-width: 0; }
+    .portal-wizard #wizard-steps button { display: inline-flex; gap: .2rem; flex: 0 0 auto; align-items: center; white-space: nowrap; min-height: 1.625rem; }
+    .portal-wizard #wizard-header button:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+    @media (max-width: 520px) {
+      .portal-wizard #wizard-steps { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+      .portal-wizard #wizard-steps button { position: relative; justify-content: center; padding-inline: .2rem; }
+      .portal-wizard #wizard-steps button span + span {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+    }
   </style>
 </head>
 <body class="antialiased p-0 m-0 select-none">
-  <div class="p-3 max-w-5xl mx-auto space-y-3 font-sans text-xs">
+  <div id="wizard-shell" class="p-3 max-w-5xl mx-auto space-y-3 font-sans text-xs">
 
     <!-- Top Header: Row 1 Compact Logo & Actions + Row 2 Step Navigation Pills (User Request) -->
-    <div class="space-y-2 pb-2.5 border-b border-[var(--card-border)]">
+    <div id="wizard-header" class="space-y-2 pb-2.5 border-b border-[var(--card-border)]">
       <!-- ROW 1: Logo & Title (Left) + Only All 4 Action Icons (Right) -->
-      <div class="flex items-center justify-between gap-2">
+      <div id="wizard-toolbar" class="flex items-center justify-between gap-2">
         <!-- Left: Logo + Title + Step Badge -->
         <div class="flex items-center gap-2">
-          <span class="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-bold text-sm shadow-xs shrink-0">🚚</span>
-          <div class="flex items-center gap-1.5 shrink-0">
+          <span id="wizard-mark" class="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-bold text-sm shadow-xs shrink-0">🚚</span>
+          <div id="wizard-identity" class="flex items-center gap-1.5">
             <h1 class="text-xs font-bold tracking-tight text-[var(--foreground)]">SSM Requirement Wizard</h1>
+            <span id="portal-project-title" class="max-w-44 truncate text-[10px] text-[var(--muted-foreground)]"></span>
             <span id="step-badge" class="px-1.5 py-0.2 rounded text-[9px] bg-blue-500/15 text-blue-500 font-bold font-mono">Step 1</span>
           </div>
         </div>
 
         <!-- Right: Only All 4 Action Icons (User Request) -->
-        <div class="flex items-center gap-1.5 shrink-0">
+        <div id="wizard-actions" class="flex items-center gap-1.5 shrink-0">
           <button type="button" onclick="window.sendGuidedDraftToSsm()" id="btn-send-guided-draft" class="hidden px-2 py-1 rounded-md border border-emerald-500/50 bg-emerald-500/15 text-emerald-300 font-bold text-[10px] transition-all cursor-pointer" title="Send reviewed wizard suggestions to the SSM project-input draft">Send draft to SSM</button>
           <span id="guided-draft-status" class="text-[9px] text-emerald-300" aria-live="polite"></span>
           <!-- 1. PCB Reuse Icon -->
@@ -111,7 +135,7 @@
       </div>
 
       <!-- ROW 2: Step Navigation Pills Bar on the Row Below (User Request: 7 Dedicated Steps) -->
-      <div class="flex items-center gap-1.5 bg-[var(--card)] p-1 rounded-lg border border-[var(--card-border)] overflow-x-auto custom-scrollbar">
+      <div id="wizard-steps" role="group" aria-label="Wizard steps" class="flex items-center gap-1.5 bg-[var(--card)] p-1 rounded-lg border border-[var(--card-border)] overflow-x-auto custom-scrollbar">
         <button onclick="jumpToStep(1)" id="pill-1" class="px-2.5 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-bold text-[10px] transition-all cursor-pointer flex items-center gap-1 shrink-0">
           <span>1.</span> <span>Vehicle & Power</span>
         </button>
@@ -1644,13 +1668,24 @@
 
         </div>
 
+        <details id="guided-master-catalogue" class="rounded-lg border border-[var(--card-border)] p-3">
+          <summary class="cursor-pointer text-xs font-semibold">Master requirement parameters <span id="master-selection-count"></span></summary>
+          <div class="mt-2 grid gap-2 sm:grid-cols-2">
+            <input id="master-parameter-search" aria-label="Search master parameters" placeholder="Search ID, parameter or trigger" class="rounded border border-[var(--card-border)] bg-[var(--background)] p-2 text-xs">
+            <select id="master-parameter-domain" aria-label="Parameter domain" class="rounded border border-[var(--card-border)] bg-[var(--background)] p-2 text-xs"><option value="">All domains</option></select>
+          </div>
+          <p id="master-catalogue-status" class="mt-2 text-xs" role="status"></p>
+          <div id="master-parameter-results" class="mt-2 grid max-h-64 gap-2 overflow-y-auto"></div>
+          <button id="review-selected-master-parameters" type="button" class="hidden mt-2 rounded-lg bg-[var(--primary)] px-3 py-2 text-xs font-semibold text-[var(--primary-foreground)]">Review selected master requirements</button>
+        </details>
+
         <!-- Bottom Step Navigation Buttons -->
         <div class="flex items-center justify-between pt-2 border-t border-[var(--card-border)]">
           <button id="btn-prev" onclick="prevStep()" disabled class="px-3 py-1.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)] hover:bg-[var(--card)] disabled:opacity-40 disabled:cursor-not-allowed font-medium text-xs transition-colors">
             ← Previous Step
           </button>
 
-          <span id="step-indicator-text" class="text-[10.5px] text-[var(--muted-foreground)] font-medium">Step 1 of 6</span>
+          <span id="step-indicator-text" class="text-[10.5px] text-[var(--muted-foreground)] font-medium">Step 1 of 7</span>
 
           <button id="btn-next" onclick="nextStep()" class="px-4 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-bold text-xs hover:opacity-95 transition-opacity flex items-center gap-1 shadow-sm">
             <span>Next Step</span>
@@ -3303,9 +3338,11 @@
         const pane = document.getElementById(`step-pane-${i}`);
         const pill = document.getElementById(`pill-${i}`);
         if (i === step) {
+          pill.setAttribute('aria-current', 'step');
           pane.classList.remove('hidden');
           pill.className = "px-2 py-0.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-bold text-[10px]";
         } else {
+          pill.removeAttribute('aria-current');
           pane.classList.add('hidden');
           pill.className = "px-2 py-0.5 rounded text-[var(--muted-foreground)] hover:text-[var(--foreground)] text-[10px]";
         }
@@ -3331,6 +3368,14 @@
         "Step 7: Environmental & DVP"
       ];
       document.getElementById('step-badge').textContent = titles[step - 1];
+      if (document.body.classList.contains('portal-wizard')) {
+        const pill = document.getElementById(`pill-${step}`);
+        const steps = document.getElementById('wizard-steps');
+        const bar = steps.getBoundingClientRect();
+        const active = pill.getBoundingClientRect();
+        if (active.left < bar.left) steps.scrollLeft += active.left - bar.left;
+        else if (active.right > bar.right) steps.scrollLeft += active.right - bar.right;
+      }
       updateStepSidebarPreview(step);
       document.getElementById('step-indicator-text').textContent = `Step ${step} of ${totalSteps}`;
 
@@ -8340,10 +8385,99 @@
       a.click();
     }
 
+    const selectedMasterRequirements = {};
+    wizardState.masterRequirements = selectedMasterRequirements;
+    const masterSearch = document.getElementById('master-parameter-search');
+    const masterDomain = document.getElementById('master-parameter-domain');
+    const masterResults = document.getElementById('master-parameter-results');
+    const masterStatus = document.getElementById('master-catalogue-status');
+    const reviewMasterButton = document.getElementById('review-selected-master-parameters');
+    const portalMode = new URLSearchParams(window.location.search).get('portal') === '1';
+    let portalCanEdit = !portalMode;
+    let masterCatalogue = [];
+    if (portalMode) {
+      document.body.classList.add('portal-wizard');
+      reviewMasterButton.classList.remove('hidden');
+      reviewMasterButton.disabled = true;
+      reviewMasterButton.onclick = () => {
+        if (!portalCanEdit || !Object.keys(selectedMasterRequirements).length) return;
+        window.parent.postMessage({
+          type: 'SSM_GUIDED_REQUIREMENT_DRAFT',
+          bridgeId: new URLSearchParams(location.search).get('bridge'),
+          wizardConfiguration: { masterRequirements: selectedMasterRequirements, masterRequirementsOnly: true }
+        }, location.origin);
+      };
+      const projectTitle = document.getElementById('portal-project-title');
+      document.getElementById('theme-toggle-btn')?.classList.add('hidden');
+      const masterButton = document.getElementById('btn-700-params');
+      if (masterButton) masterButton.onclick = () => {
+        const panel = document.getElementById('guided-master-catalogue');
+        panel.open = true;
+        masterSearch.focus();
+      };
+      const reuse = document.getElementById('btn-pcb-comparison');
+      if (reuse) {
+        reuse.title = 'Open shared reusable revisions for this project';
+        reuse.disabled = true;
+        reuse.onclick = () => window.parent.postMessage({ type: 'SSM_WIZARD_OPEN_REUSE', bridgeId: new URLSearchParams(location.search).get('bridge') }, location.origin);
+      }
+      window.addEventListener('message', (event) => {
+        if (event.origin !== location.origin || event.source !== window.parent || event.data?.bridgeId !== new URLSearchParams(location.search).get('bridge')) return;
+        if (event.data.type === 'SSM_WIZARD_THEME' && ['light', 'dark'].includes(event.data.theme)) setTheme(event.data.theme);
+        if (event.data.type !== 'SSM_WIZARD_CONTEXT') return;
+        projectTitle.textContent = typeof event.data.title === 'string' ? event.data.title : '';
+        portalCanEdit = event.data.canEdit === true;
+        if (reuse) reuse.disabled = event.data.canOpenReuse !== true;
+        document.getElementById('btn-send-guided-draft').disabled = !portalCanEdit;
+        for (const [id, value] of Object.entries(event.data.masterRequirements || {})) {
+          if (/^INT-\d{4}$/.test(id) && typeof value === 'string' && value.trim()) selectedMasterRequirements[id] = value;
+        }
+        document.getElementById('master-selection-count').textContent = `· ${Object.keys(selectedMasterRequirements).length} selected`;
+        reviewMasterButton.disabled = !portalCanEdit || !Object.keys(selectedMasterRequirements).length;
+        renderMasterRequirements(masterCatalogue);
+      });
+    }
+    function renderMasterRequirements(catalogue) {
+      const matches = catalogue.filter(entry => (!masterDomain.value || entry.cat === masterDomain.value) &&
+        [entry.id, entry.cat, entry.name, entry.trigger, ...entry.depts].join(' ').toLowerCase().includes(masterSearch.value.trim().toLowerCase()));
+      masterStatus.textContent = `${matches.length} of ${catalogue.length} parameters · Enter only values applicable to this project`;
+      masterResults.replaceChildren(...matches.slice(0, 20).map(entry => {
+        const card = document.createElement('label');
+        card.className = 'grid gap-1 rounded border border-[var(--card-border)] p-2 text-xs';
+        const title = document.createElement('strong');
+        title.textContent = `${entry.id} · ${entry.name}`;
+        const hint = document.createElement('span');
+        hint.textContent = `${entry.trigger} · ${entry.depts.join(', ')} · ${entry.unit}`;
+        const input = document.createElement('input');
+        input.className = 'rounded border border-[var(--card-border)] bg-[var(--background)] p-1';
+        input.placeholder = 'Applicable project value';
+        input.value = selectedMasterRequirements[entry.id] || '';
+        input.disabled = !portalCanEdit;
+        input.maxLength = 2000;
+        input.addEventListener('input', () => {
+          if (input.value.trim()) selectedMasterRequirements[entry.id] = input.value.trim();
+          else delete selectedMasterRequirements[entry.id];
+          document.getElementById('master-selection-count').textContent = `· ${Object.keys(selectedMasterRequirements).length} selected`;
+          reviewMasterButton.disabled = !portalCanEdit || !Object.keys(selectedMasterRequirements).length;
+        });
+        card.append(title, hint, input);
+        return card;
+      }));
+    }
+    fetch('/design-previews/master-700-parameters.html').then(async response => {
+      if (!response.ok) throw new Error('Catalogue unavailable');
+      const catalogue = JSON.parse((await response.text()).match(/const DATA = (\[[^\r\n]+\]);/)[1]);
+      masterCatalogue = catalogue;
+      for (const domain of [...new Set(catalogue.map(entry => entry.cat))].sort()) masterDomain.add(new Option(domain, domain));
+      masterSearch.addEventListener('input', () => renderMasterRequirements(catalogue));
+      masterDomain.addEventListener('change', () => renderMasterRequirements(catalogue));
+      renderMasterRequirements(catalogue);
+    }).catch(() => { masterStatus.textContent = 'Master catalogue unavailable. Reopen the wizard to retry.'; });
+
     function sendGuidedDraftToSsm() {
       const bridgeId = new URLSearchParams(window.location.search).get('bridge');
       const status = document.getElementById('guided-draft-status');
-      if (window.parent === window || !bridgeId) {
+      if (window.parent === window || !bridgeId || !portalCanEdit) {
         if (status) status.textContent = 'Open this wizard from Project Inputs to send a draft.';
         return;
       }

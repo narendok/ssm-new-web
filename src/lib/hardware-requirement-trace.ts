@@ -1,0 +1,312 @@
+import type { InputSheet } from "./project-inputs";
+import { engineeringValueKey } from "./engineering-value";
+
+export type MasterRequirement = {
+  id: string;
+  cat: string;
+  name: string;
+  trigger: string;
+  depts: string[];
+  unit: string;
+  std: string;
+  val: string;
+};
+
+export async function loadMasterRequirements(): Promise<MasterRequirement[]> {
+  const response = await fetch("/design-previews/master-700-parameters.html");
+  if (!response.ok) throw new Error("The master parameter catalogue could not be opened.");
+  const catalogue = (await response.text()).match(/const DATA = (\[[^\r\n]+\]);/)?.[1];
+  if (!catalogue) throw new Error("The master parameter catalogue could not be read.");
+  return JSON.parse(catalogue) as MasterRequirement[];
+}
+
+const sections = {
+  HSI: ["Interface baseline", "Protocol and verification"],
+  "BRINGUP-MATRIX": ["Procedure", "EOL Setup", "Test Parameters", "Jig Connection Map", "Firmware and Jig Handoff"],
+  "STATION-WIRING": ["Station and fixture interconnect", "Instrumentation and protection"],
+  "UNIT-EVIDENCE": ["Unit test record", "NCR and retest", "Dispatch sign-off"],
+} as const;
+type HardwareDraft = keyof typeof sections;
+type Destination = readonly [HardwareDraft, number];
+
+const interfaceTest: readonly Destination[] = [["HSI", 0], ["BRINGUP-MATRIX", 2]];
+const protocolTest: readonly Destination[] = [["HSI", 1], ["BRINGUP-MATRIX", 2]];
+const powerTest: readonly Destination[] = [...interfaceTest, ["BRINGUP-MATRIX", 1], ["STATION-WIRING", 1]];
+const wiring: readonly Destination[] = [...interfaceTest, ["BRINGUP-MATRIX", 3], ["STATION-WIRING", 0]];
+const networkWiring: readonly Destination[] = [...protocolTest, ["BRINGUP-MATRIX", 3], ["STATION-WIRING", 0]];
+const validation: readonly Destination[] = [["BRINGUP-MATRIX", 2], ["UNIT-EVIDENCE", 0]];
+const handoff: readonly Destination[] = [["HSI", 1], ["BRINGUP-MATRIX", 4]];
+const applicationOnly = "Application scope informs engineering review. A hardware test or interface destination requires an explicit technical acceptance criterion.";
+const scopeOnly = "Project context is handled by the project header, approval or planning records.";
+const mappingReview = "Catalogue domain needs a document mapping review.";
+const exactFields: Record<string, string> = {
+  nominalSupplyVoltage: "INT-0047",
+  minimumOperatingVoltage: "INT-0048",
+  maximumOperatingVoltage: "INT-0049",
+  maximumWakeLatency: "INT-0058",
+  batteryNominalVoltage: "INT-0060",
+  requiredBackupDuration: "INT-0062",
+  digitalInputCount: "INT-0072",
+  digitalInputSignals: "INT-0073",
+  analogInputCount: "INT-0083",
+  pulseInputCount: "INT-0094",
+  outputCount: "INT-0104",
+};
+
+const parameterDestinations: Readonly<Record<string, readonly Destination[]>> = {
+  "INT-0057": protocolTest,
+  "INT-0058": protocolTest,
+  "INT-0073": wiring,
+  "INT-0116": networkWiring,
+  "INT-0117": networkWiring,
+  "INT-0118": protocolTest,
+  "INT-0119": [...protocolTest, ["BRINGUP-MATRIX", 4]],
+  "INT-0120": [...protocolTest, ["BRINGUP-MATRIX", 4]],
+  "INT-0121": protocolTest,
+  "INT-0122": [...protocolTest, ["BRINGUP-MATRIX", 4]],
+  "INT-0123": networkWiring,
+  "INT-0124": networkWiring,
+  "INT-0125": handoff,
+};
+
+const domainDestinations: Record<string, readonly Destination[] | string> = {
+  "Agricultural implement and PTO controls": protocolTest,
+  "Analog inputs": interfaceTest,
+  "Battery and backup": powerTest,
+  "Capability selection": scopeOnly,
+  "Cloud and applications": applicationOnly,
+  "Commercial and schedule": scopeOnly,
+  "Connector preferences": wiring,
+  "Customer and project": scopeOnly,
+  "DVP planning": validation,
+  "Digital inputs": interfaceTest,
+  "Driveline and chassis actuation": wiring,
+  "Electrical supply": powerTest,
+  "Environment and compliance": validation,
+  "Events and alerts": protocolTest,
+  "Firmware and service": handoff,
+  "GNSS and antenna": interfaceTest,
+  "Geofencing": applicationOnly,
+  "Indicators and markings": validation,
+  "Mechanical design": [["BRINGUP-MATRIX", 3], ["STATION-WIRING", 0]],
+  "Outputs and loads": wiring,
+  "Pulse and frequency": interfaceTest,
+  "Reports and analytics": applicationOnly,
+  "Sensors and memory": interfaceTest,
+  "Service finance and coordination": scopeOnly,
+  "Smart power distribution and drivers": powerTest,
+  "Supply and manufacturing": [["BRINGUP-MATRIX", 1], ["STATION-WIRING", 0], ["UNIT-EVIDENCE", 2]],
+  "System behavior": protocolTest,
+  "Test applicability": validation,
+  "Test-specific details": validation,
+  "Vehicle electrical architecture": powerTest,
+  "Vehicle lighting and signaling": interfaceTest,
+  "Vehicle motor and wiper actuation": wiring,
+  "Vehicle networks and diagnostics": protocolTest,
+  "Vehicle or asset function": protocolTest,
+  "Vehicle switches and operator inputs": interfaceTest,
+  "Wired interfaces": networkWiring,
+  "Wireless and SIM": protocolTest,
+};
+
+export function isHardwareRequirementDraft(type: string): type is HardwareDraft {
+  return Object.hasOwn(sections, type);
+}
+
+export function hardwareRequirementCoverage(catalogue: readonly MasterRequirement[]) {
+  return catalogue.map((entry) => {
+    const rule = parameterDestinations[entry.id] ?? domainDestinations[entry.cat];
+    return {
+      id: entry.id,
+      destinations: Array.isArray(rule) ? (rule as readonly Destination[]).map(([template, index]) =>
+        ({ template, section: sections[template][index]! })) : [],
+      reason: typeof rule === "string" ? rule : !rule ? mappingReview : null,
+    };
+  });
+}
+
+export function traceHardwareRequirements(sheet: InputSheet, catalogue: readonly MasterRequirement[], type: HardwareDraft) {
+  if (sheet.status !== "Approved" || !sheet.project_record_id) return [];
+  const master = new Map(catalogue.map((entry) => [entry.id, entry]));
+  const coverage = new Map(hardwareRequirementCoverage(catalogue).map((row) => [row.id, row.destinations]));
+  return sheet.custom_parameters.flatMap((parameter) => {
+    const id = parameter.label.match(/^(INT-\d{4}) · /)?.[1];
+    const entry = id ? master.get(id) : undefined;
+    if (!entry) return [];
+    const destinations = coverage.get(entry.id)?.filter((destination) => destination.template === type) ?? [];
+    const saved = sheet.parameter_values[parameter.id];
+    if (saved?.required === false) return [];
+    const value = saved?.finalValue?.trim();
+    return destinations.map(({ section }) => ({
+      id: entry.id,
+      section,
+      field: `${entry.id} · ${entry.name}`,
+      value: value || "TBD — owner confirmation required",
+      missing: !value,
+      owner: parameter.lead,
+      unit: entry.unit,
+      source: [
+        `Requirements Rev ${sheet.revision} v${sheet.version}`,
+        parameter.lead && `Owner ${parameter.lead}`,
+        entry.unit && `Unit ${entry.unit}`,
+        entry.trigger && `Applicability ${entry.trigger}`,
+        entry.std && `Catalogue standard ${entry.std}`,
+        saved?.source?.trim(),
+      ].filter(Boolean).join(" · "),
+    }));
+  });
+}
+
+export function reviewHardwareRequirementCoverage(sheet: InputSheet, catalogue: readonly MasterRequirement[], type: HardwareDraft) {
+  if (sheet.status !== "Approved" || !sheet.project_record_id) return [];
+  const master = new Map(catalogue.map(entry => [entry.id, entry]));
+  const coverage = new Map(hardwareRequirementCoverage(catalogue).map(row => [row.id, row]));
+  return sheet.custom_parameters.flatMap(parameter => {
+    const id = parameter.label.match(/^(INT-\d{4}) · /)?.[1];
+    if (!id) return [];
+    const mapping = coverage.get(id);
+    const sections = mapping?.destinations.filter(destination => destination.template === type).map(destination => destination.section) ?? [];
+    const saved = sheet.parameter_values[parameter.id];
+    const entry = master.get(id);
+    const excluded = saved?.required === false;
+    const reason = saved?.exclusionReason?.trim();
+    const disposition = excluded ? reason ? `Not applicable · ${reason}` : "Excluded without a recorded applicability reason"
+      : sections.length ? `${sections.join(", ")}${saved?.finalValue?.trim() ? "" : " · Missing locked value"}`
+      : !mapping ? "Master ID missing from the loaded catalogue"
+      : mapping.reason || `Used by ${mapping.destinations.map(({template, section}) => `${template} / ${section}`).join("; ")}`;
+    const blocker = excluded ? !reason ? `Confirm applicability or document the exclusion` : undefined
+      : !mapping || mapping.reason === mappingReview ? `Confirm catalogue mapping` : undefined;
+    const owner = parameter.lead || "Project Coordinator";
+    const provenance = [
+      `Requirements Rev ${sheet.revision} v${sheet.version}`, `Owner ${owner}`,
+      entry?.unit && `Unit ${entry.unit}`, entry?.trigger && `Applicability ${entry.trigger}`, saved?.source?.trim(),
+    ].filter(Boolean).join(" · ");
+    return [{ id, label: parameter.label, owner, disposition, blocker, provenance, routed: !excluded && sections.length > 0 }];
+  });
+}
+
+export function hardwareCoverageSections(coverage: ReturnType<typeof reviewHardwareRequirementCoverage>) {
+  const pending = coverage.filter(row => row.blocker);
+  const dispositionRows = coverage.filter(row => !row.routed && !row.blocker);
+  return {
+    missingFields: pending.map(row => `${row.id} · ${row.blocker}`),
+    sections: [
+      ...(pending.length ? [{
+        title: "Unresolved requirement mappings",
+        rows: pending.map(row => [row.label, row.disposition, `${row.provenance} · Release review pending`]),
+      }] : []),
+      ...(dispositionRows.length ? [{
+        title: "Other selected requirement dispositions",
+        rows: dispositionRows.map(row => [row.label, row.disposition, row.provenance]),
+      }] : []),
+    ],
+  };
+}
+
+/** Fill only like-for-like fields. Use section rows for remaining applicable inputs. */
+export function mergeHardwareRequirementFields<T extends {
+  sections: { title: string; rows: string[][] }[];
+  missingFields: string[];
+  completionPercentage: number;
+}>(draft: T, trace: ReturnType<typeof traceHardwareRequirements>): T {
+  const byId = new Map<string, Map<string, (typeof trace)[number]>>();
+  for (const row of trace.filter(row => !row.missing)) {
+    const values = byId.get(row.id) ?? new Map<string, (typeof trace)[number]>();
+    const key = engineeringValueKey(row.value);
+    if (!values.has(key)) values.set(key, row);
+    byId.set(row.id, values);
+  }
+  const missing = new Set(draft.missingFields);
+  let totalFields = 0;
+  let completedFields = 0;
+  const result = draft.sections.map(section => {
+    const rows = section.rows.map((row) => {
+      const [field = "", existing = "", source = ""] = row;
+      const matches = [...(byId.get(exactFields[field] ?? "")?.values() ?? [])];
+      if (matches.length > 1) {
+        missing.add(field);
+        return [field,
+          `BLOCKED — confirm which locked requirement applies: ${matches.map(match => `«${match.value}»`).join(" / ")}`,
+          [source, ...matches.map(match => `${match.id} · ${match.source}`)].filter(Boolean).join(" · ")];
+      }
+      const match = matches[0];
+      if (!match) return row;
+      if (existing.startsWith("BLOCKED —")) {
+        return [field, `${existing} · locked requirement «${match.value}» · ${match.owner} to reconcile`, `${source} · ${match.id} · ${match.source}`];
+      }
+      if (missing.has(field)) {
+        missing.delete(field);
+        return [field, match.value, `${match.id} · ${match.source}`];
+      }
+      if (engineeringValueKey(existing) === engineeringValueKey(match.value)) {
+        return [field, existing, `${source} · confirmed against ${match.id} «${match.value}» · ${match.source}`];
+      }
+      missing.add(field);
+      return [field, `BLOCKED — ${match.owner} to reconcile: source «${existing}» / locked requirement «${match.value}»`,
+        `${source} · ${match.id} · ${match.source}`];
+    });
+    const requirementRows = trace.filter(row => row.section === section.title);
+    if (section.title !== "Approved engineering sources") {
+      totalFields += rows.length + requirementRows.length;
+      completedFields += rows.filter(([field]) => field && !missing.has(field)).length;
+      completedFields += requirementRows.filter(row => !row.missing).length;
+    }
+    return { ...section, rows: [...rows, ...requirementRows.map(row => [row.field, row.value, row.source])] };
+  });
+  const missingRequirements = trace.filter(row => row.missing).map(row => row.field);
+  return {
+    ...draft,
+    sections: result,
+    completionPercentage: totalFields ? Math.round(completedFields / totalFields * 100) : 0,
+    missingFields: [...new Set([...missing, ...missingRequirements])],
+  };
+}
+
+export function hardwareReuseEvidence(
+  trace: ReturnType<typeof traceHardwareRequirements>,
+  revisions: readonly {
+    id: string;
+    fileId: string;
+    title: string;
+    revision: string;
+    checksum: string;
+    assessment: string;
+    parameters: Record<string, string>;
+  }[],
+) {
+  const required = new Map<string, (typeof trace)[number][]>();
+  for (const row of trace.filter(row => !row.missing)) {
+    const candidates = required.get(row.id) ?? [];
+    if (!candidates.some(candidate => candidate.value === row.value && candidate.source === row.source)) candidates.push(row);
+    required.set(row.id, candidates);
+  }
+  const missingFields: string[] = [];
+  const rows = revisions.flatMap((asset) => {
+    const source = `Asset ${asset.id} · File ${asset.fileId} · Rev ${asset.revision} · SHA-256 ${asset.checksum}`;
+    const comparisons = [...required.values()].map(([row, ...otherRows]) => {
+      const first = row!;
+      const evidence = [first, ...otherRows];
+      const baselines = [...new Set(evidence.map(entry => entry.source))].join(" | ");
+      const values = [...new Set(evidence.map(entry => entry.value))];
+      const owners = [...new Set(evidence.map(entry => entry.owner))].join(" / ");
+      const label = `${first.id} · ${asset.title}`;
+      const declared = asset.parameters[first.id]?.trim();
+      if (new Set(values.map(engineeringValueKey)).size > 1) {
+        missingFields.push(`Resolve conflicting locked ${first.id} · ${asset.title}`);
+        return [label, `Review conflicting locked values: ${values.map(value => `«${value}»`).join(" / ")} · PCB ${declared ? `«${declared}»` : "value undocumented"} · ${owners}`, `${source} · ${baselines}`];
+      }
+      if (!declared) {
+        missingFields.push(`Verify reusable PCB ${first.id} · ${asset.title}`);
+        return [label, `No documented PCB value for «${first.value}» · ${owners} to verify`, `${source} · ${baselines}`];
+      }
+      if (engineeringValueKey(declared) === engineeringValueKey(first.value)) {
+        const result = declared === first.value ? "Exact match" : `Equivalent to baseline «${first.value}»`;
+        return [label, `${declared} · ${result}`, `${source} · ${baselines}`];
+      }
+      missingFields.push(`Resolve reusable PCB ${first.id} · ${asset.title}`);
+      return [label, `Review difference: PCB «${declared}» / baseline «${first.value}» · ${owners}`, `${source} · ${baselines}`];
+    });
+    return [[`Reusable PCB · ${asset.title}`, asset.assessment, source], ...comparisons];
+  });
+  return { title: "Verified reusable PCB evidence", rows, missingFields };
+}

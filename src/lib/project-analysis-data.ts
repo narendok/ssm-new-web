@@ -1,4 +1,5 @@
 import { recordsForProject, documentsForProject } from "./project-workspace";
+import { departmentCode } from "./department-scope";
 
 export type AnalysisRecord = {
   id: string;
@@ -30,11 +31,32 @@ export function inputState(status: string): string {
   if (/draft|open/i.test(status)) return "Draft";
   return status || "Unknown";
 }
+
+export function projectLifecycleUpdates(
+  work: AnalysisRecord[],
+  dependencies: ReturnType<typeof projectAnalysis>["dependencies"],
+) {
+  const deliverables = work.filter((record) => record.type !== "Task");
+  return {
+    deliverables,
+    handoffs: dependencies,
+    forStages(stageCodes: ReadonlySet<string>) {
+      return {
+        deliverables: deliverables.filter((record) =>
+          stageCodes.has(record.fields["stageCode"] || record.fields["stage"] || record.fields["lifecycleStage"] || ""),
+        ),
+        handoffs: dependencies.filter((dependency) => stageCodes.has(dependency.stageCode)),
+      };
+    },
+  };
+}
 export function projectAnalysis(
   project: AnalysisRecord,
   records: AnalysisRecord[],
   documents: AnalysisDocument[],
 ) {
+  const departmentOf = (record: AnalysisRecord) =>
+    departmentCode(record.fields["department"] || record.area);
   const work = recordsForProject(records, project).filter((r) => r.id !== project.id);
   const inputs = work.filter((r) => r.type !== "Task");
   const tasks = work.filter((r) => r.type === "Task");
@@ -59,9 +81,9 @@ export function projectAnalysis(
         id: `${target.id}:${key}`,
         reference: source?.reference || key,
         needed: source?.title || "Required input unavailable in this view",
-        provider: source?.fields["department"] || source?.area?.toUpperCase() || "Not recorded",
+        provider: (source && departmentOf(source)) || "Not recorded",
         owner: source?.fields["owner"] || source?.fields["assignee"] || "Unassigned",
-        waiting: target.fields["department"] || target.area?.toUpperCase() || "Not recorded",
+        waiting: departmentOf(target) || "Not recorded",
         waitingRecord: target.reference,
         state: source ? inputState(source.status) : "Missing / restricted",
         blocked: !source || !approvedInput(source.status),
@@ -72,19 +94,20 @@ export function projectAnalysis(
               : "Complete the input and its required review")
           : "Ask the owner to supply an authorized reference",
         milestone: target.fields["milestone"] || target.fields["stage"] || "Not recorded",
+        stageCode: target.fields["stageCode"] || target.fields["stage"] || target.fields["lifecycleStage"] || "",
       };
     });
   });
   const departments = Array.from(
     new Set(
       inputs
-        .map((r) => r.fields["department"] || r.area?.toUpperCase())
+        .map(departmentOf)
         .filter((v): v is string => Boolean(v)),
     ),
   )
     .sort()
     .map((code) => {
-      const rows = inputs.filter((r) => (r.fields["department"] || r.area?.toUpperCase()) === code);
+      const rows = inputs.filter((r) => departmentOf(r) === code);
       return {
         code,
         total: rows.length,

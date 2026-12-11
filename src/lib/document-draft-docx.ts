@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from "fflate";
 import type { PrintableDocumentProps, TemplateSettingsProps } from "@/components/DocumentStandardViewer";
-import { supportsDraftDocx, type buildDocumentDraft } from "./document-draft";
+import { supportsDraftDocx, type buildDocumentDraft, type PersistedDocumentDraftSnapshot } from "./document-draft";
 
 const word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -21,11 +21,12 @@ function paragraph(value: string, heading = false) {
 
 export function buildDraftDocx(
   document: PrintableDocumentProps,
-  draft: ReturnType<typeof buildDocumentDraft>,
+  draft: ReturnType<typeof buildDocumentDraft> & { snapshot: Pick<PersistedDocumentDraftSnapshot, "requirementBaseline"> },
   settings: TemplateSettingsProps,
 ) {
   if (!draft.supported || !supportsDraftDocx(draft.type)) throw new Error("Word export is unavailable for this template.");
 
+  const baseline = draft.snapshot.requirementBaseline;
   const body = [
     paragraph("DRAFT · UNISSUED", true), paragraph(document.title, true),
     paragraph(`Document ${document.documentId} · ${document.revision}`),
@@ -33,10 +34,15 @@ export function buildDraftDocx(
     paragraph(`Template ${draft.type} · ${draft.templateVersion} · ${draft.catalogueFamilyId ?? "Unmapped"}`),
     paragraph(draft.snapshot.classification),
     paragraph(`Source: ${draft.snapshot.source?.reference ?? "No linked source"}`),
+    ...(baseline ? [paragraph(`Requirements baseline: Rev ${baseline.revision} · version ${baseline.version} · ${baseline.sheetId}`)] : []),
     ...draft.sections.flatMap((section) => [
       paragraph(section.title, true),
       ...section.rows.map(([field, value, source]) => paragraph(`${field}: ${value ?? ""}${source ? ` (${source})` : ""}`)),
     ]),
+    ...(draft.missingFields.length ? [
+      paragraph("Outstanding review items", true),
+      ...draft.missingFields.map(field => paragraph(field)),
+    ] : []),
     paragraph("Review and sign-off", true),
     ...(["Prepared by", "Reviewed by", "Approved by"] as const).map((label, index) => {
       const person = [document.preparedBy, document.reviewedBy, document.approvedBy][index];

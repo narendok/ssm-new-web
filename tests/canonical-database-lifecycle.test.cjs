@@ -45,6 +45,7 @@ test('Transactional PostgreSQL verification of canonical lifecycle, custom tasks
     '20261029120000_restore_preproject_sales_intake',
     '20261103235535_decide_shared_test_track_after_feasibility',
     '20261104000355_project_start_from_feasibility',
+    '20261105022135_coordination_visibility_and_task_counts',
     '20261106001444_admin_reset_shared_test_sample_pack',
     '20261106005734_retire_legacy_test_fixture_on_admin_reset',
     '20261107162145_copy_reviewed_opportunity_context',
@@ -59,6 +60,8 @@ test('Transactional PostgreSQL verification of canonical lifecycle, custom tasks
     '20261114082413_validate_shared_test_customer_record_links',
     '20261115024154_archive_legacy_shared_test_demo_projects',
     '20261115143646_shared_workspace_snapshot_set_based',
+    '20261210120000_link_shared_sample_handoff',
+    '20261211124000_require_internal_hardware_draft_scope',
   ];
 
   for (const name of migrationNames) {
@@ -437,6 +440,22 @@ test('Transactional PostgreSQL verification of canonical lifecycle, custom tasks
   const syncRes = await call(admin, 'sync_canonical_sample_pack', { p_run_id: 'LC2-2026-10-28' });
   assert.equal(syncRes.status, 'synced_new', 'Initial sync must create new sample pack');
   assert.ok(syncRes.persisted_count >= 30, 'Persisted count must be >= 30 across projects, records, documents, tasks');
+  const sampleHandoff = await db.query(
+    "SELECT fields->>'dependsOn' AS donor FROM operational_records WHERE organization_id = $1 AND reference = 'HLPL-POC-EMF-PRT-01'",
+    [org]
+  );
+  assert.equal(sampleHandoff.rows[0].donor, 'HLPL-POC-EHW-PRS-01');
+  for (const user of [admin, ehwLead, employee]) {
+    const coordination = await asUser(user, async () =>
+      (await db.query('SELECT public.get_project_coordination() AS result')).rows[0].result,
+    );
+    const receiver = coordination.records.find(record => record.reference === 'HLPL-POC-EMF-PRT-01');
+    const donor = coordination.records.find(record => record.reference === receiver?.fields.dependsOn);
+    assert.equal(receiver?.area, 'emf');
+    assert.equal(donor?.area, 'ehw');
+    assert.equal(donor?.status, 'approved');
+    assert.equal(receiver.fields.projectId, donor.fields.projectId);
+  }
 
   // Verify S02 invariant: NO project created for LC2-E02
   const e02Project = await db.query(
@@ -612,15 +631,37 @@ test('Transactional PostgreSQL verification of canonical lifecycle, custom tasks
 
   // Idempotency: Replaying sync does NOT duplicate records
   const countBefore = (await db.query('SELECT count(*) as c FROM operational_records WHERE organization_id = $1', [org])).rows[0].c;
+  await db.query(
+    "UPDATE operational_records SET fields = fields - 'dependsOn' WHERE organization_id = $1 AND reference = 'HLPL-POC-EMF-PRT-01'",
+    [org]
+  );
   const replayRes = await call(admin, 'sync_canonical_sample_pack', { p_run_id: 'LC2-2026-10-28' });
   assert.equal(replayRes.status, 'already_synced');
   const countAfter = (await db.query('SELECT count(*) as c FROM operational_records WHERE organization_id = $1', [org])).rows[0].c;
   assert.equal(countBefore, countAfter, 'Replay sync must create 0 duplicate records');
+  const replayedHandoff = await db.query(
+    "SELECT fields->>'dependsOn' AS donor FROM operational_records WHERE organization_id = $1 AND reference = 'HLPL-POC-EMF-PRT-01'",
+    [org]
+  );
+  assert.equal(replayedHandoff.rows[0].donor, 'HLPL-POC-EHW-PRS-01');
 
   // ==========================================
   // TEST 2: Stage Advance Authorization & Stage Validation
   // ==========================================
   const projectId = p06Project.id;
+  const registerDraft = (scope, templateType, request) => asUser(admin, async () => {
+    const project = ['internal', 'client'].includes(scope) ? { projectId } : {};
+    const payload = { ...project, departmentId: dEhw, title: 'Synthetic scope validation draft', documentType: 'Technical document', scope,
+      ...(templateType ? { draftSnapshot: { templateType } } : {}),
+    };
+    return (await db.query('SELECT public.register_controlled_document($1::jsonb,$2::uuid) result', [payload, uuid(request)])).rows[0].result;
+  });
+  for (const [scope, template, request] of [
+    ['client', 'HSI', 9230], ['common', 'bringup-matrix', 9231], ['department', 'STATION-WIRING', 9232],
+    ['client', 'UNIT-EVIDENCE', 9233], ['client', 'TECH-CRS', 9234],
+  ]) await assert.rejects(registerDraft(scope, template, request), /DOCUMENT_DRAFT_REQUIRES_INTERNAL_PROJECT/);
+  assert.equal((await registerDraft('internal', 'HSI', 9235)).status, 'Draft');
+  assert.equal((await registerDraft('client', undefined, 9236)).status, 'Draft');
 
   // Advancing to an invalid stage code MUST fail
   await assert.rejects(
@@ -1112,10 +1153,17 @@ test('Transactional PostgreSQL verification of canonical lifecycle, custom tasks
   await db.query(
     "INSERT INTO storage.objects(bucket_id,name) VALUES('controlled-documents','TEST/kept-sample-artifact.pdf')"
   );
-  // Model optional downstream tables so the same scoped cleanup branch is exercised locally.
+  // Use the actual requirements and Vault contracts before testing downstream cleanup.
+  for (const migration of [
+    '20261025111644_project_input_feasibility_sheet',
+    '20261111162044_shared_document_draft_snapshots',
+    '20261202100000_validate_document_requirement_baseline',
+    '20261211121000_expand_locked_hardware_draft_snapshot',
+    '20261211122000_allow_large_hardware_draft_registration',
+    '20261211123000_expand_locked_lifecycle_intake_snapshots',
+    '20261211124000_require_internal_hardware_draft_scope',
+  ]) await db.exec(fs.readFileSync(path.join(root,'supabase/migrations',migration+'.sql'),'utf8'));
   await db.exec(`
-    CREATE TABLE project_input_sheets(id uuid PRIMARY KEY,organization_id uuid,source_record_id uuid,project_record_id uuid);
-    CREATE TABLE project_input_events(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),sheet_id uuid);
     CREATE TABLE decision_entries(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid,project_id uuid);
     CREATE TABLE customer_change_requests(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid,project_record_id uuid);
     CREATE TABLE customer_change_events(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),request_id uuid);
@@ -1123,8 +1171,26 @@ test('Transactional PostgreSQL verification of canonical lifecycle, custom tasks
   `);
   const inputSheetId = uuid(912);
   const changeRequestId = uuid(913);
-  await db.query('INSERT INTO project_input_sheets VALUES($1,$2,$3,$3)', [inputSheetId, org, p06Project.id]);
-  await db.query('INSERT INTO project_input_events(sheet_id) VALUES($1)', [inputSheetId]);
+  await db.query(`INSERT INTO project_input_sheets(id,organization_id,source_record_id,project_record_id,scope,input_owner_id,revision,version,status)
+    VALUES($1,$2,$3,$3,'Internal',$4,1,5,'Approved')`, [inputSheetId, org, p06Project.id, mids[admin]]);
+  await db.query("INSERT INTO project_input_events(sheet_id,actor_id,action,revision,details) VALUES($1,$2,'approved',1,'{}')", [inputSheetId,mids[admin]]);
+  const baseline={sheetId:inputSheetId,sourceRecordId:p06Project.id,projectRecordId:p06Project.id,revision:1,version:5,scope:'Internal'};
+  const sections=[{title:'Interface baseline',rows:Array.from({length:105},(_,i)=>[`Synthetic status ${i}`,'x'.repeat(180),'Fixture'])}];
+  const snapshot={templateType:'HSI',templateVersion:'acceptance-test',sourceReference:p06Project.id,projectRecordId:p06Project.id,sourceRecordId:null,
+    releaseStatus:'Unissued',requirementBaseline:baseline,sections};
+  assert.ok(Buffer.byteLength(JSON.stringify(snapshot))>16384,'Exercises both snapshot byte limits');
+  const saveLockedDraft=(scope,draftSnapshot,request)=>asUser(admin,async()=>
+    (await db.query('SELECT public.register_controlled_document($1::jsonb,$2::uuid) result',[
+      {projectId:p06Project.id,departmentId:dEhw,title:'Synthetic locked hardware acceptance',documentType:'Technical document',scope,draftSnapshot},uuid(request),
+    ])).rows[0].result);
+  await assert.rejects(saveLockedDraft('client',snapshot,9240),/DOCUMENT_DRAFT_REQUIRES_INTERNAL_PROJECT/);
+  await assert.rejects(saveLockedDraft('internal',{...snapshot,requirementBaseline:{...baseline,version:4}},9241),/DOCUMENT_REQUIREMENTS_BASELINE_NOT_LOCKED/);
+  await assert.rejects(saveLockedDraft('internal',{...snapshot,releaseStatus:'Issued'},9242),/DOCUMENT_DRAFT_SNAPSHOT_INVALID/);
+  const savedLocked=await saveLockedDraft('internal',snapshot,9243);
+  const lockedRead=(await db.query('SELECT metadata FROM documents WHERE id=$1',[savedLocked.id])).rows[0].metadata;
+  assert.equal(lockedRead.scope,'internal');
+  assert.deepEqual(lockedRead.draftSnapshot,snapshot);
+  assert.deepEqual(await saveLockedDraft('internal',snapshot,9243),savedLocked,'Registration remains idempotent');
   await db.query('INSERT INTO decision_entries(organization_id,project_id) VALUES($1,$2)', [org, p06Project.id]);
   await db.query('INSERT INTO customer_change_requests(id,organization_id,project_record_id) VALUES($1,$2,$3)', [changeRequestId, org, p06Project.id]);
   await db.query('INSERT INTO customer_change_events(request_id) VALUES($1)', [changeRequestId]);

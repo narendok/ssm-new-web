@@ -1,30 +1,23 @@
 import type { ReactNode } from "react";
-import { getDefaultStageDurationDays, projectLifecycleStages, readLifecycleBaseline, defaultLifecycleRevision, COMPANY_PHASES, type CompanyPhase } from '@/lib/lifecycle-baseline';
+import { departmentCode as normalizeDepartmentCode } from "@/lib/department-scope";
+import { getDefaultStageDurationDays, projectLifecycleStages, readLifecycleBaseline, COMPANY_PHASES, type CompanyPhase } from '@/lib/lifecycle-baseline';
 import { getRecordedProjectTrack, recordedCompletedStageCodes } from '@/lib/canonical-lifecycle';
-import { PROJECT_INPUT_PARAMETERS } from "@/lib/project-inputs";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import {
   FolderKanban,
+  Maximize2,
+  Minimize2,
   Search,
   ArrowRight,
-  Layers,
-  CheckCircle2,
-  Clock,
-  AlertTriangle,
-  ShieldCheck,
-  Box,
-  XCircle,
-  FileText,
-  Building,
-  Check,
   ArrowLeftRight,
   ChevronDown,
 } from "lucide-react";
 import { ResponsiveFilterBar, CompactFilterSelect } from "@/components/ResponsiveFilterBar";
 import {
   projectAnalysis,
+  projectLifecycleUpdates,
   savedLifecycleHistory,
   analysisComplete,
   approvedInput,
@@ -32,11 +25,6 @@ import {
   type AnalysisRecord,
   type AnalysisDocument,
 } from "@/lib/project-analysis-data";
-import {
-  LIFECYCLE_SCENARIOS,
-  type LifecycleScenario,
-  type ScenarioDependency,
-} from "@/lib/lifecycle-scenarios";
 
 export function ProjectAnalysisOverview({
   projects,
@@ -45,34 +33,53 @@ export function ProjectAnalysisOverview({
   onOpenProject,
   renderProjectInputs,
   onShowProgress,
-  sampleProjectId,
-  onOpenSampleRequirements,
   initialProjectId = "all",
-  initialTab = "inputs",
+  initialTab = "analysis",
   showProjectSelector = true,
   viewerDepartmentCode,
   canSwitchAnalysisDepartment = false,
+  canViewRequirements = true,
+  hasRequirementSource = false,
+  canManageWorkflow = false,
+  canCompleteTask,
+  onCompleteTask,
+  taskAssignment,
+  taskUpdatePending = false,
+  taskUpdateError,
 }: {
   projects: AnalysisRecord[];
   records: AnalysisRecord[];
   documents: AnalysisDocument[];
   onOpenProject?: ((project: AnalysisRecord) => void) | undefined;
-  onOpenSampleRequirements?: ((id: string) => void) | undefined;
-  sampleProjectId?: string | undefined;
   onShowProgress?: ((id: string) => void) | undefined;
-  renderProjectInputs?: ((projectId: string, openAnalysis: (id: string) => void) => ReactNode) | undefined;
+  renderProjectInputs?: ((projectId: string, openAnalysis: (id: string) => void, selectProject: (id: string) => void) => ReactNode) | undefined;
   initialProjectId?: string | undefined;
-  initialTab?: "analysis" | "scenarios" | "inputs" | undefined;
+  initialTab?: "analysis" | "inputs" | undefined;
   showProjectSelector?: boolean;
-  viewerDepartmentCode?: string | null;
+  viewerDepartmentCode?: string | null | undefined;
   canSwitchAnalysisDepartment?: boolean;
+  canViewRequirements?: boolean;
+  hasRequirementSource?: boolean;
+  canManageWorkflow?: boolean;
+  canCompleteTask?: ((task: AnalysisRecord) => boolean) | undefined;
+  onCompleteTask?: ((task: AnalysisRecord) => void) | undefined;
+  taskAssignment?: WorkflowTaskAssignment | undefined;
+  taskUpdatePending?: boolean;
+  taskUpdateError?: string | undefined;
 }) {
   const [projectId, setProjectId] = useState(initialProjectId);
   const [query, setQuery] = useState("");
-  const [tab, setTab] = useState<"analysis" | "scenarios" | "inputs">(initialTab);
-  const [selectedScenarioId, setSelectedScenarioId] = useState<string>("all");
+  const [tab, setTab] = useState<"analysis" | "inputs">(initialTab);
   const [analysisLens, setAnalysisLens] = useState<"project" | "department">("project");
   const [analysisDepartment, setAnalysisDepartment] = useState(viewerDepartmentCode || "");
+  const selectedProject = projects.find((project) => project.id === projectId);
+  const selectedFields = selectedProject?.fields;
+  const savedStage = selectedFields?.["currentStage"] || selectedFields?.["lifecycleStage"];
+  const stageDefinition = readLifecycleBaseline(selectedFields?.["lifecycleBaseline"])?.stages.find(
+    (stage) => stage.code === savedStage,
+  );
+  const savedPhase = stageDefinition?.phase || selectedFields?.["companyPhase"];
+  const phaseName = COMPANY_PHASES.find(([code]) => code === savedPhase)?.[1] || savedPhase;
 
   const visible = projects.filter(
     (p) =>
@@ -92,53 +99,56 @@ export function ProjectAnalysisOverview({
     new Set(analyses.flatMap((a) => a.departments.map((d) => d.code))),
   ).sort();
 
-  const filteredScenarios = LIFECYCLE_SCENARIOS.filter((s) => {
-    if (selectedScenarioId !== "all" && s.id !== selectedScenarioId) return false;
-    if (!query) return true;
-    const q = query.toLowerCase();
-    return (
-      s.title.toLowerCase().includes(q) ||
-      s.fixtureKey.toLowerCase().includes(q) ||
-      (s.projectCode?.toLowerCase().includes(q) ?? false) ||
-      (s.enquiryCode?.toLowerCase().includes(q) ?? false) ||
-      (s.clientName?.toLowerCase().includes(q) ?? false)
-    );
-  });
-
   return (
-    <div className="space-y-4">
-      {tab !== "inputs" && <header className="flex items-start justify-between gap-3 border-b border-border/40 pb-3">
-        <div>
-          <h1 className="text-xl font-semibold">{tab === "scenarios" ? "Lifecycle Scenarios" : "Project Analysis"}</h1>
+    <div className={tab === "inputs" ? "space-y-2" : "space-y-4"}>
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 pb-2">
+        <h1 className="text-base font-semibold">Project Analysis</h1>
+        <div className="flex items-center gap-2" role="tablist" aria-label="Project workspace views">
+          <Button size="sm" variant={tab === "analysis" ? "default" : "outline"} role="tab" aria-selected={tab === "analysis"} onClick={() => setTab("analysis")}>Project Analysis</Button>
+          {canViewRequirements && projectId !== "all" && <Button size="sm" variant={tab === "inputs" ? "default" : "outline"} role="tab" aria-selected={tab === "inputs"} onClick={() => setTab("inputs")}>Requirements &amp; Feasibility</Button>}
         </div>
-      </header>}
+      </header>
 
-      {tab !== "inputs" && (
-        <ResponsiveFilterBar label="Project analysis filters">
-          {tab === "analysis" && sampleProjectId && <Button size="sm" variant="outline" onClick={() => { setQuery(""); setProjectId(sampleProjectId); }}>Open sample project</Button>}
+      {selectedProject && tab === "analysis" && (
+        <section
+          aria-label="Selected project preview"
+          className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-border bg-card px-3 py-2 text-xs"
+        >
+          <span className="font-mono text-primary">{selectedProject.reference}</span>
+          <h2 className="min-w-0 font-semibold text-foreground">{selectedProject.title}</h2>
+          <span className="text-muted-foreground">{phaseName || "Phase not recorded"}</span>
+          <span className="text-muted-foreground">
+            {savedStage ? [savedStage, stageDefinition?.name].filter(Boolean).join(" · ") : "Stage not recorded"}
+          </span>
+          <span className="ml-auto rounded border border-border px-2 py-0.5 capitalize">
+            {selectedProject.status || "Status not recorded"}
+          </span>
+        </section>
+      )}
+
+      {(tab === "analysis" || projectId === "all" && !hasRequirementSource) && <ResponsiveFilterBar label="Project analysis filters">
           <div className="filter-search">
             <Search />
             <input
-              aria-label="Search project analysis"
-              placeholder="Search code, title or client…"
+              aria-label="Search projects"
+              placeholder="Search projects by code or name…"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
-          {showProjectSelector && tab !== "scenarios" && (
+          {showProjectSelector && (
             <CompactFilterSelect
               label="Project"
               icon={FolderKanban}
               value={projectId}
-              onChange={setProjectId}
+              onChange={(value) => { setProjectId(value); setQuery(""); }}
               options={[
                 { value: "all", label: "All permitted projects" },
                 ...projects.map((p) => ({ value: p.id, label: `${p.reference} · ${p.title}` })),
               ]}
             />
           )}
-        </ResponsiveFilterBar>
-      )}
+      </ResponsiveFilterBar>}
 
       {tab === "analysis" && projectId !== "all" && (
         <section className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-card px-3 py-2" aria-label="Project analysis view mode">
@@ -149,292 +159,22 @@ export function ProjectAnalysisOverview({
             <label htmlFor="project-analysis-department" className="sr-only">Department view</label>
             <select id="project-analysis-department" className="h-8 rounded-md border border-border bg-background px-2 text-xs" value={analysisDepartment || "all"} onChange={(event) => { const value = event.target.value; setAnalysisDepartment(value === "all" ? "" : value); setAnalysisLens(value === "all" ? "project" : "department"); }}>
               <option value="all">All permitted departments</option>
-              {Array.from(new Set(analyses.flatMap((analysis) => analysis.departments.map((department) => department.code)))).sort().map((code) => <option key={code} value={code}>{code}</option>)}
+              {Array.from(new Set(analyses.flatMap((analysis) =>
+                analysis.work.map((record) => normalizeDepartmentCode(record.fields["department"] || record.area)),
+              ).filter(Boolean))).sort().map((code) => <option key={code} value={code}>{code}</option>)}
             </select>
           </>}
           <span className="ml-auto text-[10px] text-muted-foreground">Details follow your authorized project records.</span>
         </section>
       )}
 
-      {tab === "inputs" ? (renderProjectInputs ? renderProjectInputs(projectId, (id) => { if (onShowProgress) { onShowProgress(id); return; } setProjectId(id); setQuery(""); setAnalysisLens("project"); setTab("analysis"); }) : <section className="space-y-3"><h2 className="font-semibold">Project Input & Feasibility Template</h2><p className="text-xs text-muted-foreground">Sign in to the shared TEST workspace to save requirements and department assessments against an enquiry or project.</p><div className="overflow-auto rounded border"><table className="w-full text-xs"><thead><tr>{["Section / parameter","Input to confirm","Primary review","Supporting reviews","Dependent teams"].map(t=><th className="p-2 text-left" key={t}>{t}</th>)}</tr></thead><tbody>{PROJECT_INPUT_PARAMETERS.map(p=><tr key={p.id} className="border-t"><td className="p-2">{p.section}<strong className="block">{p.label}</strong></td><td className="p-2">{p.hint}</td><td className="p-2">{p.lead}</td><td className="p-2">{p.reviewers.join(", ")}</td><td className="p-2">{p.consumers.join(", ")}</td></tr>)}</tbody></table></div></section>) : tab === "scenarios" ? (
-        <div className="space-y-6">
-          <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 text-xs space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-primary uppercase tracking-wide">
-                Seven Lifecycle Scenarios (§14.14 · Reference &amp; Training)
-              </span>
-              <span className="text-[11px] text-muted-foreground">
-                Synthetic connected verification pack · No real production side effects
-              </span>
-            </div>
-            <p className="text-muted-foreground leading-relaxed">
-              Demonstrates six synthetic sample projects plus one declined pre-project enquiry.
-              Includes verified clientless boundary (S01), terminal declination with zero project creation (S02),
-              client PoC (S03), system pilot (S04), pilot refinement regression (S05), and mathematically reconciled bulk production (S06).
-            </p>
-            <div className="flex flex-wrap gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setSelectedScenarioId("all")}
-                className={`rounded-md px-2.5 py-1 text-[11px] font-medium border transition-colors ${selectedScenarioId === "all" ? "bg-primary text-primary-foreground border-primary" : "bg-card text-foreground border-border hover:bg-muted"}`}
-              >
-                All Scenarios (7)
-              </button>
-              {LIFECYCLE_SCENARIOS.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setSelectedScenarioId(s.id)}
-                  className={`rounded-md px-2.5 py-1 text-[11px] font-medium border transition-colors ${selectedScenarioId === s.id ? "bg-primary text-primary-foreground border-primary" : "bg-card text-foreground border-border hover:bg-muted"}`}
-                >
-                  {s.id}: {s.fixtureKey}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-6">
-            {filteredScenarios.map((scenario) => (
-              <article
-                key={scenario.id}
-                className="rounded-xl border border-border/80 bg-card p-5 space-y-4 text-xs shadow-xs"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/50 pb-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="rounded bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold text-primary">
-                        {scenario.id}
-                      </span>
-                      <span className="font-mono text-xs text-muted-foreground">
-                        {scenario.fixtureKey}
-                      </span>
-                      {scenario.projectCode ? (
-                        <span className="rounded bg-secondary px-2 py-0.5 font-mono text-xs font-semibold">
-                          Project: {scenario.projectCode}
-                        </span>
-                      ) : (
-                        <span className="rounded bg-destructive/10 px-2 py-0.5 font-mono text-xs font-semibold text-destructive">
-                          No Project Created (§14.14 Invariant)
-                        </span>
-                      )}
-                      {scenario.enquiryCode && (
-                        <span className="rounded bg-muted px-2 py-0.5 font-mono text-xs">
-                          Enquiry: {scenario.enquiryCode}
-                        </span>
-                      )}
-                    </div>
-                    <h2 className="text-base font-semibold text-foreground mt-1.5">
-                      {scenario.title}
-                    </h2>
-                    <p className="text-muted-foreground mt-0.5">
-                      {scenario.isExternalClient
-                        ? `Client: ${scenario.clientName}`
-                        : `Internal Scope: ${scenario.clientName} (Clientless Boundary)`}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
-                      Fixture Status
-                    </span>
-                    <p className="font-semibold text-primary">{scenario.fixtureKey}</p>
-                    {scenario.projectCode && onOpenProject && projects.find((p) => p.reference === scenario.projectCode) && (
-                      <button
-                        type="button"
-                        className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/20 transition-colors cursor-pointer"
-                        onClick={() => {
-                          const match = projects.find((p) => p.reference === scenario.projectCode);
-                          if (match) onOpenProject(match);
-                        }}
-                      >
-                        Open Live Project
-                        <ArrowRight className="size-3" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="grid gap-4 md:grid-cols-2">
-                  <div className="rounded-lg border border-border/60 bg-muted/30 p-3 space-y-1.5">
-                    <p className="font-semibold text-foreground flex items-center gap-1.5">
-                      <Clock className="size-3.5 text-primary" />
-                      Lifecycle Position & History
-                    </p>
-                    <p className="text-muted-foreground leading-relaxed">
-                      {scenario.currentPosition}
-                    </p>
-                  </div>
-                  <div className="rounded-lg border border-border/60 bg-muted/30 p-3 space-y-1.5">
-                    <p className="font-semibold text-foreground flex items-center gap-1.5">
-                      <AlertTriangle className="size-3.5 text-amber-500" />
-                      Current Gate Remark & Next Action
-                    </p>
-                    <p className="text-foreground font-medium">
-                      {scenario.stageRemark}
-                    </p>
-                    <p className="text-primary font-medium mt-1">
-                      Next: {scenario.currentNextAction}
-                    </p>
-                  </div>
-                </div>
-
-                {scenario.productionReconciliation && (
-                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 text-xs space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
-                        <CheckCircle2 className="size-4" />
-                        TEST Quantity Reconciliation · Illustrative Sample Only
-                      </span>
-                      <span className="rounded bg-emerald-500/20 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
-                        150 + 5 + 45 = 200 | 500 - 200 = 300
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 pt-2">
-                      <div className="rounded-md border border-border bg-card p-2 text-center">
-                        <span className="text-[10px] text-muted-foreground uppercase">Total Planned</span>
-                        <p className="text-base font-bold text-foreground">
-                          {scenario.productionReconciliation.totalPlannedUnits}
-                        </p>
-                      </div>
-                      <div className="rounded-md border border-border bg-card p-2 text-center">
-                        <span className="text-[10px] text-muted-foreground uppercase">Lot 1 Quantity</span>
-                        <p className="text-base font-bold text-foreground">
-                          {scenario.productionReconciliation.lotQuantity}
-                        </p>
-                      </div>
-                      <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 p-2 text-center">
-                        <span className="text-[10px] text-emerald-700 dark:text-emerald-300 uppercase font-semibold">Internal QA pass · TEST</span>
-                        <p className="text-base font-bold text-emerald-700 dark:text-emerald-300">
-                          {scenario.productionReconciliation.acceptedUnits}
-                        </p>
-                      </div>
-                      <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-center">
-                        <span className="text-[10px] text-amber-700 dark:text-amber-300 uppercase font-semibold">MRB Held</span>
-                        <p className="text-base font-bold text-amber-700 dark:text-amber-300">
-                          {scenario.productionReconciliation.heldUnits}
-                        </p>
-                      </div>
-                      <div className="rounded-md border border-border bg-card p-2 text-center">
-                        <span className="text-[10px] text-muted-foreground uppercase">Pending Insp</span>
-                        <p className="text-base font-bold text-foreground">
-                          {scenario.productionReconciliation.pendingInspectionUnits}
-                        </p>
-                      </div>
-                      <div className="rounded-md border border-border bg-card p-2 text-center">
-                        <span className="text-[10px] text-muted-foreground uppercase">Remaining Planned</span>
-                        <p className="text-base font-bold text-foreground">
-                          {scenario.productionReconciliation.remainingPlannedUnits}
-                        </p>
-                      </div>
-                    </div>
-                    <p className="text-[11px] text-muted-foreground pt-1">
-                      * Illustrative test counts only. No customer acceptance, real inspection, product release, inventory posting, or dispatch is represented.
-                    </p>
-                  </div>
-                )}
-
-                <div className="space-y-2">
-                  <h3 className="font-semibold text-foreground flex items-center gap-1.5">
-                    <Layers className="size-3.5 text-primary" />
-                    Cross-Department Dependencies ({scenario.dependencies.length})
-                  </h3>
-                  <div className="rounded-lg border border-border/70 overflow-hidden">
-                    <table className="w-full text-left border-collapse text-[11px]">
-                      <thead>
-                        <tr className="bg-muted/50 border-b border-border/60 text-muted-foreground">
-                          <th className="p-2 font-medium">What is Needed</th>
-                          <th className="p-2 font-medium">Deliverable</th>
-                          <th className="p-2 font-medium">Provider & Lead</th>
-                          <th className="p-2 font-medium">Waiting Department</th>
-                          <th className="p-2 font-medium">State</th>
-                          <th className="p-2 font-medium">Next Action</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border/40">
-                        {scenario.dependencies.map((dep) => (
-                          <tr key={dep.id} className="hover:bg-muted/20">
-                            <td className="p-2 font-medium text-foreground">
-                              {dep.whatNeeded}
-                              {dep.criticalPath && (
-                                <span className="ml-1.5 rounded bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-bold text-amber-700 dark:text-amber-300">
-                                  Critical Path
-                                </span>
-                              )}
-                            </td>
-                            <td className="p-2 font-mono text-primary">{dep.deliverableCode}</td>
-                            <td className="p-2">
-                              {dep.providerDept} · <span className="text-muted-foreground">{dep.providerLead}</span>
-                            </td>
-                            <td className="p-2">{dep.waitingDept}</td>
-                            <td className="p-2">
-                              <span
-                                className={`rounded px-1.5 py-0.5 text-[10px] font-medium border ${
-                                  dep.state === "Approved/Frozen"
-                                    ? "bg-emerald-500/10 text-emerald-700 border-emerald-500/30 dark:text-emerald-300"
-                                    : dep.state === "Under Review"
-                                      ? "bg-blue-500/10 text-blue-700 border-blue-500/30 dark:text-blue-300"
-                                      : dep.state === "Returned/Rework"
-                                        ? "bg-destructive/10 text-destructive border-destructive/30"
-                                        : "bg-muted text-muted-foreground border-border"
-                                }`}
-                              >
-                                {dep.state}
-                              </span>
-                            </td>
-                            <td className="p-2 text-muted-foreground max-w-xs">{dep.nextAction}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-
-                <details className="pt-1">
-                  <summary className="cursor-pointer font-medium text-primary hover:underline">
-                    View Complete Stage History ({scenario.stageHistory.length} Stages)
-                  </summary>
-                  <div className="mt-2 space-y-2 border-t border-border/50 pt-2">
-                    {scenario.stageHistory.map((stg) => (
-                      <div key={stg.stageId} className="rounded border border-border/50 p-2 text-[11px] space-y-1">
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold text-foreground">
-                            {stg.stageId}: {stg.stageName}
-                          </span>
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                              stg.status === "Completed"
-                                ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                                : stg.status === "Declined"
-                                  ? "bg-destructive/10 text-destructive"
-                                  : "bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                            }`}
-                          >
-                            {stg.status}
-                          </span>
-                        </div>
-                        <p className="text-muted-foreground">
-                          <strong>Prerequisite:</strong> {stg.prerequisite}
-                        </p>
-                        <p className="text-muted-foreground">
-                          <strong>Remark:</strong> {stg.stageRemark}
-                        </p>
-                        <p className="text-primary font-medium">
-                          <strong>Decision / Reason:</strong> {stg.decisionOrReason}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                </details>
-              </article>
-            ))}
-          </div>
-        </div>
-      ) : (
+      {tab === "inputs" ? (!canViewRequirements ? <section className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">Requirements and feasibility are available to authorized project roles.</section> : projectId === "all" && !hasRequirementSource ? <section className="rounded-xl border border-dashed border-border bg-card p-6 text-center"><h2 className="font-semibold">Choose a project first</h2><p className="mt-1 text-sm text-muted-foreground">Search above and select a project to open its requirements and feasibility review.</p></section> : renderProjectInputs ? renderProjectInputs(projectId, (id) => { if (onShowProgress) { onShowProgress(id); return; } setProjectId(id); setQuery(""); setAnalysisLens("project"); setTab("analysis"); }, (id) => { if (projects.some((project) => project.id === id)) { setProjectId(id); setQuery(""); } }) : <section className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">Requirements and feasibility editing is available in the authorized project workspace.</section>)  : (
         <>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             {[
               ["Projects", analyses.length],
               ["Approved department records", `${approved} / ${inputs.length}`],
-              ["Open dependencies", dependencies.filter((d) => d.blocked).length],
+              ["Open handoffs", dependencies.filter((d) => d.blocked).length],
               ["Departments with records", deptCodes.length],
             ].map(([label, value]) => (
               <div key={label} className="rounded-xl border border-border/70 bg-card p-3">
@@ -471,86 +211,53 @@ export function ProjectAnalysisOverview({
               )}
             </div>
           </section>
-          <section className="rounded-xl border border-border/70 bg-card overflow-hidden">
-            <div className="border-b border-border/60 p-3">
-              <h2 className="text-sm font-semibold flex items-center gap-2">
-                <Layers className="size-4" />
-                Dependencies
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                Required input → provider / owner → waiting department → status → next action
-              </p>
-            </div>
-            {!dependencies.length && (
-              <p className="p-4 text-xs text-muted-foreground">
-                No explicit dependency links recorded. This does not mean the project has no
-                blockers.
-              </p>
-            )}
-            {dependencies.map((d) => (
-              <div
-                key={`${d.project}:${d.id}`}
-                className="border-b border-border/40 p-3 text-xs grid gap-2 md:grid-cols-3"
-              >
-                <div>
-                  <p className="font-mono text-primary">
-                    {d.project} · {d.reference}
-                  </p>
-                  <strong>{d.needed}</strong>
-                  <p>
-                    {d.provider} / {d.owner} → {d.waiting}
-                  </p>
-                </div>
-                <div>
-                  <span
-                    className={`rounded border px-2 py-1 ${d.blocked ? "text-amber-600 border-amber-500/30" : "text-emerald-600 border-emerald-500/30"}`}
-                  >
-                    {d.state}
-                  </span>
-                  <p className="mt-2">Dependent record: {d.waitingRecord}</p>
-                  <p>Milestone: {d.milestone}</p>
-                </div>
-                <p>{d.nextAction}</p>
-              </div>
-            ))}
-          </section>
+
           </>}
           <div className="grid gap-3">
             {analyses.map((a) => {
               const departmentCode = projectId !== "all" && analysisLens === "department" ? analysisDepartment : "";
-              const scopedWork = departmentCode ? a.work.filter((record) => (record.fields["department"] || record.area || "").toUpperCase() === departmentCode.toUpperCase()) : a.work;
+              const scopedWork = departmentCode ? a.work.filter((record) => normalizeDepartmentCode(record.fields["department"] || record.area) === normalizeDepartmentCode(departmentCode)) : a.work;
               const scopedTasks = scopedWork.filter((record) => record.type === "Task");
-              const scopedDependencies = departmentCode ? a.dependencies.filter((dependency) => [dependency.provider, dependency.waiting].some((value) => value.toUpperCase() === departmentCode.toUpperCase())) : a.dependencies;
+              const completedTaskCount = scopedTasks.filter((record) => analysisComplete(record.status)).length;
+              const scopedDependencies = departmentCode ? a.dependencies.filter((dependency) => [dependency.provider, dependency.waiting].some((value) => normalizeDepartmentCode(value) === normalizeDepartmentCode(departmentCode))) : a.dependencies;
+              const updates = projectLifecycleUpdates(scopedWork, scopedDependencies);
               const scopedDocuments = departmentCode ? a.documents.filter((document) => document.linkedRecordRefs?.some((reference) => scopedWork.some((record) => record.id === reference))) : a.documents;
+              if (projectId === "all") return <button key={a.project.id} type="button" onClick={() => { setProjectId(a.project.id); setQuery(""); }} className="grid w-full gap-3 rounded-xl border border-border/70 bg-card p-4 text-left transition-colors hover:border-primary/50 hover:bg-muted/20 md:grid-cols-[minmax(0,1fr)_auto_auto] md:items-center">
+                <span className="min-w-0"><span className="block font-mono text-xs text-primary">{a.project.reference}</span><span className="mt-0.5 block truncate text-sm font-semibold">{a.project.title}</span><span className="mt-1 block text-[11px] text-muted-foreground">{a.project.fields["currentStage"] || a.project.fields["lifecycleStage"] || "Stage not recorded"} · {completedTaskCount}/{scopedTasks.length} tasks · {a.documents.length} linked documents</span></span>
+                <span className="rounded border border-border px-2 py-1 text-xs">{a.project.status}</span><span className="inline-flex items-center gap-1 text-xs font-medium text-primary">Open project <ArrowRight className="size-3"/></span>
+              </button>;
               return <article
                 key={a.project.id}
                 className="rounded-xl border border-border/70 bg-card p-4 space-y-3 text-xs"
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="font-mono text-primary">{a.project.reference}</p>
-                    <h2 className="text-sm font-semibold">{a.project.title}</h2>
-                  </div>
-                  <span className="rounded border border-border px-2 py-1">{a.project.status}</span>
-                </div>
-                {a.project.id === sampleProjectId && onOpenSampleRequirements && <Button size="sm" variant="outline" onClick={() => onOpenSampleRequirements(a.project.id)}>Open sample requirements</Button>}
-                {onOpenProject && a.project.id !== sampleProjectId && (
+                {onOpenProject && (
                   <button
                     className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 hover:bg-secondary"
                     onClick={() => onOpenProject(a.project)}
                   >
-                    Open workspace
+                    {canManageWorkflow ? "Manage in Department Work" : "View Department Work"}
                     <ArrowRight className="size-3" />
                   </button>
                 )}
-                <ProjectFlowDiagram key={`${a.project.id}:${departmentCode || "all"}`} fields={a.project.fields} tasks={scopedTasks} departmentCode={departmentCode || undefined}/>
-                <details className="rounded-lg border border-border p-3">
-                  <summary className="cursor-pointer font-semibold">Schedule and task dates</summary>
-                  <div className="mt-3 space-y-3">
-                    <ProjectLifecycleGantt fields={a.project.fields} allowSampleSchedule={Boolean(sampleProjectId)}/>
-                    <ProjectTaskDateTimeline tasks={scopedTasks}/>
+                <ProjectFlowDiagram key={`${a.project.id}:${departmentCode || "all"}`} fields={a.project.fields} tasks={scopedTasks} deliverables={updates.deliverables} documents={scopedDocuments} departmentCode={departmentCode || undefined} onManageWork={canManageWorkflow && onOpenProject ? () => onOpenProject(a.project) : undefined} canCompleteTask={canCompleteTask} onCompleteTask={onCompleteTask} taskAssignment={taskAssignment} taskUpdatePending={taskUpdatePending} taskUpdateError={taskUpdateError}/>
+                <section aria-label="Project quick view" className="grid gap-2 rounded-lg border border-border p-3 sm:grid-cols-2">
+                  <div>
+                    <h3 className="font-semibold">Deliverable status</h3>
+                    <p>{updates.deliverables.filter((record) => analysisComplete(record.status)).length} / {updates.deliverables.length} complete or approved</p>
+                    <ul className="mt-1 space-y-1 text-muted-foreground">
+                      {updates.deliverables.slice(0, 4).map((record) => (
+                        <li key={record.id}>{record.title} · {record.status}</li>
+                      ))}
+                    </ul>
+                    {updates.deliverables.length > 4 && <p className="text-muted-foreground">{updates.deliverables.length - 4} more in the project records</p>}
                   </div>
-                </details>
+                  <div>
+                    <h3 className="font-semibold">Department handoffs</h3>
+                    <p>{updates.handoffs.length} linked · {updates.handoffs.filter((handoff) => handoff.blocked).length} blocked</p>
+                  </div>
+                </section>
+                <ProjectLifecycleGantt fields={a.project.fields} updates={updates}/>
+                <details className="rounded-lg border border-border p-3"><summary className="cursor-pointer font-semibold">Task dates</summary><div className="mt-3"><ProjectTaskDateTimeline tasks={scopedTasks}/></div></details>
                 <p className="text-xs text-muted-foreground">Project task totals cover all departments. Task details follow your department access.</p>
                 <details className="group rounded-lg border border-border/80 bg-muted/20">
                   <summary className="flex cursor-pointer list-none items-center justify-between gap-3 p-3 [&::-webkit-details-marker]:hidden">
@@ -632,7 +339,7 @@ export function ProjectAnalysisOverview({
             })}
           </div>
           {!analyses.length && (
-            <p className="text-sm text-muted-foreground">No permitted projects match this view.</p>
+            <p className="rounded-xl border border-dashed border-border bg-card p-5 text-sm text-muted-foreground">No saved, authorized projects match this view. Project Analysis does not substitute sample projects or lifecycle activity.</p>
           )}
         </>
       )}
@@ -640,20 +347,41 @@ export function ProjectAnalysisOverview({
   );
 }
 
-function ProjectFlowDiagram({ fields, tasks, departmentCode }: { fields: Record<string, string>; tasks: AnalysisRecord[]; departmentCode?: string | undefined }) {
-  const revision = readLifecycleBaseline(fields["lifecycleBaseline"]) ?? defaultLifecycleRevision();
+type WorkflowTaskAssignment = (task: AnalysisRecord) => {
+  value: string;
+  dueDate: string;
+  status: string;
+  revision: string;
+  options: { id: string; name: string }[];
+  onSave: (values: { assigneeId: string; dueDate: string; status: string }) => void;
+} | undefined;
+
+function ProjectFlowDiagram({ fields, tasks, deliverables, documents, departmentCode, onManageWork, canCompleteTask, onCompleteTask, taskAssignment, taskUpdatePending, taskUpdateError }: { fields: Record<string, string>; tasks: AnalysisRecord[]; deliverables: AnalysisRecord[]; documents: AnalysisDocument[]; departmentCode?: string | undefined; onManageWork?: (() => void) | undefined; canCompleteTask?: ((task: AnalysisRecord) => boolean) | undefined; onCompleteTask?: ((task: AnalysisRecord) => void) | undefined; taskAssignment?: WorkflowTaskAssignment | undefined; taskUpdatePending: boolean; taskUpdateError?: string | undefined }) {
+  const savedStageOf = (record: AnalysisRecord) =>
+    record.fields["stageCode"] || record.fields["stage"] || record.fields["lifecycleStage"];
+  const referencesFor = (record: AnalysisRecord) =>
+    documents.filter((document) => document.linkedRecordRefs?.some((ref) => ref === record.id || ref === record.reference));
+  const fileReferences = (record: AnalysisRecord) => {
+    const attached = referencesFor(record);
+    return attached.length > 0 && (
+      <ul aria-label="Linked file references" className="mt-1 space-y-0.5 text-[11px] text-muted-foreground">
+        {attached.map((document) => <li key={document.id}>File reference · {document.title} · {document.type}</li>)}
+      </ul>
+    );
+  };
+  const revision = readLifecycleBaseline(fields["lifecycleBaseline"]);
   const track = getRecordedProjectTrack(fields);
-  const applicableStages = track ? projectLifecycleStages(revision, track, fields["certificationRequired"] === "true") : [];
+  const applicableStages = revision && track ? projectLifecycleStages(revision, track, fields["certificationRequired"] === "true") : [];
   const completed = new Set(recordedCompletedStageCodes(fields["completedStages"]));
   const currentStageCode = fields["currentStage"] || fields["lifecycleStage"] || "";
-  const mappedCurrent = revision.stages.find((stage) => stage.code === currentStageCode)?.phase;
+  const mappedCurrent = revision?.stages.find((stage) => stage.code === currentStageCode)?.phase;
   const savedPhase = fields["companyPhase"];
-  const currentPhase = COMPANY_PHASES.some(([code]) => code === savedPhase) ? savedPhase as CompanyPhase : mappedCurrent;
+  const currentPhase = mappedCurrent || (COMPANY_PHASES.some(([code]) => code === savedPhase) ? savedPhase as CompanyPhase : undefined);
   const phaseOptions = COMPANY_PHASES.map(([code, title]) => {
     const phaseStages = applicableStages.filter((stage) => stage.phase === code);
     const doneCount = phaseStages.filter((stage) => completed.has(stage.code)).length;
     const state = code === currentPhase ? "Current" : !track ? "Not recorded" : !phaseStages.length ? "Not applicable" : doneCount === phaseStages.length ? "Complete" : doneCount ? "In progress" : "Planned";
-    const stageCodes = new Set(revision.stages.filter((stage) => stage.phase === code).map((stage) => stage.code));
+    const stageCodes = new Set((revision?.stages || []).filter((stage) => stage.phase === code).map((stage) => stage.code));
     const phaseTasks = tasks.filter((task) => {
       const stage = task.fields["stageCode"] || task.fields["stage"] || task.fields["lifecycleStage"] || "";
       return stageCodes.has(stage) || stage === code;
@@ -663,44 +391,44 @@ function ProjectFlowDiagram({ fields, tasks, departmentCode }: { fields: Record<
   const [selectedPhase, setSelectedPhase] = useState<CompanyPhase>(currentPhase || phaseOptions[0]?.code || "TG_0");
   const [expanded, setExpanded] = useState(false);
   const [fullScreenDialog, setFullScreenDialog] = useState(false);
-  const [playing, setPlaying] = useState(false);
-  const phaseIndex = COMPANY_PHASES.findIndex(([code]) => code === selectedPhase);
-  useEffect(() => {
-    if (!playing) return;
-    const next = COMPANY_PHASES[phaseIndex + 1];
-    const timer = window.setTimeout(() => {
-      if (next) setSelectedPhase(next[0]);
-      else setPlaying(false);
-    }, 1400);
-    return () => window.clearTimeout(timer);
-  }, [playing, phaseIndex]);
   const selected = phaseOptions.find((phase) => phase.code === selectedPhase) || phaseOptions[0];
   const totalStages = applicableStages.length;
   const completedStages = applicableStages.filter((stage) => completed.has(stage.code)).length;
   const completion = totalStages ? Math.round(completedStages / totalStages * 100) : 0;
+  const currentStage = applicableStages.find((stage) => stage.code === currentStageCode);
+  const phaseDepartments = new Map<string, typeof applicableStages>();
+  for (const stage of selected?.phaseStages ?? []) {
+    const owner = normalizeDepartmentCode(stage.department);
+    if (!owner || (departmentCode && owner !== normalizeDepartmentCode(departmentCode))) continue;
+    const stages = phaseDepartments.get(owner) ?? [];
+    stages.push(stage);
+    phaseDepartments.set(owner, stages);
+  }
+
+  if (!revision || !track) return <section className="rounded-xl border border-dashed border-border bg-muted/10 p-4" aria-label="Project workflow status"><h3 className="text-sm font-semibold">Project workflow</h3><p className="mt-1 text-xs text-muted-foreground">A saved project track and approved lifecycle baseline are required to show actual phase status. No sample lifecycle is substituted.</p></section>;
 
   const flow = (fullScreen: boolean) => <section className="rounded-xl border border-border bg-card p-4" aria-label="Project lifecycle block diagram">
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-      <div><h3 className="font-semibold">Project flow · TG_0 → TG_9</h3><p className="text-[11px] text-muted-foreground">Select a phase to see its tasks.</p></div>
+      <div><h3 className="font-semibold">Project lifecycle status</h3><p className="text-[11px] text-muted-foreground">Select a phase to see its department stages and recorded work.</p></div>
       <div className="text-right"><span className="rounded border border-border/80 px-2 py-1 text-[11px]">{track ? `${completion}% recorded` : "Track not recorded"}</span>{departmentCode && <p className="mt-1 text-[10px] text-muted-foreground">{departmentCode} work view</p>}</div>
     </div>
+    {currentStage && <p className="mb-3 rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-medium text-primary">
+      Current stage · {currentStage.code} · {currentStage.name} · {currentStage.department}
+    </p>}
+    {fields["scenarioScope"] && <p className="mb-2 text-xs text-muted-foreground">{fields["scenarioScope"]}</p>}
     <div className="mb-3 flex flex-wrap gap-2">
-      <Button type="button" size="sm" variant="outline" onClick={() => {
-        if (!playing && phaseIndex === COMPANY_PHASES.length - 1) setSelectedPhase(COMPANY_PHASES[0][0]);
-        setPlaying(!playing);
-      }}>{playing ? "Pause walkthrough" : "Play walkthrough"}</Button>
       {!fullScreen && <DialogTrigger asChild><Button type="button" size="sm" variant="outline">Open workflow</Button></DialogTrigger>}
     </div>
-    <div className={fullScreen ? "grid items-start gap-3 md:grid-cols-[minmax(15rem,22rem)_minmax(0,1fr)]" : "space-y-3"}>
-    <ol aria-label="Lifecycle phases" className={fullScreen ? "grid grid-cols-2 gap-2 md:grid-cols-1" : "grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5"}>
-      {phaseOptions.map((phase, index) => {
+    <div className={fullScreen ? "grid items-start gap-3 md:grid-cols-[minmax(13rem,17rem)_minmax(0,1fr)]" : "space-y-3"}>
+    <ol aria-label="Lifecycle phases" className={fullScreen ? "grid grid-cols-2 gap-1 md:grid-cols-1" : "grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5"}>
+      {phaseOptions.map((phase) => {
         const active = selectedPhase === phase.code;
         const tone = phase.state === "Complete" ? "border-emerald-500/50 bg-emerald-500/5" : phase.state === "Current" ? "border-primary bg-primary/10" : phase.state === "In progress" ? "border-sky-500/50 bg-sky-500/5" : phase.state === "Not applicable" ? "border-border/60 bg-muted/30 text-muted-foreground" : "border-border bg-background";
         return <li key={phase.code}>
-          <button type="button" aria-pressed={active} onClick={() => { setPlaying(false); setSelectedPhase(phase.code); }} className={`h-full min-h-24 w-full rounded-lg border p-3 text-left transition-colors hover:border-primary/60 ${tone} ${active ? "ring-1 ring-primary/40" : ""}`}>
-            <span className="flex items-center justify-between gap-2"><strong className="font-mono text-[11px]">{phase.code.replace("TG_", "TG-")}</strong><span className="text-[10px] tabular-nums text-muted-foreground">{index + 1}/10</span></span>
+          <button type="button" aria-pressed={active} onClick={() => setSelectedPhase(phase.code)} className={`h-full w-full rounded-md border px-2 py-1.5 text-left transition-colors hover:border-primary/60 ${tone} ${active ? "ring-1 ring-primary/40" : ""}`}>
+            <span className="flex items-center justify-between gap-2"><strong className="font-mono text-[11px]">{phase.code.replace("TG_", "TG-")}</strong><span className="text-[10px] tabular-nums text-muted-foreground">{phase.doneCount}/{phase.phaseStages.length} stages</span></span>
             <span className="mt-1 block text-[11px] font-medium leading-snug">{phase.title}</span>
-            <span className="mt-2 flex items-center justify-between gap-2"><span className="text-[10px] font-semibold">{phase.state}</span><span className="text-[10px] text-muted-foreground">{phase.phaseTasks.length} task{phase.phaseTasks.length === 1 ? "" : "s"}</span></span>
+            <span className="mt-1 flex items-center justify-between gap-2"><span className="text-[10px] font-semibold">{phase.state}</span><span className="text-[10px] text-muted-foreground">{phase.phaseTasks.length} task{phase.phaseTasks.length === 1 ? "" : "s"}</span></span>
           </button>
         </li>;
       })}
@@ -708,7 +436,97 @@ function ProjectFlowDiagram({ fields, tasks, departmentCode }: { fields: Record<
     {selected && <div className="mt-3 rounded-lg border border-border/70 bg-muted/20 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold">{selected.code.replace("TG_", "TG-")} · {selected.title}</p><span className="rounded border border-border/80 px-2 py-1 text-[10px]">{selected.state}</span></div>
       <p className="mt-1 text-[10px] text-muted-foreground">{track ? `${selected.doneCount} of ${selected.phaseStages.length} applicable stages recorded complete` : "Pin a track and baseline to calculate phase completion."} · {selected.phaseTasks.length} saved task{selected.phaseTasks.length === 1 ? "" : "s"}{departmentCode ? ` visible for ${departmentCode}` : " visible in this project view"}.</p>
-      {selected.phaseTasks.length ? <ul className="mt-2 space-y-1.5">{(fullScreen ? selected.phaseTasks : selected.phaseTasks.slice(0, 5)).map((task) => <li key={task.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-border/50 pt-1.5"><span className="min-w-0 font-medium">{task.title}</span><span className="shrink-0 text-[10px] text-muted-foreground">{task.status}{task.fields["assignee"] ? ` · ${task.fields["assignee"]}` : ""}</span></li>)}</ul> : <p className="mt-2 rounded border border-dashed border-border/70 px-2 py-1.5 text-[10px] text-muted-foreground">No saved task is explicitly mapped to this phase.</p>}
+      {phaseDepartments.size > 0 && <ul className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3" aria-label="Stage ownership by department">
+        {[...phaseDepartments].map(([owner, stages]) => (
+          <li key={owner} className="rounded-md border border-border bg-background p-2">
+            <h4 className="font-semibold">{owner}</h4>
+            <ul className="mt-1 space-y-1">
+              {stages.map((stage) => {
+                const count = selected.phaseTasks.filter((task) => savedStageOf(task) === stage.code && normalizeDepartmentCode(task.fields["department"] || task.area) === owner).length;
+                const isCurrent = stage.code === currentStageCode;
+                return <li key={stage.code} aria-current={isCurrent ? "step" : undefined} className={isCurrent ? "rounded border border-primary/40 bg-primary/10 px-2 py-1" : "px-2 py-1"}>
+                  <p className="font-medium">{stage.code} · {stage.name}</p>
+                  <p className="text-[10px] text-muted-foreground">{isCurrent ? "Current" : completed.has(stage.code) ? "Complete" : "Pending"} · {count} visible {count === 1 ? "task" : "tasks"}</p>
+                </li>;
+              })}
+            </ul>
+          </li>
+        ))}
+      </ul>}
+      {fullScreen && selected.phaseStages.length > 0 && (
+        <ul className="mt-3 space-y-2" aria-label="Stages and saved tasks">
+          {selected.phaseStages.map((stage) => {
+            const stageTasks = selected.phaseTasks.filter((task) => savedStageOf(task) === stage.code);
+            const stageDeliverables = deliverables.filter((record) => savedStageOf(record) === stage.code);
+            const plannedTasks = fields["testOnly"] === "true"
+              ? stage.tasks.filter((task) => !departmentCode || normalizeDepartmentCode(task.department) === normalizeDepartmentCode(departmentCode))
+              : [];
+            return (
+              <li key={stage.code} className="rounded-md border border-border bg-background p-2">
+                <p className="font-medium">{stage.code} · {stage.name}</p>
+                <p className="text-[10px] text-muted-foreground">{completed.has(stage.code) ? "Complete" : stage.code === currentStageCode ? "Current" : "Pending"}</p>
+                {stageTasks.length === 0 && <p className="mt-1 text-[10px] text-muted-foreground">No saved tasks visible for this stage.</p>}
+                {stageTasks.length === 0 && plannedTasks.length > 0 && <ul className="mt-1 space-y-1 text-[11px] text-muted-foreground" aria-label="Planned sample tasks">
+                  {plannedTasks.map((task) => <li key={task.id}>{task.title} · {task.department} · Planned sample</li>)}
+                </ul>}
+                {stageTasks.length > 0 && <ul className="mt-2 divide-y divide-border rounded-md border border-border">
+                  {stageTasks.map((task) => {
+                    const assignment = taskAssignment?.(task);
+                    return <li key={task.id} className="grid gap-1 px-2 py-1.5 sm:grid-cols-[minmax(0,1fr)_minmax(6rem,auto)_auto] sm:items-start">
+                    <div><span className="font-medium">{task.title}</span>{fileReferences(task)}</div>
+                    {!assignment && <span className="text-muted-foreground"><span className="sr-only">Assignee: </span>{task.fields["assignee"] || "Unassigned"}{task.fields["dueDate"] && ` · Due ${task.fields["dueDate"]}`}</span>}
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className="rounded border border-border px-1.5 py-0.5 text-[10px]"><span className="sr-only">Status: </span>{task.status}</span>
+                      {onCompleteTask && canCompleteTask?.(task) && <Button type="button" size="sm" variant="outline" disabled={taskUpdatePending} onClick={() => onCompleteTask(task)}>Mark complete</Button>}
+                    </div>
+                    {assignment && <form key={assignment.revision} className="col-span-full flex flex-wrap items-end gap-2" onSubmit={(event) => {
+                      event.preventDefault();
+                      const data = new FormData(event.currentTarget);
+                      assignment.onSave({
+                        assigneeId: String(data.get("assigneeId") ?? assignment.value),
+                        dueDate: String(data.get("dueDate") ?? assignment.dueDate),
+                        status: String(data.get("status") ?? assignment.status),
+                      });
+                    }}>
+                      <label className="grid gap-1">Assignee
+                        <select name="assigneeId" className="rounded border border-input bg-background p-1" defaultValue={assignment.value} disabled={taskUpdatePending}>
+                          <option value="" disabled>Unassigned</option>
+                          {assignment.value && !assignment.options.some((option) => option.id === assignment.value) && <option value={assignment.value}>{task.fields["assignee"] || "Current assignee"}</option>}
+                          {assignment.options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+                        </select>
+                      </label>
+                      <label className="grid gap-1">Due date
+                        <input name="dueDate" type="date" className="rounded border border-input bg-background p-1" defaultValue={assignment.dueDate} disabled={taskUpdatePending} />
+                      </label>
+                      <label className="grid gap-1">Status
+                        <select name="status" className="rounded border border-input bg-background p-1" defaultValue={assignment.status} disabled={taskUpdatePending}>
+                          {[...new Set([assignment.status, "Open", "In Progress", "In review", "Complete", "Cancelled"])].map((status) =>
+                            <option key={status} disabled={assignment.status === "In review" && status === "Complete"}>{status}</option>,
+                          )}
+                        </select>
+                      </label>
+                      <Button type="submit" size="sm" disabled={taskUpdatePending}>Save task</Button>
+                    </form>}
+                  </li>})}
+                </ul>}
+                {stageDeliverables.length > 0 && <div className="mt-2 border-t border-border pt-2">
+                  <p className="text-[11px] font-semibold">Stage deliverables</p>
+                  <ul className="mt-1 space-y-1.5">
+                    {stageDeliverables.map((record) => <li key={record.id}>
+                      <span>{record.reference} · {record.title} · {record.status}</span>
+                      {fileReferences(record)}
+                    </li>)}
+                  </ul>
+                </div>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {(fullScreen ? selected.phaseTasks.filter((task) => (task.fields["stageCode"] || task.fields["stage"] || task.fields["lifecycleStage"]) === selected.code) : selected.phaseTasks.slice(0, 5)).map((task) => (
+        <p key={task.id} className="mt-1 border-t border-border/50 pt-1">{task.title} · {task.status}{task.fields["assignee"] ? ` · ${task.fields["assignee"]}` : ""}</p>
+      ))}
+      {!fullScreen && selected.phaseTasks.length === 0 && <p className="mt-2 text-[10px] text-muted-foreground">No saved tasks are visible for this phase.</p>}
     </div>}
     </div>
   </section>;
@@ -716,24 +534,32 @@ function ProjectFlowDiagram({ fields, tasks, departmentCode }: { fields: Record<
   return <Dialog open={expanded} onOpenChange={(open) => {
     setExpanded(open);
     if (!open) setFullScreenDialog(false);
-    setPlaying(false);
   }}>
     {flow(false)}
     {expanded && <DialogContent className={fullScreenDialog
       ? "h-dvh max-h-dvh max-w-none content-start overflow-y-auto rounded-none p-4 sm:rounded-none"
       : "max-h-[80dvh] w-[calc(100%-1.5rem)] max-w-3xl content-start overflow-y-auto p-4"}>
-      <div className="pr-10">
+      <div className="pr-20">
         <DialogTitle>Project workflow</DialogTitle>
-        <DialogDescription>Browse recorded phase status and tasks.</DialogDescription>
+        <DialogDescription>Browse stages and saved work by phase. Use the Gantt for the same lifecycle on a Day or Week timeline.</DialogDescription>
       </div>
-      <div><Button type="button" size="sm" variant="outline" onClick={() => setFullScreenDialog((value) => !value)}>{fullScreenDialog ? "Compact view" : "Full screen"}</Button></div>
+      {onManageWork && <div>
+        <Button type="button" size="sm" variant="outline" onClick={() => {
+          setExpanded(false);
+          onManageWork();
+        }}>Manage department work <ArrowRight aria-hidden="true" /></Button>
+      </div>}
+      {taskUpdateError && <p role="alert" className="text-xs text-destructive">{taskUpdateError}</p>}
+      <Button type="button" size="icon" variant="outline" className="absolute right-13 top-3 size-8 rounded-full" aria-label={fullScreenDialog ? "Compact view" : "Full screen"} title={fullScreenDialog ? "Compact view" : "Full screen"} onClick={() => setFullScreenDialog((value) => !value)}>{fullScreenDialog ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}</Button>
       {flow(true)}
     </DialogContent>}
   </Dialog>;
 }
 
 function ProjectTaskDateTimeline({ tasks }: { tasks: AnalysisRecord[] }) {
-  if (!tasks.length) return null;
+  if (!tasks.length) {
+    return <p className="text-xs text-muted-foreground">No saved tasks are available in this project view for your role.</p>;
+  }
   const { dated, undated } = taskDueDateTimeline(tasks);
   const firstDate = dated[0]?.dueDate ?? "";
   const lastDate = dated.at(-1)?.dueDate ?? "";
@@ -782,54 +608,139 @@ function ProjectTaskDateTimeline({ tasks }: { tasks: AnalysisRecord[] }) {
   );
 }
 
-function ProjectLifecycleGantt({ fields, allowSampleSchedule }: { fields: Record<string, string>; allowSampleSchedule?: boolean }) {
+export function ProjectLifecycleGantt({ fields, workflowStages, updates }: { fields: Record<string, string>; workflowStages?: { code: string; name: string; phase: string; prerequisites: string[]; status: "completed" | "ready" | "in_progress" | "planned" | "not_applicable" }[] | undefined; updates?: ReturnType<typeof projectLifecycleUpdates> }) {
+  const [scale, setScale] = useState<"day" | "week">("week");
   const pinnedBaseline = readLifecycleBaseline(fields["lifecycleBaseline"]);
-  const baseline = pinnedBaseline ?? (allowSampleSchedule ? defaultLifecycleRevision() : undefined);
+  const baseline = pinnedBaseline;
   const track = getRecordedProjectTrack(fields);
   if (!baseline || !track) return <p className="text-xs text-muted-foreground">A lifecycle track and saved schedule are needed to show the Gantt chart.</p>;
   const certification = fields["certificationRequired"] === "true";
-  const stages = projectLifecycleStages(baseline, track, certification);
+  const stages = (workflowStages?.length ? workflowStages : projectLifecycleStages(baseline, track, certification))
+    .filter((stage) => !("status" in stage && stage.status === "not_applicable") &&
+      baseline.stages.some((definition) => definition.code === stage.code));
   if (!stages.length) return null;
   const currentStage = fields["currentStage"] || fields["lifecycleStage"] || "";
   const completed = new Set(recordedCompletedStageCodes(fields["completedStages"]));
   const rows = stages.map((stage) => ({
     stage,
-    duration: getDefaultStageDurationDays(baseline, stage),
+    duration: getDefaultStageDurationDays(baseline, baseline.stages.find(definition => definition.code === stage.code)!),
+    status: "status" in stage ? stage.status : undefined,
   }));
   const currentPosition = rows.findIndex(({ stage }) => stage.code === currentStage);
   const closurePosition = rows.findIndex(({ stage }) => stage.code === "CL_03");
   const stageOrderNeedsReview = currentPosition >= 0 && closurePosition >= 0 && currentPosition > closurePosition;
+  const recordedStageMissing = Boolean(currentStage && !rows.some(({ stage }) => stage.code === currentStage));
   const total = rows.reduce((sum, row) => sum + row.duration, 0);
-  let elapsed = 0;
+  const completeCount = rows.filter(({ stage, status }) => status === "completed" || (!status && completed.has(stage.code))).length;
+  const progress = Math.round((completeCount / rows.length) * 100);
+  let timelineOffset = 0;
+  const phases = COMPANY_PHASES.map(([code, title]) => {
+    const phaseRows = rows.filter(({ stage }) => stage.phase === code);
+    const duration = phaseRows.reduce((sum, row) => sum + row.duration, 0);
+    const offset = timelineOffset;
+    timelineOffset += duration;
+    return { code, title, rows: phaseRows, duration, offset, complete: phaseRows.filter(({ stage, status }) => status === "completed" || (!status && completed.has(stage.code))).length };
+  }).filter(phase => phase.rows.length > 0);
+  const daysPerColumn = scale === "day" ? 1 : 5;
+  const columnWidth = scale === "day" ? 48 : 112;
+  const columns = Math.ceil(total / daysPerColumn);
+  const timelineWidth = columns * columnWidth;
   return (
-    <section className="rounded-xl border border-border bg-card p-4" aria-label="Project lifecycle Gantt chart">
+    <section className="rounded-xl border border-border bg-card p-4 shadow-xs" aria-label="Project lifecycle Gantt chart">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <div><h3 className="font-semibold">Project lifecycle Gantt</h3><p className="text-xs text-muted-foreground">Planned sequence · relative working days · {pinnedBaseline ? baseline.id : "Sample schedule from default stage durations"}</p></div>
-        <div className="flex flex-wrap gap-3 text-[11px] text-muted-foreground"><span><i className="mr-1 inline-block size-2 rounded-sm bg-emerald-500"/>Complete</span><span><i className="mr-1 inline-block size-2 rounded-sm bg-primary"/>Current</span><span><i className="mr-1 inline-block size-2 rounded-sm bg-muted-foreground/40"/>Planned</span></div>
+        <div><h3 className="font-semibold">Project lifecycle Gantt</h3><p className="text-xs text-muted-foreground">{completeCount} of {rows.length} applicable stages complete · {progress}% · relative working days · saved baseline {baseline.id}</p></div>
+        <Dialog>
+          <DialogTrigger asChild><Button type="button" size="sm" variant="outline"><Maximize2 aria-hidden="true" />Full Gantt view</Button></DialogTrigger>
+          <DialogContent className="flex h-[95dvh] w-[98vw] max-w-none flex-col gap-3 overflow-hidden p-4 sm:max-w-none">
+            <DialogTitle>Project lifecycle Gantt</DialogTitle>
+            <DialogDescription>Relative working days from the saved baseline. Each week represents five working days.</DialogDescription>
+            <div className="flex gap-2" aria-label="Timeline scale">
+              <Button size="sm" variant={scale === "day" ? "default" : "outline"} aria-pressed={scale === "day"} onClick={() => setScale("day")}>Day</Button>
+              <Button size="sm" variant={scale === "week" ? "default" : "outline"} aria-pressed={scale === "week"} onClick={() => setScale("week")}>Week</Button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-border" tabIndex={0} aria-label="Scrollable lifecycle timeline">
+              <div style={{ width: timelineWidth + 288 }}>
+                <div className="sticky top-0 z-20 flex border-b border-border bg-card text-xs">
+                  <div className="sticky left-0 z-10 w-72 shrink-0 border-r border-border bg-card p-2 font-semibold">Stage and status</div>
+                  {Array.from({ length: columns }, (_, index) => (
+                    <div key={index} className="shrink-0 border-r border-border px-1 py-2 text-center" style={{ width: columnWidth }}>
+                      {scale === "day" ? `D${index + 1}` : `Week ${index + 1}`}
+                    </div>
+                  ))}
+                </div>
+                {phases.map((phase) => {
+                  let day = phase.offset;
+                  const phaseUpdates = updates?.forStages(new Set(phase.rows.map(({ stage }) => stage.code)));
+                  return <div key={phase.code}>
+                    <div className="border-b border-border bg-muted">
+                      <div className="sticky left-0 w-72 px-3 py-2 text-xs font-semibold">{phase.title}
+                        {phaseUpdates && <p className="font-normal text-muted-foreground">{phaseUpdates.deliverables.filter((record) => analysisComplete(record.status)).length}/{phaseUpdates.deliverables.length} deliverables complete · {phaseUpdates.handoffs.filter((handoff) => handoff.blocked).length}/{phaseUpdates.handoffs.length} handoffs blocked</p>}
+                      </div>
+                    </div>
+                    {phase.rows.map(({ stage, duration, status }) => {
+                      const start = day;
+                      day += duration;
+                      const done = status === "completed" || (!status && completed.has(stage.code));
+                      const current = !done && (status === "in_progress" || stage.code === currentStage);
+                      const ready = !done && !current && (status === "ready" || (!status && stage.prerequisites.every((code) => completed.has(code))));
+                      const label = done ? "Complete" : current ? "Current" : ready ? "Ready next" : "Planned";
+                      const tone = done ? "bg-emerald-500" : current ? "bg-primary" : ready ? "bg-sky-500" : "bg-muted-foreground/40";
+                      return <div key={stage.code} className="flex border-b border-border text-xs">
+                        <div className="sticky left-0 z-10 w-72 shrink-0 border-r border-border bg-card px-3 py-1.5">
+                          <p className="font-medium">{stage.code} · {stage.name}</p>
+                          <p className="text-muted-foreground">{label} · D{start + 1}–D{day}</p>
+                        </div>
+                        <div className="relative flex flex-1 items-center" style={{ backgroundImage: "linear-gradient(to right, var(--border) 1px, transparent 1px)", backgroundSize: `${columnWidth}px 100%` }}>
+                          <span className={`absolute h-3 rounded-sm ${tone}`} style={{ left: start / daysPerColumn * columnWidth, width: duration / daysPerColumn * columnWidth }} aria-hidden="true" />
+                        </div>
+                      </div>;
+                    })}
+                  </div>;
+                })}
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
       </div>
+      <div className="mb-3 h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Gantt lifecycle completion" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><div className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-primary to-primary transition-[width] duration-700 motion-reduce:transition-none" style={{width:`${progress}%`}}/></div>
       {stageOrderNeedsReview && <p role="status" className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">The recorded current stage appears after the closure stage in this project’s pinned sequence. This chart reflects the saved baseline; review the lifecycle mapping if this is not an intentional reopen.</p>}
+      {recordedStageMissing && <p role="status" className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">Recorded stage {currentStage} is not part of the applicable track or pinned baseline, so it is not positioned on this timeline.</p>}
       <div className="overflow-x-auto">
         <div className="min-w-[720px]">
-          <div className="mb-1 grid grid-cols-[230px_minmax(460px,1fr)] gap-3 text-[10px] text-muted-foreground"><span>Applicable lifecycle stages</span><div className="flex justify-between border-b border-border pb-1"><span>Day 1</span><span>Day {Math.max(1,Math.round(total/2))}</span><span>Day {total}</span></div></div>
+          <div className="mb-1 grid grid-cols-[230px_minmax(460px,1fr)] gap-3 text-[10px] text-muted-foreground"><span>Lifecycle phase · stage coverage</span><div className="flex justify-between border-b border-border pb-1"><span>Day 1</span><span>Day {Math.max(1,Math.round(total/2))}</span><span>Day {total}</span></div></div>
           <ol className="space-y-1.5">
-            {rows.map(({ stage, duration }) => {
-              const offset = elapsed;
-              elapsed += duration;
-              const isDone = completed.has(stage.code);
-              const isCurrent = !isDone && stage.code === currentStage;
-              const barTone = isDone ? "bg-emerald-500" : isCurrent ? "bg-primary" : "bg-muted-foreground/40";
-              return <li key={stage.code} className="grid grid-cols-[230px_minmax(460px,1fr)] items-center gap-3 text-xs">
-                <div className="min-w-0"><strong className="font-mono">{stage.code}</strong><span className="ml-2">{stage.name}</span><span className="ml-2 text-muted-foreground">{duration}d</span></div>
-                <div className="relative h-6 rounded-sm bg-muted/50">
-                  <div className={`absolute inset-y-0.5 rounded-sm ${barTone}`} style={{ left: `${offset/total*100}%`, width: `${Math.max(duration/total*100,1.2)}%` }} title={`${stage.code}: planned day ${offset+1}–${offset+duration}`} />
-                  <span className="absolute inset-y-0 flex items-center px-2 text-[10px] font-medium text-foreground">{isDone ? "Complete" : isCurrent ? "Current stage" : "Planned"} · day {offset+1}–{offset+duration}</span>
+            {phases.map((phase) => {
+              const phaseUpdates = updates?.forStages(new Set(phase.rows.map(({ stage }) => stage.code)));
+              let phaseOffset = phase.offset;
+              const hasCurrent = phase.rows.some(({ stage, status }) => (stage.code === currentStage || status === "in_progress") && status !== "completed");
+              const isDone = phase.complete === phase.rows.length;
+              const hasReady = phase.rows.some(({ stage, status }) => status === "ready" || (!status && !completed.has(stage.code) && stage.code !== currentStage && stage.prerequisites.every(prerequisite => completed.has(prerequisite))));
+              const phaseStatus = isDone ? "Complete" : hasCurrent ? "Current" : hasReady ? "Ready next" : "Planned";
+              return <li key={phase.code} className="grid grid-cols-[230px_minmax(460px,1fr)] items-center gap-3 text-xs">
+                <div className="min-w-0"><strong className="block truncate text-[11px] text-foreground">{phase.title}</strong><span className="text-[10px] text-muted-foreground">{phase.complete}/{phase.rows.length} stages · {phase.duration}d · {phaseStatus}</span>
+                  {phaseUpdates && (phaseUpdates.deliverables.length > 0 || phaseUpdates.handoffs.length > 0) && (
+                    <p className="text-[10px] text-muted-foreground">
+                      {phaseUpdates.deliverables.filter((record) => analysisComplete(record.status)).length}/{phaseUpdates.deliverables.length} deliverables complete · {phaseUpdates.handoffs.filter((handoff) => handoff.blocked).length}/{phaseUpdates.handoffs.length} handoffs blocked
+                    </p>
+                  )}
+                </div>
+                <div className="relative h-7 rounded-md bg-muted/40 ring-1 ring-inset ring-border/60">
+                  {phase.rows.map(({ stage, duration, status }) => {
+                    const offset = phaseOffset;
+                    phaseOffset += duration;
+                    const stageDone = status === "completed" || (!status && completed.has(stage.code));
+                    const stageCurrent = !stageDone && (status === "in_progress" || stage.code === currentStage);
+                    const stageReady = !stageDone && !stageCurrent && (status === "ready" || (!status && stage.prerequisites.every(prerequisite => completed.has(prerequisite))));
+                    const tone = stageDone ? "bg-emerald-500" : stageCurrent ? "bg-primary" : stageReady ? "bg-sky-500" : "bg-muted-foreground/40";
+                    return <span key={stage.code} className={`absolute inset-y-1 rounded-sm ${tone} transition-[left,width,background-color] duration-500 motion-reduce:transition-none`} style={{ left: `${offset/total*100}%`, width: `${Math.max(duration/total*100,0.65)}%` }} title={`${stage.code} · ${stage.name} · ${stageDone ? "Complete" : stageCurrent ? "Current" : stageReady ? "Ready" : "Planned"} · days ${offset+1}–${offset+duration}`} />;
+                  })}
                 </div>
               </li>;
             })}
           </ol>
         </div>
       </div>
-      <p className="mt-2 text-[11px] text-muted-foreground">This is a lifecycle plan based on the pinned stage durations, not a saved task due-date schedule. Use Tasks for assigned dates and completion evidence.</p>
+      <p className="mt-2 text-[11px] text-muted-foreground">Planned sequence · relative working days. This is not a saved task due-date schedule.</p>
     </section>
   );
 }

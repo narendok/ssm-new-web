@@ -1,0 +1,335 @@
+import type { AnalysisRecord } from "./project-analysis-data";
+import type { InputSheet } from "./project-inputs";
+import type { traceHardwareRequirements } from "./hardware-requirement-trace";
+import { engineeringValueKey } from "./engineering-value";
+import { engineeringOriginalTypes, firmwareReleaseTypes, type EngineeringOriginal } from "./engineering-originals";
+
+export function blockedTestRequirements(sections: readonly { title: string; rows: string[][] }[]) {
+  const blocked = new Map<string, string>();
+  const testValues = new Map<string, Set<string>>();
+  for (const { title, rows } of sections) {
+    for (const [field = "", value = "", source = ""] of rows) {
+      const master = field.match(/^(INT-\d{4}) · /)?.[1];
+      if (master && (title === "Test Parameters" || title === "Applicable locked master requirements")) {
+        if (!value.trim() || value.startsWith("TBD")) blocked.set(master, "Locked requirement value is missing");
+        const values = testValues.get(master) ?? new Set<string>();
+        values.add(engineeringValueKey(value));
+        testValues.set(master, values);
+      }
+      if (master && title === "Verified reusable PCB evidence" &&
+        /^(Review conflicting locked values:|No documented PCB value for |Review difference:)/.test(value)) {
+        blocked.set(master, "Verified reusable PCB value requires review");
+      }
+      if (!value.startsWith("BLOCKED —")) continue;
+      if (master && title === "Wired interface source comparisons") {
+        blocked.set(master, "Approved wired source requires review");
+      } else {
+        for (const match of source.matchAll(/\b(INT-\d{4}) · Requirements Rev /g)) {
+          if (match[1]) blocked.set(match[1], "Approved engineering source or locked requirement requires review");
+        }
+      }
+    }
+  }
+  for (const [id, values] of testValues) {
+    if (values.size > 1) blocked.set(id, "Multiple locked values require review");
+  }
+  return blocked;
+}
+
+export function approvedTestTolerances(
+  records: readonly AnalysisRecord[],
+  baseline: InputSheet,
+  trace: ReturnType<typeof traceHardwareRequirements>,
+  blockers: ReadonlyMap<string, string> = new Map(),
+) {
+  const selectedTests = new Map(trace.filter(row => !row.missing && row.section === "Test Parameters").map(row => [row.id, row.unit.trim()]));
+  const rowsByMasterId = new Map<string, string[][]>();
+  for (const record of records) {
+    if (!/^(test specification|test limits)$/i.test(record.type.trim()) || !/^(approved|released|frozen)$/i.test(record.status.trim())) continue;
+    const f = record.fields;
+    const [id = "", min, max, unit, condition, revision] = [f["masterId"], f["minimumTolerance"], f["maximumTolerance"], f["toleranceUnit"], f["testCondition"], f["revision"]].map(value => value?.trim() ?? "");
+    if (!min || !max || !unit || selectedTests.get(id) !== unit || !condition || !revision || f["requirementSheetId"] !== baseline.id || f["requirementVersion"] !== String(baseline.version)) continue;
+    if (![min, max].every(value => /^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(value) && Number.isFinite(Number(value))) || Number(min) > Number(max)) continue;
+    const row = [id, `${min} to ${max} ${unit}`, `${record.reference} · Rev ${revision} · ${record.status} · Record ${record.id} · Condition ${condition}`, unit, condition];
+    rowsByMasterId.set(id, [...(rowsByMasterId.get(id) ?? []), row]);
+  }
+  const missingFields = [...rowsByMasterId].flatMap(([id, rows]) => {
+    const reason = blockers.get(id);
+    if (reason) return [`${id} · ${reason} before using approved tolerances`];
+    return rows.length > 1 ? [`${id} · resolve multiple approved tolerance records`] : [];
+  });
+  return {
+    title: "Reviewed test tolerances",
+    rows: [...rowsByMasterId].flatMap(([id, rows]) => blockers.has(id) ? [] : rows),
+    missingFields,
+    withheldRows: [...rowsByMasterId].flatMap(([id, rows]) => {
+      const reason = blockers.get(id);
+      return reason ? rows.map(([, limits, source]) => [id, `BLOCKED — ${reason} · Proposed limit ${limits}`, source ?? ""]) : [];
+    }),
+  };
+}
+
+const fieldRules: Record<string, readonly string[]> = {
+  schematic: [
+    "hardwareRevision", "pinMap", "signalLevels", "powerDomains", "startupSequence", "faultHandling",
+    "nominalSupplyVoltage", "minimumOperatingVoltage", "maximumOperatingVoltage", "batteryNominalVoltage",
+    "digitalInputCount", "digitalInputSignals", "analogInputCount", "pulseInputCount", "outputCount",
+    "modeCurrentBudgets", "analogScaling", "programmingDebugConstraints", "reversePolarityProtection",
+  ],
+  pinout: ["hardwareRevision", "pinMap", "signalLevels", "digitalInputSignals", "fixtureWiring", "loadMap", "harnessCircuitMap", "harnessWireSpecification", "signalDirections", "ncDnpCircuits", "pogoPinMap", "programmingDebugConstraints"],
+  bom: ["hardwareRevision", "partsList", "approvedSubstitutions", "instrumentList", "loadMap"],
+  fixture: ["stationRevision", "jigRevision", "fixtureWiring", "pogoPinMap", "harnessCircuitMap", "harnessWireSpecification", "signalDirections", "ncDnpCircuits", "relayMatrix", "loadMap", "instrumentList", "benchSupplyRating", "currentLimitSetting", "protectionLimits", "esdControls", "emergencyStop", "reversePolarityProtection", "currentFoldback"],
+  firmware: ["firmwareRevision", "firmwareBuildDate", "supportedPcbRevision", "programmingInstructions", "commandProtocol", "testModeEntry", "testModeExit", "expectedResponses", "serialLoggingContract"],
+  calibration: ["calibrationEvidence"],
+  dfmea: ["failSafeDefaults", "faultHandling"],
+};
+
+function sourceKind(type: string): keyof typeof engineeringOriginalTypes | "calibration" | "dfmea" | undefined {
+  const normalized = type.trim().toLowerCase();
+  if (["schematic", "schematic pdf"].includes(normalized)) return "schematic";
+  if (["pinout", "pinout schedule", "connector pinout"].includes(normalized)) return "pinout";
+  if (["bom", "bill of materials"].includes(normalized)) return "bom";
+  if (["fixture drawing", "fixture wiring", "jig wiring", "station wiring"].includes(normalized)) return "fixture";
+  if (firmwareReleaseTypes.includes(normalized)) return "firmware";
+  if (normalized === "station calibration review") return "calibration";
+  if (["dfmea", "design fmea"].includes(normalized)) return "dfmea";
+  return undefined;
+}
+
+function approvedSources(records: readonly AnalysisRecord[]) {
+  return records.flatMap((record) => {
+    const kind = sourceKind(record.type);
+    const revision = (record.fields["revision"] || record.fields["bomRevision"] || record.fields["documentRevision"])?.trim();
+    if (!kind || !revision || !["approved", "released", "frozen"].includes(record.status.trim().toLowerCase())) return [];
+    if (kind === "calibration" && record.area?.toUpperCase() !== "QA") return [];
+    return [{ record, kind, revision }];
+  });
+}
+
+const wiredFields = [
+  {id:"INT-0121",field:"wiredDataRate",kinds:["pinout","firmware"]},
+  {id:"INT-0122",field:"wiredMessageDefinition",kinds:["firmware"]},
+  {id:"INT-0123",field:"wiredTerminationPreference",kinds:["pinout"]},
+];
+
+export function reviewWiredSourceValues(trace: ReturnType<typeof traceHardwareRequirements>, relatedRecords: readonly AnalysisRecord[]) {
+  const sources = approvedSources(relatedRecords);
+  const context = new Set(trace.filter(row=>row.id==="INT-0116"&&!row.missing).map(row=>engineeringValueKey(row.value)));
+  const blockedMasterIds = new Set<string>();
+  const rows = wiredFields.flatMap(({id,field,kinds})=>{
+    const requirements = trace.filter(row=>row.id===id&&!row.missing);
+    if(!requirements.length)return [];
+    const comparable = sources.flatMap(({record,kind,revision})=>{
+      const value = record.fields[field]?.trim();
+      if(!value||!kinds.includes(kind))return [];
+      const interfaceType = record.fields["wiredInterfaceType"]?.trim();
+      return [{value,interfaceType,reference:`${record.reference} · Rev ${revision} · Record ${record.id}`}];
+    });
+    if(!comparable.length)return [];
+    const [first] = requirements;
+    const values = [...new Set(requirements.map(row=>row.value))];
+    const keys = new Set(values.map(engineeringValueKey));
+    const qualified = context.size===1&&comparable.every(source=>source.interfaceType&&context.has(engineeringValueKey(source.interfaceType)));
+    const matches = qualified&&keys.size===1&&comparable.every(source=>keys.has(engineeringValueKey(source.value)));
+    const owners = [...new Set(requirements.map(row=>row.owner||"EHW / FW"))].join(" / ");
+    const references = comparable.map(source=>`${source.reference} · ${source.interfaceType||"Interface not recorded"} · «${source.value}»`);
+    const provenance = [...new Set(requirements.map(row=>row.source)),...references];
+    if(!matches){
+      blockedMasterIds.add(id);
+      provenance.push(`Owner ${owners} · Release review pending`);
+    }
+    const comparison = matches ? "Approved source matches the locked requirement"
+      : !qualified ? "BLOCKED — confirm the same wired interface before comparing values"
+      : `BLOCKED — reconcile approved source with locked ${values.map(value=>`«${value}»`).join(" / ")}`;
+    return [[first!.field,comparison,provenance.join(" · ")]];
+  });
+  return {title:"Wired interface source comparisons",rows,blockedMasterIds,missingFields:[...blockedMasterIds].map(id=>`${id} · reconcile wired interface source`)};
+}
+
+export function engineeringOriginalRecordIds(records: readonly AnalysisRecord[], includeFirmware: boolean) {
+  return approvedSources(records).filter(source => Object.hasOwn(engineeringOriginalTypes, source.kind) &&
+    (includeFirmware || source.kind !== "firmware")).map(source => source.record.id).sort();
+}
+
+export function mergeApprovedEngineeringSources<T extends {
+  sections: { title: string; rows: string[][] }[];
+  missingFields: string[];
+  completionPercentage: number;
+}>(draft: T, relatedRecords: readonly AnalysisRecord[], asOf = new Date().toISOString().slice(0, 10), linkedOriginals?: readonly EngineeringOriginal[]): T {
+  const sources = approvedSources(relatedRecords);
+  if (!sources.length) return draft;
+  const missing = new Set(draft.missingFields);
+  const total = draft.sections.reduce((count, section) => count + section.rows.length, 0);
+  const describe = (source: typeof sources[number]) => {
+    const date = (source.record.fields["issueDate"] || source.record.fields["documentDate"] || source.record.fields["firmwareBuildDate"])?.trim();
+    return `${source.record.reference} · Rev ${source.revision} · ${source.record.status}${date ? ` · Source date ${date}` : ""} · Record ${source.record.id}`;
+  };
+  const fixtures = sources.filter(source => source.kind === "fixture");
+  const calibrationSources = new Map<string, string>();
+  if (fixtures.length === 1) {
+    const fixture = fixtures[0]!;
+    for (const review of sources.filter(source => source.kind === "calibration")) {
+      const fields = review.record.fields;
+      const expiry = fields["calibrationValidThrough"]?.trim() ?? "";
+      if (fields["fixtureReference"]?.trim() !== fixture.record.reference || fields["fixtureRevision"]?.trim() !== fixture.revision ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(expiry) || expiry < asOf || !fields["calibrationEvidence"]?.trim()) continue;
+      const parsed = new Date(`${expiry}T00:00:00Z`);
+      if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== expiry) continue;
+      calibrationSources.set(review.record.id, `${describe(fixture)} · Valid through ${expiry} UTC`);
+    }
+  }
+  const usableSources = sources.filter(source => source.kind !== "calibration" || calibrationSources.has(source.record.id));
+  const inventoryBlockers: string[] = [];
+  const inventory = linkedOriginals ? usableSources.flatMap(source => {
+    if (source.kind === "firmware" || source.kind === "calibration" || source.kind === "dfmea") return [];
+    const types: readonly string[] = engineeringOriginalTypes[source.kind];
+    const attached = linkedOriginals.filter(file => file.recordId === source.record.id && types.includes(file.documentType));
+    const exact = attached.filter(file => file.revision === source.revision);
+    const file = exact.length === 1 ? exact[0] : undefined;
+    const label = `Original · ${source.record.reference}`;
+    const describeFile = (item: EngineeringOriginal) => `${item.name} · File ${item.fileId} · Document ${item.documentId} · Rev ${item.revision}`;
+    if (file?.verified && /^[a-f0-9]{64}$/i.test(file.checksum)) {
+      return [[label, `${file.name} · Verified original`, `${describe(source)} · ${describeFile(file)} · SHA-256 ${file.checksum}`]];
+    }
+    const problem = exact.length > 1 ? "Multiple originals at the approved revision"
+      : file ? "Exact original has no valid stored-byte receipt" : "No controlled original at the approved revision";
+    const owner = source.kind === "fixture" ? "EHW / EMF" : "EHW";
+    inventoryBlockers.push(label);
+    return [[label, `BLOCKED — ${problem}`, [describe(source), ...attached.map(describeFile), `Owner ${owner} · Release review pending`].join(" · ")]];
+  }) : [];
+  const firmware = usableSources.filter(source => source.kind === "firmware");
+  const release = firmware.length === 1 ? firmware[0] : undefined;
+  const originals = release ? (linkedOriginals ?? []).filter(file => file.recordId === release.record.id && file.revision === release.revision && file.documentType === "Firmware binary") : [];
+  const original = originals.length === 1 ? originals[0] : undefined;
+  const declared = release?.record.fields["firmwareChecksum"]?.trim().toLowerCase();
+  const identity = original ? `${original.name} · File ${original.fileId} · Document ${original.documentId} · Rev ${original.revision}` : "";
+  const firmwareEvidence = [firmware.map(describe).join(" | "), identity].filter(Boolean).join(" · ");
+  const firmwareProblem = firmware.length > 1 ? "Confirm the intended approved firmware release"
+    : originals.length > 1 ? "Resolve multiple binaries at the approved release revision"
+    : !original?.verified ? "Verify the original binary at the approved release revision"
+    : !declared || !/^[a-f0-9]{64}$/.test(declared) ? "Record the release's declared SHA-256"
+    : original.checksum.toLowerCase() !== declared ? `Declared SHA-256 ${declared} differs from verified SHA-256 ${original.checksum}` : "";
+  const sections = draft.sections.map(section => ({
+    ...section,
+    rows: section.rows.map(row => {
+      const [field = ""] = row;
+      if ((field === "firmwareOriginal" || field === "firmwareChecksum") && firmware.length) {
+        if (firmwareProblem) {
+          missing.add(field);
+          return [field, `BLOCKED — ${firmwareProblem}`, firmwareEvidence];
+        }
+        missing.delete(field);
+        return [field, field === "firmwareOriginal" ? original!.name : declared!, `${firmwareEvidence} · SHA-256 ${declared} · Verified original`];
+      }
+      const found = usableSources.flatMap(source => {
+        const value = fieldRules[source.kind]?.includes(field) ? source.record.fields[field]?.trim() : undefined;
+        if (!value) return [];
+        const calibration = calibrationSources.get(source.record.id);
+        return [{ value, reference: calibration ? `${describe(source)} · Fixture ${calibration}` : describe(source) }];
+      });
+      const first = found[0];
+      if (!first) return row;
+      const references = found.map(source => source.reference).join(" | ");
+      if (!found.every(source => engineeringValueKey(source.value) === engineeringValueKey(first.value))) {
+        missing.add(field);
+        return [field, `BLOCKED — source values differ: ${[...new Set(found.map(source => source.value))].join(" / ")}`, references];
+      }
+      missing.delete(field);
+      return [field, first.value, references];
+    }),
+  }));
+  return {
+    ...draft,
+    completionPercentage: total ? Math.round((total - missing.size) / total * 100) : 0,
+    missingFields: [...missing, ...inventoryBlockers],
+    sections: [...sections, {
+      title: "Approved engineering sources",
+      rows: usableSources.map(source => [source.kind.toUpperCase(), source.record.title, describe(source)]),
+    }, ...(inventory.length ? [{ title: "Engineering original file review", rows:inventory }] : [])],
+  };
+}
+
+const ownerDraftFields: Readonly<Record<string, string>> = {
+  interfaceOwners: "Interface owners",
+  procedureReference: "Procedure reference",
+  prePowerChecks: "Pre-power review notes",
+  safeShutdown: "Safe shutdown review notes",
+  jumperRestoration: "Jumper restoration review notes",
+  eolSetup: "EOL setup notes",
+  measurementMethod: "Proposed measurement method",
+  handoffOwner: "Handoff owner",
+  unitEvidenceReviewNotes: "Evidence review preparation notes",
+  changeImpact: "Change impact notes",
+};
+
+export type HardwareOwnerInput = { value: string; reference: string };
+const ownerPrefix = "Owner draft input · ";
+const ownerSuffix = " · Verification pending";
+
+export function readHardwareOwnerInputs(sections: readonly { rows: string[][] }[]) {
+  return Object.fromEntries(sections.flatMap(section => section.rows.flatMap(([field, value, source]) =>
+    field && value && Object.hasOwn(ownerDraftFields, field) && source?.startsWith(ownerPrefix) && source.endsWith(ownerSuffix)
+      ? [[field, { value, reference: source.slice(ownerPrefix.length, -ownerSuffix.length) }]] : [],
+  ))) as Record<string, HardwareOwnerInput>;
+}
+
+export function editableHardwareDraftFields(draft: { sections: { rows: string[][] }[]; missingFields: string[] }) {
+  const missing = new Set(draft.missingFields);
+  return [...new Set(draft.sections.flatMap(section => section.rows.flatMap(([field, value, source]) =>
+    field && Object.hasOwn(ownerDraftFields, field) && missing.has(field) && source === "No source provided" && value?.startsWith("TBD")
+      ? [field] : [],
+  )))].map(field => ({ field, label: ownerDraftFields[field]! }));
+}
+
+export function applyHardwareOwnerInputs<T extends {
+  sections: { title: string; rows: string[][] }[];
+  missingFields: string[];
+}>(draft: T, inputs: Readonly<Record<string, HardwareOwnerInput>>): T {
+  const editable = new Set(editableHardwareDraftFields(draft).map(({ field }) => field));
+  return {
+    ...draft,
+    sections: draft.sections.map(section => ({
+      ...section,
+      rows: section.rows.map(row => {
+        const [field = ""] = row;
+        const input = inputs[field];
+        if (!editable.has(field) || !input?.value.trim() || !input.reference.trim()) return row;
+        return [field, input.value.trim(), `${ownerPrefix}${input.reference.trim()}${ownerSuffix}`];
+      }),
+    })),
+  };
+}
+
+const verificationOwners: Readonly<Record<string, string>> = {
+  firmwareRevision: "FW", protocolDefinitions: "FW", commandProtocol: "FW", timingConstraints: "FW / EHW",
+  firmwareBuildDate: "FW", firmwareOriginal: "FW", firmwareChecksum: "FW", supportedPcbRevision: "FW / EHW", programmingInstructions: "FW",
+  testModeEntry: "FW / QA", testModeExit: "FW / QA", expectedResponses: "FW", serialLoggingContract: "FW / QA",
+  fixtureWiring: "EHW / EMF", stationRevision: "EMF", jigRevision: "EMF", instrumentList: "EMF / QA",
+  calibrationEvidence: "QA", measurementMethod: "QA / EHW", acceptanceCriteria: "QA / EHW",
+  harnessWireSpecification: "EHW / EMF", signalDirections: "EHW / EMF", ncDnpCircuits: "EHW / EMF",
+  serialNumber: "EMF", operator: "EMF", testDate: "EMF", testRunReference: "EMF / QA",
+  recordedResults: "EMF / QA", testEvidence: "EMF / QA", originalFailedRun: "QA", ncrReference: "QA",
+  rootCause: "QA / EHW", retestRun: "EMF / QA", reviewEvidence: "QA", disposition: "QA",
+  dispatchReference: "EMF / QA", approvalEvidence: "QA", unitEvidenceReviewNotes: "QA",
+  pcbSerialNumber: "EMF", rawTestLogs: "EMF / QA", waveformEvidence: "EMF / QA",
+  shippingConfiguration: "EMF / QA", overrideRemovalEvidence: "EMF / QA",
+};
+
+export function annotateHardwareDraftBlockers<T extends {
+  sections: { title: string; rows: string[][] }[];
+  missingFields: string[];
+}>(draft: T): T {
+  const blockers = new Set(draft.missingFields);
+  return {
+    ...draft,
+    sections: draft.sections.map(section => ({
+      ...section,
+      rows: section.rows.map(row => {
+        const [field = "", value = "", source = ""] = row;
+        if (!blockers.has(field) || /^INT-\d{4} · /.test(field) || source.startsWith(ownerPrefix) || source.endsWith(" · Release review pending")) return row;
+        const owner = verificationOwners[field] ?? "EHW";
+        return [field, value, `${source || "No source provided"} · Owner ${owner} · Release review pending`];
+      }),
+    })),
+  };
+}

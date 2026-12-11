@@ -1156,6 +1156,12 @@ function SharedOperationalWorkspaceContent({
           onRejectApproval={(id, reason) => decide(id, "rejected", reason)}
           onReturnApproval={(id, reason) => decide(id, "returned", reason)}
           team={team}
+          stageTaskAssignees={(id) => {
+            const task = data.tasks.find((entry) => entry.id === id);
+            if (!task || !["admin", "department_lead"].includes(actor.role) || !hasPermission(task.department_id, "tasks:assign")) return undefined;
+            const department = data.departments.find((entry) => entry.id === task.department_id);
+            return team.filter((member) => member.id && memberHasDepartmentScope(department, configuredRoles, member.id));
+          }}
           projectScope={scope}
           recordTypeFilter={recordTypeFilter}
           onClearRecordTypeFilter={onClearRecordTypeFilter}

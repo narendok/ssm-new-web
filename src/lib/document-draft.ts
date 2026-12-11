@@ -5,7 +5,7 @@ export type DraftSource = {
   attachments?: AttachmentMeta[] | undefined;
 };
 
-const wordDraftTypes = new Set(["SOR", "REVIEW", "QUO", "PRS", "EHW-PRS", "SOP", "WI", "BRINGUP-SOP", "BRINGUP", "HSI", "EOL", "CAL", "GRN", "EWAY", "AUDIT", "RISK"]);
+const wordDraftTypes = new Set(["SOR", "REVIEW", "QUO", "PRS", "EHW-PRS", "SOP", "WI", "BRINGUP-SOP", "BRINGUP", "HSI", "STATION-WIRING", "UNIT-EVIDENCE", "EOL", "CAL", "GRN", "EWAY", "AUDIT", "RISK", "TECH-CRS", "TECH-CLR", "TECH-PRS", "TECH-TRG", "DVP-PLAN", "PROJECT-AUDIT", "PROJECT-DEPENDENCIES", "PROJECT-SCHEDULE", "PROJECT-ASSET-COST", "PROJECT-BUDGET-VARIANCE"]);
 
 export function supportsDraftDocx(type: string | undefined) {
   return !!type && wordDraftTypes.has(type);
@@ -37,6 +37,7 @@ export type PersistedDocumentDraftSnapshot = {
   completionPercentage: number;
   missingFields: string[];
   sections: { title: string; rows: string[][] }[];
+  priorDraft?: { documentId: string; reference: string };
   requirementBaseline?: {
     sheetId: string;
     sourceRecordId: string;
@@ -65,9 +66,20 @@ export const CATALOGUE_FAMILY_MAP: Record<string, string> = {
   PDI: "D23", "8D": "D25", NCR: "D25", INV: "D26", SKILL: "D27",
   SOP: "D01", WI: "D01", "BRINGUP-SOP": "D01", BRINGUP: "D13", HSI: "D09",
   EOL: "D23", CAL: "D31", GRN: "D01", EWAY: "D01", AUDIT: "D32", RISK: "D30",
+  "BRINGUP-MATRIX": "D13", "STATION-WIRING": "D09", "UNIT-EVIDENCE": "D25",
 };
 
 export const DOCUMENT_FORMATS: Record<string, Section[]> = {
+  "PROJECT-AUDIT": [],
+  "PROJECT-DEPENDENCIES": [],
+  "PROJECT-SCHEDULE": [],
+  "PROJECT-ASSET-COST": [],
+  "PROJECT-BUDGET-VARIANCE": [],
+  "TECH-CRS": [{ title: "Customer scope and exclusions", fields: ["scope", "assumptions", "exclusions"] }],
+  "TECH-CLR": [],
+  "TECH-PRS": [{ title: "Product scope and verification", fields: ["scope", "useCases", "verificationMethod"] }],
+  "TECH-TRG": [{ title: "Functional targets and variants", fields: ["operatingModes", "variantDeltas", "verificationLinks"] }],
+  "DVP-PLAN": [{ title: "Verification planning", fields: ["testMethod", "samplePlan", "equipmentPlan", "plannedCriteria"] }],
   SOP: [
     { title: "Procedure scope and responsibility", fields: ["purpose", "scope", "owner", "responsibilities", "applicableReferences"] },
     { title: "Controlled procedure", fields: ["prerequisites", "safetyControls", "procedureSteps", "acceptanceCriteria", "requiredRecords", "reviewEvidence"] },
@@ -84,9 +96,26 @@ export const DOCUMENT_FORMATS: Record<string, Section[]> = {
     { title: "Bring-up configuration", fields: ["boardRevision", "serialNumber", "procedureReference", "operator", "testDate", "equipmentCalibration"] },
     { title: "Recorded observations and disposition", fields: ["prePowerObservations", "supplySettings", "measuredRails", "measuredCurrent", "clockObservations", "anomalies", "testEvidence", "disposition", "reviewEvidence"] },
   ],
+  "BRINGUP-MATRIX": [
+    { title: "Procedure", fields: ["procedureReference", "operatorSequence", "prePowerChecks", "stopConditions", "safeShutdown", "jumperRestoration"] },
+    { title: "EOL Setup", fields: ["stationRevision", "instrumentList", "calibrationEvidence", "eolSetup", "benchSupplyRating", "currentLimitSetting", "esdControls", "nominalSupplyVoltage", "minimumOperatingVoltage", "maximumOperatingVoltage"] },
+    { title: "Test Parameters", fields: ["testLimits", "measurementMethod", "acceptanceCriteria"] },
+    { title: "Jig Connection Map", fields: ["pinMap", "fixtureWiring", "loadMap", "digitalInputSignals", "harnessCircuitMap", "harnessWireSpecification", "signalDirections", "ncDnpCircuits"] },
+    { title: "Firmware and Jig Handoff", fields: ["firmwareRevision", "firmwareBuildDate", "firmwareOriginal", "firmwareChecksum", "supportedPcbRevision", "jigRevision", "programmingInstructions", "commandProtocol", "testModeEntry", "testModeExit", "expectedResponses", "serialLoggingContract", "handoffOwner"] },
+  ],
+  "STATION-WIRING": [
+    { title: "Station and fixture interconnect", fields: ["stationRevision", "jigRevision", "fixtureWiring", "pinMap", "pogoPinMap", "harnessCircuitMap", "harnessWireSpecification", "signalDirections", "ncDnpCircuits", "relayMatrix", "loadMap", "partsList", "approvedSubstitutions"] },
+    { title: "Instrumentation and protection", fields: ["instrumentList", "calibrationEvidence", "benchSupplyRating", "currentLimitSetting", "protectionLimits", "emergencyStop", "reversePolarityProtection", "currentFoldback", "safeShutdown", "nominalSupplyVoltage", "minimumOperatingVoltage", "maximumOperatingVoltage"] },
+  ],
+  "UNIT-EVIDENCE": [
+    { title: "Unit test record", fields: ["serialNumber", "pcbSerialNumber", "operator", "testDate", "testRunReference", "recordedResults", "testEvidence", "rawTestLogs", "waveformEvidence"] },
+    { title: "NCR and retest", fields: ["originalFailedRun", "ncrReference", "rootCause", "retestRun", "reviewEvidence"] },
+    { title: "Dispatch sign-off", fields: ["shippingConfiguration", "overrideRemovalEvidence", "disposition", "dispatchReference", "approvalEvidence"] },
+    { title: "Review preparation", fields: ["unitEvidenceReviewNotes"] },
+  ],
   HSI: [
-    { title: "Interface baseline", fields: ["hardwareRevision", "firmwareRevision", "interfaceOwners", "pinMap", "signalLevels", "powerDomains"] },
-    { title: "Protocol and verification", fields: ["protocolDefinitions", "timingConstraints", "startupSequence", "faultHandling", "acceptanceCriteria", "verificationLinks", "changeImpact"] },
+    { title: "Interface baseline", fields: ["hardwareRevision", "firmwareRevision", "interfaceOwners", "pinMap", "signalLevels", "powerDomains", "nominalSupplyVoltage", "minimumOperatingVoltage", "maximumOperatingVoltage", "batteryNominalVoltage", "requiredBackupDuration", "digitalInputCount", "digitalInputSignals", "analogInputCount", "pulseInputCount", "outputCount"] },
+    { title: "Protocol and verification", fields: ["protocolDefinitions", "timingConstraints", "startupSequence", "modeCurrentBudgets", "analogScaling", "failSafeDefaults", "programmingDebugConstraints", "faultHandling", "acceptanceCriteria", "verificationLinks", "changeImpact", "maximumWakeLatency"] },
   ],
   EOL: [
     { title: "Production test configuration", fields: ["batch", "serialRange", "hardwareRevision", "firmwareRevision", "testRig", "procedureReference", "calibrationEvidence"] },
@@ -253,13 +282,20 @@ export const CLIENT_DELIVERABLE_TYPES = new Set(["QUO", "NDA", "PDI", "PSW", "IN
 
 /** Explicit aliases are compatibility inputs; arbitrary substrings never select a template. */
 export const DOCUMENT_TEMPLATE_VERSION = "2026-11-15.1";
+const revisedHardwareTemplates = new Set(["HSI", "BRINGUP-MATRIX", "STATION-WIRING", "UNIT-EVIDENCE"]);
+
+function documentTemplateVersion(type: string | undefined) {
+  if (type === "BRINGUP-MATRIX") return "2026-12-11.7";
+  if (type === "UNIT-EVIDENCE") return "2026-12-11.7";
+  return type && revisedHardwareTemplates.has(type) ? "2026-12-11.6" : DOCUMENT_TEMPLATE_VERSION;
+}
 
 export const DOCUMENT_TEMPLATE_REGISTRY = Object.fromEntries(
   Object.keys(DOCUMENT_FORMATS).map((type) => [
     type,
     {
       type,
-      version: DOCUMENT_TEMPLATE_VERSION,
+      version: documentTemplateVersion(type),
       classification: CLIENT_DELIVERABLE_TYPES.has(type) ? "Client deliverable" : "Internal engineering document",
       releaseStatus: "Unissued",
       reviewRequired: true,
@@ -336,6 +372,7 @@ export function buildDocumentDraft(
   explicitType?: string
 ) {
   const type = draftType(title, id, explicitType);
+  const templateVersion = documentTemplateVersion(type);
   const sections = type ? DOCUMENT_FORMATS[type] : undefined;
   const isClient = type ? CLIENT_DELIVERABLE_TYPES.has(type) : false;
   const catalogueFamilyId = type ? (CATALOGUE_FAMILY_MAP[type] ?? null) : null;
@@ -352,7 +389,7 @@ export function buildDocumentDraft(
 
   return {
     type,
-    templateVersion: DOCUMENT_TEMPLATE_VERSION,
+    templateVersion,
     catalogueFamilyId,
     isClientDeliverable: isClient,
     completionPercentage,
@@ -360,7 +397,7 @@ export function buildDocumentDraft(
     attachments: source?.attachments ?? [],
     snapshot: {
       templateType: type ?? null,
-      templateVersion: DOCUMENT_TEMPLATE_VERSION,
+      templateVersion,
       catalogueFamilyId,
       source: source ? { ...source, fields: { ...source.fields }, attachments: source.attachments ? [...source.attachments] : [] } : null,
       project: project ? { ...project, fields: { ...project.fields } } : null,

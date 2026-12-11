@@ -1,5 +1,7 @@
 # SSM One Web Implementation Plan
 
+Start with the [Project Lifecycle Roadmap](docs/PROJECT_LIFECYCLE_ROADMAP.md) for the short view of tracks, workflow and remaining verification. This plan retains the implementation and test detail.
+
 **Updated:** 6 December 2026
 **Status:** Active web subplan. The cross-platform master plan is the authority for shared product, lifecycle and governance decisions. This document contains only the web delivery approach and acceptance checks.
 
@@ -1922,3 +1924,11 @@ The compact all-project Analysis page now renders a selectable TG_0–TG_9 phase
 Verification: the live localhost browser-local PUR sample showed the overall 3-project board, a filtered project map, and the **My department · PUR** lens; phase selection and displayed PUR scope were visible. Dark and light themes were both inspected. The production build passed client, SSR and Cloudflare/Nitro output; existing Vite path-plugin, deprecated `inputValidator`, and large-chunk warnings remain. No business record, approval, stage, migration, or Production data was changed.
 
 Boundary: the preview HTML’s `System Block Diagram` example contains fixed sample engineering values and is not linked to a project’s approved architecture source. Those values were not copied into live Analysis. This implementation is the lifecycle/workflow block map; a project-specific electrical/system architecture diagram still requires an approved project-linked diagram or structured architecture source in the shared response contract.
+
+## Project Track samples and workflow editing
+
+- Keep one labelled sample for each configured track: hardware only, firmware only, software only, hardware plus firmware, firmware plus software on existing hardware, full stack, and catalog deployment. Add separate existing-hardware samples for in-house reuse and third-party ready-made hardware. State what is new, what is reused, and what evidence is required to accept the reused platform.
+- For each applicable stage, show the configured task definition and responsible department as planned work until that stage is activated. Saved tasks show actual assignee and status. Attach deliverables and file references using their saved stage or record links.
+- Keep Project Analysis, Workflow and Gantt on the same project selection. Use Workflow for phase, stage and task details and the Gantt for timeline and progress.
+- The authenticated administrator or department lead can open the project's Department Work from Workflow. Continue through the existing server-authorized task assignment and status actions, deliverable editing, and stage review. A stage requires its reviewed completion separately from task completion.
+- Acceptance in isolated Shared TEST: verify every configured track, the two existing-hardware sources, and representative attachments. For each editable example, verify the owning lead can assign and update work, the receiving department sees the permitted result after reload, and an unrelated role cannot write it. Confirm the same saved progress in Quick View and Day/Week Gantt.

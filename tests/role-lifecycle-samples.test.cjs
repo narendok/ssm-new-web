@@ -52,12 +52,24 @@ test('updated pack uses seven pinned track checkpoints and genuinely pre-project
   assert.ok(pack.enquiries.filter(e=>e.customerId).every(e=>pack.customers.some(c=>c.id===e.customerId&&c.code===e.customerCode)),"client enquiries and projects use the same canonical customer master");
   assert.equal(new Set(pack.records.map(r=>r.id)).size,pack.records.length);
   assert.equal(new Set(pack.records.map(r=>r.reference)).size,pack.records.length);
-  const tasks=pack.records.filter(r=>r.type==='Task'&&r.fields.projectId);
+  const tasks=pack.records.filter(r=>r.type==='Task'&&r.fields.projectId&&r.fields.workflowKind!=='operational');
   assert.equal(tasks.length,7*first.tasks.length);
   assert.ok(tasks.every(t=>t.fields.stageCode==='CM_01'));
   assert.equal(tasks.filter(t=>t.fields.assignee==='Fictional EHW lead'&&t.title.includes('Configured current intake task')).length,7);
   assert.ok(pack.records.filter(r=>r.type==='Project').every(p=>JSON.parse(p.fields.lifecycleBaseline).id===revision.id&&p.fields.completedStages==='[]'&&p.fields.syntheticHistory));
-  assert.equal(pack.records.filter(r=>r.fields.workflowKind==='operational').length,12);
+  assert.equal(pack.records.filter(r=>r.fields.workflowKind==='operational'&&!r.fields.projectId).length,12);
+  const handoffProject=projects.find(p=>p.fields.projectTrack==='hardware_firmware');
+  const {projectAnalysis}=load('project-analysis-data');
+  const [handoff]=projectAnalysis(handoffProject,pack.records,[]).dependencies;
+  assert.equal(handoff.provider,'EHW');
+  assert.equal(handoff.waiting,'FW');
+  assert.equal(handoff.blocked,true);
+  const approvedRecords=pack.records.map(record=>
+    record.reference===handoff.reference?{...record,status:'Approved'}:record
+  );
+  const [readyHandoff]=projectAnalysis(handoffProject,approvedRecords,[]).dependencies;
+  assert.equal(readyHandoff.blocked,false);
+  assert.equal(readyHandoff.waitingRecord,handoff.waitingRecord);
   assert.ok(pack.manifest.checkpoints.every(c=>c.applicableStages>0&&c.plannedTasks>=first.tasks.length));
   const replay=buildRoleLifecyclePack(revision,departments,'2026-11-11T12:00:00Z');
   assert.deepEqual(pack.manifest.records,replay.manifest.records);

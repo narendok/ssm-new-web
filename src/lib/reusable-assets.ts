@@ -1,3 +1,5 @@
+import { engineeringValueKey } from "./engineering-value";
+
 export type ReusableAssetRevision = {
   id: string;
   familyId: string;
@@ -10,6 +12,7 @@ export type ReusableAssetRevision = {
   documentRevision: string;
   inventoryItemId: string;
   compatibility: string;
+  masterParameters?: Record<string, string>;
   parentRevisionId: string;
   status: "Draft";
   createdAt: string;
@@ -23,6 +26,21 @@ export type ProjectAssetUse = {
   createdAt: string;
   createdBy: string;
 };
+
+export function compareReusableParameters(requirements: Readonly<Record<string, string | readonly string[]>>, recorded: unknown) {
+  const capabilities = recorded && typeof recorded === "object" && !Array.isArray(recorded)
+    ? recorded as Record<string, unknown> : {};
+  return Object.entries(requirements).map(([id, requirement]) => {
+    const values = typeof requirement === "string" ? [requirement] : requirement;
+    const required = [...new Set(values.map(value => value.trim()))].join(" / ");
+    const value = capabilities[id];
+    const declared = typeof value === "string" ? value.trim() : "";
+    const keys = new Set(values.map(engineeringValueKey));
+    const state = keys.size > 1 ? "Review conflicting requirements" : !declared ? "No evidence" : declared === required ? "Exact match"
+      : keys.has(engineeringValueKey(declared)) ? "Equivalent value" : "Review difference";
+    return { id, required, declared, state };
+  });
+}
 
 export type ReusableDesignAssetKind = ReusableAssetRevision["kind"];
 

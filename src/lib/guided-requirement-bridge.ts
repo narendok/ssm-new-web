@@ -13,7 +13,7 @@ const AUTO_MAPPED_KEYS = new Set([
   "voltageSystem", "has4G", "has2G", "targetCountries", "targetCountry", "simType", "gnssOption",
   "hasCAN", "pins", "hasRS485", "hasRS232", "ipRating", "dimL", "dimW", "dimH", "batteryType",
   "tempRange", "protoBatch", "pilotBatch", "sopAnnual", "vehicle", "installLoc", "mountScheme",
-  "powerQuality", "enclosurePreset", "connectorOption", "custConnectorPN", "saltSpray", "customRequirements",
+  "powerQuality", "enclosurePreset", "connectorOption", "custConnectorPN", "saltSpray", "customRequirements", "masterRequirements", "masterRequirementsOnly",
 ]);
 
 function displayValue(value: unknown): string {
@@ -74,6 +74,16 @@ export function guidedConfigurationToDraft(state: Record<string, unknown>): Guid
     quantity: `Prototype: ${text(state["protoBatch"])}; pilot: ${text(state["pilotBatch"])}; annual production: ${text(state["sopAnnual"])}`,
     use_case: `Vehicle: ${text(state["vehicle"])}; installation: ${text(state["installLoc"])}; mounting: ${text(state["mountScheme"])}; power profile: ${text(state["powerQuality"])}`,
   };
+  const master = state["masterRequirements"];
+  const masterOnly = state["masterRequirementsOnly"] === true;
+  if (masterOnly) {
+    for (const id of Object.keys(values)) delete values[id];
+  }
+  if (master && typeof master === "object" && !Array.isArray(master)) {
+    for (const [id, value] of Object.entries(master)) {
+      if (/^INT-\d{4}$/.test(id) && typeof value === "string" && value.trim()) values[id] = value.trim().slice(0, 2000);
+    }
+  }
   const parameterValues = Object.fromEntries(Object.entries(values).filter(([, value]) => value.trim()));
   const parameterSources = Object.fromEntries(Object.keys(parameterValues).map((key, index) => [key, {
     label: `Guided requirements · ${key.replace(/_/g, " ")}`,
@@ -82,6 +92,7 @@ export function guidedConfigurationToDraft(state: Record<string, unknown>): Guid
   }]));
   const extra: Array<{ label: string; value: string }> = [];
   for (const [key, value] of Object.entries(state)) {
+    if (masterOnly) break;
     if (AUTO_MAPPED_KEYS.has(key)) {
       if (key === "pins" || key === "customRequirements") flattenSuggestions(value, key === "pins" ? "Pin detail" : "Custom requirement", extra);
       continue;
