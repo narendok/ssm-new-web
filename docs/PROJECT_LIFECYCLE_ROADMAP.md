@@ -104,6 +104,8 @@ QA and Electronics Manufacturing can also file first-pass Unit test records. Cho
 
 Upload the controlled file as **Unit test evidence** in Vault under Internal project scope and select the related test record. The saved Unit Evidence draft cites the original only when it belongs to the same reviewed run and revision and has a stored-byte verification receipt. In the [Gateway verified-original draft](http://127.0.0.1:5181/?vaultDocument=7fa4ebbb-3cea-474a-85ef-d9e272a85d7a), Admin reopened the saved draft and downloaded the synthetic log from its Rev 01 source. The downloaded bytes matched the uploaded file. Neither the draft nor original was readable by the TEST client.
 
+Unit test and retest records can capture individual readings with test ID, Master ID, actual, unit, recorded result, instrument, timestamp and evidence reference. Each approved run gets its own table with the exact test specification and verified original, when available. Missing links, mismatched units and a failed reading that contradicts the run summary remain open for review. The [Internal Harness measurement example](http://127.0.0.1:5181/?vaultDocument=65555b97-21cc-4574-9e85-80b79dcd0e36) was reopened by QA through Shared TEST APIs under requirements Rev 1, version 43. Its unissued Word draft retained the synthetic failed and passing readings in separate tables and cited both checksum-verified originals. Client Viewer could read neither the draft nor the two originals. An authenticated editor walkthrough remains pending.
+
 ### Shared TEST acceptance evidence
 
 | Scenario | Locked baseline | Selected Master IDs present in each of four saved formats | Saved owner-note follow-ups | TEST client visibility |

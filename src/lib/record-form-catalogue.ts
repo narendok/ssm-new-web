@@ -380,6 +380,7 @@ export function recordFields(spec: RecordFormSpec, type: string): RecordField[] 
     {key:"testEvidence",label:"Controlled test evidence reference"},
     {key:"rawTestLogs",label:"Raw log reference"},
     {key:"waveformEvidence",label:"Waveform or instrument evidence reference"},
+    {key:"unitMeasurementRows",label:"Instrument readings — test ID | Master ID | actual | unit | PASS/FAIL/BLOCKED/NT/NA | instrument | timestamp with zone | evidence. Use one row per line."},
   ];
   if (type === "Station calibration review") return [
     {key:"fixtureReference",label:"Approved fixture record reference",required:true},

@@ -401,9 +401,11 @@ function SharedOperationalWorkspaceContent({
   const editingTestSpec = form === "update_record" && originalRecord?.record_type === "Test specification";
   const creatingTestSpec = form === "create_record" && values["record_type"] === "Test specification";
   const usesTestSpec = creatingTestSpec || editingTestSpec;
-  const evidenceProject = editingDispatch || editingTestSpec
+  const isUnitMeasurementRun = ["Unit test record","Unit retest"].includes(form === "update_record" ? originalRecord?.record_type ?? "" : form === "create_record" ? values["record_type"] ?? "" : "");
+  const pinsMeasurementBaseline = isUnitMeasurementRun && Boolean(values["unitMeasurementRows"]?.trim());
+  const evidenceProject = editingDispatch || editingTestSpec || pinsMeasurementBaseline && form === "update_record"
     ? data.records.find(record => record.record_type === "Project" && [record.id, record.reference].includes(String(originalRecord?.fields["projectId"] ?? "")))
-    : creatingDispatch || creatingTestSpec ? selectedProjectRecord : undefined;
+    : creatingDispatch || creatingTestSpec || pinsMeasurementBaseline ? selectedProjectRecord : undefined;
   const loadEvidenceInputs = useServerFn(getProjectInputs);
   const evidenceInputs = useQuery({
     queryKey:["project-inputs",membership.organizationId,membership.membershipId],
@@ -599,6 +601,8 @@ function SharedOperationalWorkspaceContent({
   }
 
   const renderFieldInput = (field: RecordField) => {
+    if (field.key === "unitMeasurementRows") return <textarea rows={4} className={fieldClass}
+      value={values[field.key] || ""} onChange={event=>setValues(previous=>({...previous,[field.key]:event.target.value}))}/>;
     if (field.readOnly) {
       return <input className={fieldClass} value={field.automaticLabel || field.automaticValue || ""} readOnly aria-readonly="true" />;
     }
@@ -1344,12 +1348,12 @@ function SharedOperationalWorkspaceContent({
               e.preventDefault();
               if (!form) return;
               let evidenceBinding: Record<string,string> = {};
-              if (creatingDispatch || editingDispatch || usesTestSpec) {
+              if (creatingDispatch || editingDispatch || usesTestSpec || pinsMeasurementBaseline) {
                 if (!evidenceBaseline || evidenceInputs.isFetching || evidenceInputs.isError) {
                   setError("An approved requirements baseline is required for this record.");
                   return;
                 }
-                if ((editingDispatch || editingTestSpec) && originalRecord?.fields["requirementSheetId"] &&
+                if (form === "update_record" && originalRecord?.fields["requirementSheetId"] &&
                   (originalRecord.fields["requirementSheetId"] !== evidenceBaseline.id || originalRecord.fields["requirementVersion"] !== String(evidenceBaseline.version))) {
                   setError("This record references an older requirements baseline. Create a new record for the current approved baseline.");
                   return;
@@ -1369,7 +1373,7 @@ function SharedOperationalWorkspaceContent({
                     return;
                   }
                   Object.assign(evidenceBinding,{masterId:testRequirement.id,testId,toleranceUnit:testRequirement.unit,minimumTolerance:minimum,maximumTolerance:maximum});
-                } else {
+                } else if (!pinsMeasurementBaseline) {
                   if (!dispatchRun) {
                     setError("Choose an approved passing unit run.");
                     return;
@@ -1575,6 +1579,10 @@ function SharedOperationalWorkspaceContent({
               {testRequirement ? <p>Locked value {testRequirement.value}{testRequirement.unit ? ` · tolerance unit ${testRequirement.unit}` : ""}</p>
                 : <p>{evidenceInputs.isFetching || catalogue.isFetching ? "Loading locked requirements…" : "Select a project with approved test requirements."}</p>}
             </section>}
+            {pinsMeasurementBaseline && <p className="rounded-md border border-border p-2 text-xs">
+              {evidenceBaseline ? `Instrument readings will be bound to approved requirements Rev ${evidenceBaseline.revision} · version ${evidenceBaseline.version}.`
+                : "An approved requirements baseline is required before saving itemized readings."}
+            </p>}
             {(creatingDispatch || editingDispatch) && <DispatchRestorationEditor value={values["dispatchRestorationRows"] || ""}
               disabled={busy || Boolean(persistedRecord)}
               onChange={value => setValues(previous => ({...previous, dispatchRestorationRows:value}))}/>}

@@ -2,7 +2,7 @@ import { strToU8, zipSync } from "fflate";
 import type { PrintableDocumentProps, TemplateSettingsProps } from "@/components/DocumentStandardViewer";
 import { supportsDraftDocx, type buildDocumentDraft, type PersistedDocumentDraftSnapshot } from "./document-draft";
 import { analogScalingColumns, analogScalingSection, communicationColumns, communicationSection, failSafeColumns, failSafeSection, jigCircuitColumns, jigCircuitSection, mcuPinColumns, mcuPinSection, programmingInterfaceColumns, programmingInterfaceSection, stationFixtureTables } from "./hardware-engineering-sources";
-import { dispatchRestorationColumns, dispatchRestorationSection } from "./hardware-retest-evidence";
+import { dispatchRestorationColumns, dispatchRestorationSection, unitMeasurementColumns, unitMeasurementSection } from "./hardware-retest-evidence";
 
 const word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -37,12 +37,14 @@ const engineeringTables = {
     widths: [1600, 1600, 1400, 1400, 2000, 2000, 1000, 2700], sourceLabel: "Reviewed QA dispatch record" }],
 } as const;
 
-function engineeringTable(rows: string[][], spec: (typeof engineeringTables)[keyof typeof engineeringTables][number]) {
+const measurementTable = {columns:unitMeasurementColumns,widths:[1350,950,1050,1000,850,650,900,1050,1450,1800,2850],sourceLabel:""};
+
+function engineeringTable(rows: string[][], spec: {columns:readonly string[];widths:readonly number[];sourceLabel:string}, sourcePerRow = false) {
   const tableRow = (values: readonly string[], header = false) => `<w:tr>${header ? "<w:trPr><w:tblHeader/></w:trPr>" : ""}${values.map(value =>
     `<w:tc>${paragraph(value)}</w:tc>`).join("")}</w:tr>`;
   const borders = ["top", "left", "bottom", "right", "insideH", "insideV"].map(side => `<w:${side} w:val="single" w:sz="4" w:color="B8B8B8"/>`).join("");
   const grid = `<w:tblGrid>${spec.widths.map(width => `<w:gridCol w:w="${width}"/>`).join("")}</w:tblGrid>`;
-  return `${paragraph(`${spec.sourceLabel}: ${rows[0]?.[2]}`)}<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${borders}</w:tblBorders></w:tblPr>${grid}${tableRow(spec.columns,true)}${rows.map(row => tableRow(row.slice(3))).join("")}</w:tbl>`;
+  return `${sourcePerRow ? "" : paragraph(`${spec.sourceLabel}: ${rows[0]?.[2]}`)}<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${borders}</w:tblBorders></w:tblPr>${grid}${tableRow(sourcePerRow ? [...spec.columns,"Reviewed sources"] : spec.columns,true)}${rows.map(row => tableRow(sourcePerRow ? [...row.slice(3),row[2] ?? ""] : row.slice(3))).join("")}</w:tbl>`;
 }
 
 export function buildDraftDocx(
@@ -55,7 +57,8 @@ export function buildDraftDocx(
   const baseline = draft.snapshot.requirementBaseline;
   const tables = draft.type === "HSI" || draft.type === "STATION-WIRING" || draft.type === "UNIT-EVIDENCE" ? engineeringTables[draft.type] : [];
   const wideTables = tables.filter(table => table.title === communicationSection || table.title === dispatchRestorationSection);
-  const pageSize = draft.sections.some(section => wideTables.some(table => section.title === table.title && section.rows.some(row => row.length === table.columns.length + 3)))
+  const pageSize = draft.sections.some(section => wideTables.some(table => section.title === table.title && section.rows.some(row => row.length === table.columns.length + 3)) ||
+    draft.type === "UNIT-EVIDENCE" && section.title.startsWith(`${unitMeasurementSection} · `) && section.rows.some(row=>row.length === unitMeasurementColumns.length + 3))
     ? '<w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>'
     : '<w:pgSz w:w="11906" w:h="16838"/>';
   const body = [
@@ -67,11 +70,18 @@ export function buildDraftDocx(
     paragraph(`Source: ${draft.snapshot.source?.reference ?? "No linked source"}`),
     ...(baseline ? [paragraph(`Requirements baseline: Rev ${baseline.revision} · version ${baseline.version} · ${baseline.sheetId}`)] : []),
     ...draft.sections.flatMap((section) => {
+      const renderRow = ([field,value,source]:string[]) => paragraph(`${field}: ${value ?? ""}${source ? ` (${source})` : ""}`);
+      if (draft.type === "UNIT-EVIDENCE" && section.title.startsWith(`${unitMeasurementSection} · `)) {
+        const detailed = section.rows.filter(row=>row.length === unitMeasurementColumns.length + 3);
+        return [paragraph(section.title,true),
+          ...(detailed.length ? [engineeringTable(detailed,measurementTable,true)] : []),
+          ...section.rows.filter(row=>row.length !== unitMeasurementColumns.length + 3).map(renderRow)];
+      }
       const table = tables.find(candidate => candidate.title === section.title);
       const reviewedRows = table && section.rows.length > 0 &&
         section.rows.every(row => row.length === table.columns.length + 3 && row[2] && row[2] === section.rows[0]?.[2]);
       return [paragraph(section.title, true), ...(reviewedRows ? [engineeringTable(section.rows, table)]
-        : section.rows.map(([field, value, source]) => paragraph(`${field}: ${value ?? ""}${source ? ` (${source})` : ""}`)))];
+        : section.rows.map(renderRow))];
     }),
     ...(draft.missingFields.length ? [
       paragraph("Outstanding review items", true),

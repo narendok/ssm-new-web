@@ -413,6 +413,43 @@ test('Unit Evidence exports the QA dispatch checklist and blocks unclear restora
   assert.match(buildHardwareRetestHistory([run,unsigned,previous], {id:'sheet-2',version:8}, unsigned.id).rows.at(-1)[1], /awaiting QA approval/);
 });
 
+test('Unit Evidence keeps recorded failures separate and verifies readings against the exact plan and stored run original', async () => {
+  const { reviewUnitMeasurements, isApprovedPassingUnitTest } = await import('../src/lib/hardware-retest-evidence.ts');
+  const { buildDraftDocx } = await import('../src/lib/document-draft-docx.ts');
+  const { unzipSync, strFromU8 } = require('fflate');
+  const baseline={id:'sheet',version:6};
+  const plan=[['INT-0047','Summary','SPEC · Rev 02','TEST-1','Rail check','TP9','Reviewed condition','spec']];
+  const run=(id,revision,result,actual)=>({id,reference:id,type:'Unit test record',status:'approved',fields:{
+    revision,result,serialNumber:'U-1',pcbSerialNumber:'PCB-1',requirementSheetId:'sheet',requirementVersion:'6',
+    unitMeasurementRows:`TEST-1|INT-0047|${actual}|V|${result}|METER-01|2026-12-12T08:00:00Z|LOG-R${revision}`,
+  }});
+  const failed=run('RUN-FAIL','01','FAIL','11.2'), retest=run('RUN-PASS','02','PASS','24.1');
+  const original=item=>({recordId:item.id,documentId:'doc-'+item.id,fileId:'file-'+item.id,documentType:'Unit test evidence',
+    revision:item.fields.revision,checksum:'b'.repeat(64),name:'log.txt',verified:true});
+  const review=reviewUnitMeasurements([failed,retest],baseline,plan,[original(failed),original(retest)]);
+  assert.deepEqual(review.missingFields,[]);
+  assert.match(review.sections[0].rows[0].join(' '),/11\.2.*FAIL.*SPEC · Rev 02.*file-RUN-FAIL|11\.2.*FAIL.*file-RUN-FAIL.*SPEC · Rev 02/);
+  assert.match(review.sections[1].rows[0].join(' '),/24\.1.*PASS/);
+  const restored=restoreDocumentDraftSnapshot({templateType:'UNIT-EVIDENCE',templateVersion:'2026-12-12.1',releaseStatus:'Unissued',sections:review.sections,missingFields:[]});
+  const xml=strFromU8(unzipSync(buildDraftDocx({documentId:'UNIT',title:'Evidence',revision:'01'},restored,
+    {companyName:'TEST',techCenter:'',plantLocation:'',confidentialityNotice:'',complianceFooter:''}))['word/document.xml']);
+  assert.equal((xml.match(/<w:tbl>/g)??[]).length,2);
+  assert.match(xml,/RUN-FAIL.*11\.2.*FAIL.*file-RUN-FAIL.*RUN-PASS.*24\.1.*PASS.*file-RUN-PASS/);
+  const stale=reviewUnitMeasurements([failed],{...baseline,version:7},plan,[{...original(failed),revision:'02'}]);
+  assert.match(stale.missingFields[0],/current approved requirements baseline.*verify the exact run evidence original/);
+  assert.match(stale.sections[0].rows[0][1],/Recorded FAIL · 11\.2/);
+  const contradictory={...failed,fields:{...failed.fields,result:'PASS'}};
+  assert.equal(isApprovedPassingUnitTest(contradictory),false);
+  assert.match(reviewUnitMeasurements([contradictory],baseline,plan,[original(failed)]).missingFields[0],/reconcile failed reading/);
+  const unresolved=reviewUnitMeasurements([retest],baseline,[],[original(retest)]);
+  assert.match(unresolved.missingFields[0],/exact reviewed test specification/);
+  const units=new Map([['INT-0047','V']]);
+  const wrongUnit={...retest,fields:{...retest.fields,unitMeasurementRows:retest.fields.unitMeasurementRows.replace('|V|','|mA|')}};
+  assert.match(reviewUnitMeasurements([wrongUnit],baseline,plan,[original(retest)],units).missingFields[0],/recorded unit mA with locked unit V/);
+  const scaled={...retest,fields:{...retest.fields,unitMeasurementRows:retest.fields.unitMeasurementRows.replace('24.1|V|','24100|mV|')}};
+  assert.deepEqual(reviewUnitMeasurements([scaled],baseline,plan,[original(retest)],units).missingFields,[]);
+});
+
 test('hardware comparisons preserve conflicting locked values and match equivalent explicit units', async () => {
   const { engineeringValueKey } = await import('../src/lib/engineering-value.ts');
   const { compareReusableParameters } = await import('../src/lib/reusable-assets.ts');

@@ -1,10 +1,20 @@
 import type { AnalysisRecord } from "./project-analysis-data";
 import type { InputSheet } from "./project-inputs";
 import { engineeringOriginalTypes, type EngineeringOriginal } from "./engineering-originals";
+import { engineeringValueKey } from "./engineering-value";
 
 const evidenceTypes = new Set(["test run", "unit test record", "unit retest", "test evidence", "test report", "inspection", "eol test report", "dvp", "dvp&r"]);
 const allowedResults = new Set(["PASS", "FAIL", "BLOCKED", "NT", "NA"]);
 const approvedStatuses = new Set(["approved", "released", "frozen"]);
+
+function recordedUnitMeasurementCells(raw: string | undefined) {
+  return (raw ?? "").split(/;|\r?\n/).filter(line=>line.trim()).map(line=>line.split("|").map(value=>value.trim()));
+}
+
+function hasRecordedUnitFailure(fields: Record<string,unknown>) {
+  const raw = fields["unitMeasurementRows"];
+  return typeof raw === "string" && recordedUnitMeasurementCells(raw).some(row=>row[4]?.toUpperCase() === "FAIL");
+}
 
 export const dispatchRestorationSection = "Reviewed shipping restoration checklist";
 export const dispatchRestorationColumns = ["Control", "Item", "Initial state", "Test state", "Required shipping state", "Observed shipping state", "Result", "Evidence reference"] as const;
@@ -28,7 +38,7 @@ export function isApprovedPassingUnitTest(record: { type: string; status: string
   const { revision, serialNumber, pcbSerialNumber, result, testResult } = record.fields;
   return evidenceTypes.has(record.type.trim().toLowerCase()) && approvedStatuses.has(record.status.trim().toLowerCase()) &&
     [revision, serialNumber, pcbSerialNumber].every(value => typeof value === "string" && value.trim()) &&
-    String(result || testResult || "").trim().toUpperCase() === "PASS";
+    String(result || testResult || "").trim().toUpperCase() === "PASS" && !hasRecordedUnitFailure(record.fields);
 }
 
 function reviewDispatchRestoration(dispatch: AnalysisRecord, citation: string) {
@@ -198,17 +208,17 @@ export function buildHardwareRetestHistory(relatedRecords: readonly AnalysisReco
       serial && serial === retest.fields["serialNumber"]?.trim() && retestResult && rootCause && !sequence.unresolved.length) {
       if (sequence.ordered.length === 1) rows.push([`Linked retest · ${ncr.reference}`, `${retest.reference} · ${retestResult}`, cite(retest)]);
       capture("retestRun", `${retest.reference} · ${retestResult}`, retest);
-      if (retestResult === "PASS") {
+      if (retestResult === "PASS" && !hasRecordedUnitFailure(retest.fields)) {
         addressedFailures.add(original.id);
         const terminals = terminalRetestsBySerial.get(serial) ?? new Set<string>();
         terminals.add(retest.id);
         terminalRetestsBySerial.set(serial, terminals);
         for (const run of sequence.ordered.slice(0,-1)) {
           supersededRetests.add(run.id);
-          if (result(run) === "FAIL") addressedFailures.add(run.id);
+          if (result(run) === "FAIL" || hasRecordedUnitFailure(run.fields)) addressedFailures.add(run.id);
         }
       }
-      if (retestResult !== "PASS") missingFields.push(`${ncr.reference} · passing retest or reviewed disposition`);
+      if (retestResult !== "PASS" || hasRecordedUnitFailure(retest.fields)) missingFields.push(`${ncr.reference} · passing retest or reviewed disposition`);
     } else {
       missingFields.push(`${ncr.reference} · separately approved retest link`);
       rows.push([`Linked retest · ${ncr.reference}`, "BLOCKED — confirm run order, unit serial, result and NCR root cause", `${cite(ncr)} · Owner QA · Release review pending`]);
@@ -219,9 +229,10 @@ export function buildHardwareRetestHistory(relatedRecords: readonly AnalysisReco
     const fields = dispatch.fields;
     const serial = fields["serialNumber"]?.trim();
     const finalRun = resolve(fields["finalTestRun"]);
-    const unresolvedFailure = evidence.some(run => run.fields["serialNumber"]?.trim() === serial && result(run) === "FAIL" && !addressedFailures.has(run.id));
+    const unresolvedFailure = evidence.some(run => run.fields["serialNumber"]?.trim() === serial &&
+      (result(run) === "FAIL" || hasRecordedUnitFailure(run.fields)) && !addressedFailures.has(run.id));
     const unreviewedFailures = relatedRecords.filter(run => serial && run.fields["serialNumber"]?.trim() === serial &&
-      evidenceTypes.has(run.type.trim().toLowerCase()) && result(run) === "FAIL" && !evidence.includes(run));
+      evidenceTypes.has(run.type.trim().toLowerCase()) && (result(run) === "FAIL" || hasRecordedUnitFailure(run.fields)) && !evidence.includes(run));
     for (const run of unreviewedFailures) {
       missingFields.push(`${run.reference} · QA review of recorded failure`);
       rows.push([`Unreviewed failure · ${serial}`, `${run.reference} · recorded FAIL, review pending`, `${cite(run)} · Owner QA · Release review pending`]);
@@ -285,6 +296,80 @@ export function reviewUnitTestOriginals(runs: readonly AnalysisRecord[], origina
     return [label, `BLOCKED — ${issue}`, [citation, candidates, "Owner EMF / QA · Release review pending"].filter(Boolean).join(" · ")];
   });
   return { title: "Unit test original file review", rows, missingFields };
+}
+
+export const unitMeasurementSection = "Recorded unit measurements";
+export const unitMeasurementColumns = ["Run and unit serial","PCB serial","Test ID","Master ID","Actual","Unit","Recorded result","Instrument","Timestamp","Evidence reference"] as const;
+
+export function reviewUnitMeasurements(
+  runs: readonly AnalysisRecord[],
+  baseline: Pick<InputSheet,"id"|"version"> | undefined,
+  approvedPlanRows: readonly string[][],
+  originals: readonly EngineeringOriginal[],
+  lockedUnits?: ReadonlyMap<string,string>,
+) {
+  const planByMaster = new Map(approvedPlanRows.filter(row=>row.length === 8).map(row=>[row[0],row]));
+  const sections: {title:string;rows:string[][]}[] = [];
+  const missingFields: string[] = [];
+  for (const run of runs) {
+    const fields = run.fields, revision = fields["revision"]?.trim();
+    const cite = `${run.reference} · Rev ${revision} · Record ${run.id}`;
+    const rows: string[][] = [];
+    const title = `${unitMeasurementSection} · ${run.reference}`;
+    const report = (reason:string, item:string) => missingFields.push(`${run.reference} · ${item} · ${reason}`);
+    const raw = fields["unitMeasurementRows"]?.trim();
+    if (!raw) {
+      report("capture the instrument records or applicable evidence disposition", "measurements");
+      sections.push({title,rows:[["Instrument measurements","TBD — no itemized readings captured",`${cite} · Owner EMF / QA · Release review pending`]]});
+      continue;
+    }
+    const originalReview = reviewUnitTestOriginals([run],originals);
+    const original = originalReview.missingFields.length ? undefined : originalReview.rows[0]?.[2];
+    const unit = fields["serialNumber"]?.trim(), pcb = fields["pcbSerialNumber"]?.trim();
+    const baselineMatches = baseline && fields["requirementSheetId"] === baseline.id && fields["requirementVersion"] === String(baseline.version);
+    const lines = recordedUnitMeasurementCells(raw);
+    const testCounts = new Map<string,number>();
+    for (const [testId] of lines) if (testId) testCounts.set(testId.toUpperCase(),(testCounts.get(testId.toUpperCase()) ?? 0)+1);
+    for (const [index, cells] of lines.entries()) {
+      const [testId,master,actual,measurementUnit,result,instrument,timestamp,evidence] = cells;
+      const hasValue = (value: string | undefined) => Boolean(value && !/^(?:TBD|unknown|pending|N\/A)(?:\s*:|$)/i.test(value));
+      const validTime = timestamp && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(timestamp) && Number.isFinite(Date.parse(timestamp));
+      if (cells.length !== 8 || !testId || !master || !/^INT-\d{4}$/.test(master) || !result || !allowedResults.has(result) ||
+        ((result === "PASS" || result === "FAIL") && ![actual,measurementUnit,instrument].every(hasValue)) || !validTime || !hasValue(evidence)) {
+        const item = `row ${index+1}`;
+        report("confirm the recorded measurement format and evidence",item);
+        rows.push([item,`BLOCKED — incomplete instrument row: ${cells.join(" | ")}`,`${cite} · Owner EMF / QA · Release review pending`]);
+        continue;
+      }
+      const expectedUnit = lockedUnits?.get(master)?.trim();
+      const knownDimension = (symbol:string) => {
+        const key = engineeringValueKey(`1 ${symbol}`);
+        return key.startsWith("text:") ? undefined : key.split(":")[0];
+      };
+      const dimension = expectedUnit && knownDimension(expectedUnit);
+      const unitDiffers = Boolean(measurementUnit && dimension && knownDimension(measurementUnit) !== dimension);
+      const issue = [
+        ...(!unit || !pcb ? ["confirm unit and PCB serials"] : []),
+        ...(!baselineMatches ? ["confirm this run against the current approved requirements baseline"] : []),
+        ...(planByMaster.get(master)?.[3] !== testId ? ["confirm an exact reviewed test specification"] : []),
+        ...(unitDiffers ? [`reconcile recorded unit ${measurementUnit} with locked unit ${expectedUnit}`] : []),
+        ...(!original ? ["verify the exact run evidence original"] : []),
+        ...(testCounts.get(testId.toUpperCase()) !== 1 ? ["resolve repeated test ID on this run"] : []),
+        ...(result === "FAIL" && (fields["result"] || fields["testResult"])?.trim().toUpperCase() === "PASS" ? ["reconcile failed reading with the recorded run disposition"] : []),
+      ];
+      const disposition = issue.length ? `Evidence review pending · ${issue.join("; ")}` : "Reviewed run, test specification and original linked";
+      if (issue.length) report(disposition,`${testId} row ${index+1}`);
+      const plan = planByMaster.get(master);
+      const provenance = [original || cite, ...(baselineMatches && plan?.[3] === testId ? [plan[2]] : []),
+        issue.length ? "Owner EMF / QA · Release review pending" : ""].filter(Boolean).join(" · ");
+      rows.push([`${testId} · ${master} · row ${index+1}`,
+        [`Recorded ${result}`,actual,measurementUnit,instrument,timestamp,disposition].filter(Boolean).join(" · "),provenance,
+        `${run.reference} · ${unit || "Unit pending"}`,pcb || "PCB pending",testId,master,actual ?? "",measurementUnit ?? "",result,instrument ?? "",timestamp,
+        `${evidence} · ${disposition}`]);
+    }
+    sections.push({title,rows});
+  }
+  return {sections,missingFields};
 }
 
 export function mergeHardwareRetestHistory<T extends {
