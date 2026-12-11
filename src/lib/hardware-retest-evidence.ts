@@ -1,6 +1,6 @@
 import type { AnalysisRecord } from "./project-analysis-data";
 import type { InputSheet } from "./project-inputs";
-import { engineeringOriginalTypes, type EngineeringOriginal } from "./engineering-originals";
+import { engineeringOriginalTypes, firmwareReleaseTypes, type EngineeringOriginal } from "./engineering-originals";
 import { engineeringValueKey } from "./engineering-value";
 
 const evidenceTypes = new Set(["test run", "unit test record", "unit retest", "test evidence", "test report", "inspection", "eol test report", "dvp", "dvp&r"]);
@@ -301,6 +301,78 @@ export function reviewUnitTestOriginals(runs: readonly AnalysisRecord[], origina
 export const unitMeasurementSection = "Recorded unit measurements";
 export const unitMeasurementColumns = ["Run and unit serial","PCB serial","Test ID","Master ID","Actual","Unit","Recorded result","Instrument","Timestamp","Evidence reference"] as const;
 
+function validUtcDay(input: string) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(input) && Number.isFinite(Date.parse(input)) && new Date(input).toISOString().slice(0,10) === input;
+}
+
+function hasZonedTimestamp(value: string) {
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) &&
+    validUtcDay(value.slice(0,10)) && Number.isFinite(Date.parse(value));
+}
+
+export function reviewUnitExecutionContext(runs: readonly AnalysisRecord[], records: readonly AnalysisRecord[], originals: readonly EngineeringOriginal[]) {
+  const approved = records.filter(record=>approvedStatuses.has(record.status.trim().toLowerCase()) && record.fields["revision"]?.trim());
+  const cite = (record: AnalysisRecord) => `${record.reference} · Rev ${record.fields["revision"]} · Record ${record.id}`;
+  const byRevision = (reference: string | undefined, revision: string | undefined, kinds: readonly string[]) => {
+    if (!reference?.trim() || !revision?.trim()) return undefined;
+    const matches = approved.filter(record=>kinds.includes(record.type.trim().toLowerCase()) &&
+      (record.id === reference.trim() || record.reference === reference.trim()) && record.fields["revision"]?.trim() === revision.trim());
+    return matches.length === 1 ? matches[0] : undefined;
+  };
+  const missingFields: string[] = [];
+  const rows = runs.flatMap(run=>{
+    const f = run.fields;
+    const output: string[][] = [];
+    const block = (label:string,reason:string,owner:string,evidence:string[]) => {
+      const field = `${run.reference} · ${label}`;
+      missingFields.push(field);
+      output.push([field,`BLOCKED — ${reason}`,[cite(run),...evidence,`Owner ${owner} · Release review pending`].join(" · ")]);
+    };
+    const verified = (label:string,value:string,evidence:string[])=>output.push([`${run.reference} · ${label}`,value,[cite(run),...evidence].join(" · ")]);
+    const firmware = byRevision(f["testedFirmwareRelease"],f["testedFirmwareRevision"],firmwareReleaseTypes);
+    const originalFiles = firmware ? originals.filter(file=>file.recordId===firmware.id && file.revision===firmware.fields["revision"] &&
+      file.documentType===engineeringOriginalTypes.firmware[0]) : [];
+    const file = originalFiles.length === 1 ? originalFiles[0] : undefined;
+    const checksum = f["testedFirmwareChecksum"]?.trim().toLowerCase();
+    const declared = firmware?.fields["firmwareChecksum"]?.trim().toLowerCase();
+    const notApplicable = f["unitFirmwareNotApplicable"]?.trim();
+    const firmwareEvidence = [firmware ? cite(firmware) : [f["testedFirmwareRelease"],f["testedFirmwareRevision"]].filter(Boolean).join(" · Rev "),
+      file ? `File ${file.fileId} · Document ${file.documentId} · Rev ${file.revision} · Stored SHA-256 ${file.checksum}` : "",
+      declared ? `Release declares SHA-256 ${declared}` : "", checksum ? `Run records SHA-256 ${checksum}` : ""].filter(Boolean);
+    if (notApplicable && !(f["testedFirmwareRelease"] || f["testedFirmwareRevision"] || checksum) && !/^(?:TBD|unknown|pending|none|N\/A)\b/i.test(notApplicable)) {
+      verified("Firmware used",`Reviewed not applicable · ${notApplicable}`,[]);
+    } else if (!notApplicable && firmware && file?.verified && checksum && /^[a-f0-9]{64}$/.test(checksum) &&
+      declared === checksum && file.checksum.toLowerCase() === checksum && f["testedPcbRevision"]?.trim() &&
+      f["testedPcbRevision"]?.trim() === firmware.fields["supportedPcbRevision"]?.trim()) {
+      verified("Firmware used",`${firmware.reference} · SHA-256 ${checksum}`,[cite(firmware),`File ${file.fileId} · Document ${file.documentId} · Rev ${file.revision} · SHA-256 ${checksum}`]);
+    } else block("Firmware used","confirm the exact approved firmware, verified binary checksum and supported PCB revision, or document non-applicability","FW / QA",firmwareEvidence);
+
+    const fixture = byRevision(f["testedFixture"],f["testedFixtureRevision"],["fixture wiring","fixture drawing","jig wiring","station wiring"]);
+    const calibration = byRevision(f["testedCalibration"],f["testedCalibrationRevision"],["station calibration review"]);
+    const calibrationFields = calibration?.fields;
+    const testTime = f["testDate"]?.trim() ?? "";
+    const testDay = hasZonedTimestamp(testTime)
+      ? new Date(testTime).toISOString().slice(0,10) : "";
+    const from = calibrationFields?.["calibrationValidFrom"]?.trim() ?? "", through = calibrationFields?.["calibrationValidThrough"]?.trim() ?? "";
+    const readings = recordedUnitMeasurementCells(f["unitMeasurementRows"]);
+    const instruments = new Set(readings.map(row=>row[5]).filter(Boolean));
+    const readingDays = readings.map(row=>row[6] && hasZonedTimestamp(row[6]) ? new Date(row[6]).toISOString().slice(0,10) : "");
+    const covered = new Set((calibrationFields?.["calibrationInstrumentIds"] ?? "").split(/[;,\n]/).map(value=>value.trim()).filter(Boolean));
+    const calibrationEvidence = [fixture ? cite(fixture) : [f["testedFixture"],f["testedFixtureRevision"]].filter(Boolean).join(" · Rev "),
+      calibration ? cite(calibration) : [f["testedCalibration"],f["testedCalibrationRevision"]].filter(Boolean).join(" · Rev "),testDay && `Run date ${testDay} UTC`,
+      from && through && `Calibration window ${from} to ${through} UTC`,instruments.size ? `Instruments ${[...instruments].join(", ")}` : ""].filter(Boolean);
+    if (fixture && calibration && calibration.area?.toUpperCase() === "QA" && calibrationFields &&
+      [fixture.id,fixture.reference].includes(calibrationFields["fixtureReference"]?.trim() ?? "") &&
+      calibrationFields["fixtureRevision"]?.trim() === fixture.fields["revision"]?.trim() &&
+      calibrationFields["calibrationEvidence"]?.trim() && validUtcDay(from) && validUtcDay(through) && testDay && from <= testDay && testDay <= through &&
+      instruments.size > 0 && [...instruments].every(id=>id && covered.has(id)) && readingDays.every(day=>day && from <= day && day <= through)) {
+      verified("Fixture and calibration",`${fixture.reference} · ${calibration.reference} · ${calibrationFields["calibrationEvidence"]}`,calibrationEvidence);
+    } else block("Fixture and calibration","confirm the approved fixture and QA calibration revisions cover the run date and all recorded instruments","EMF / QA",calibrationEvidence);
+    return output;
+  });
+  return {title:"Reviewed unit execution setup",rows,missingFields};
+}
+
 export function reviewUnitMeasurements(
   runs: readonly AnalysisRecord[],
   baseline: Pick<InputSheet,"id"|"version"> | undefined,
@@ -333,7 +405,7 @@ export function reviewUnitMeasurements(
     for (const [index, cells] of lines.entries()) {
       const [testId,master,actual,measurementUnit,result,instrument,timestamp,evidence] = cells;
       const hasValue = (value: string | undefined) => Boolean(value && !/^(?:TBD|unknown|pending|N\/A)(?:\s*:|$)/i.test(value));
-      const validTime = timestamp && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(timestamp) && Number.isFinite(Date.parse(timestamp));
+      const validTime = timestamp && hasZonedTimestamp(timestamp);
       if (cells.length !== 8 || !testId || !master || !/^INT-\d{4}$/.test(master) || !result || !allowedResults.has(result) ||
         ((result === "PASS" || result === "FAIL") && ![actual,measurementUnit,instrument].every(hasValue)) || !validTime || !hasValue(evidence)) {
         const item = `row ${index+1}`;

@@ -381,11 +381,22 @@ export function recordFields(spec: RecordFormSpec, type: string): RecordField[] 
     {key:"rawTestLogs",label:"Raw log reference"},
     {key:"waveformEvidence",label:"Waveform or instrument evidence reference"},
     {key:"unitMeasurementRows",label:"Instrument readings — test ID | Master ID | actual | unit | PASS/FAIL/BLOCKED/NT/NA | instrument | timestamp with zone | evidence. Use one row per line."},
+    {key:"testedPcbRevision",label:"PCB revision fitted during the run"},
+    {key:"testedFirmwareRelease",label:"Approved firmware release reference"},
+    {key:"testedFirmwareRevision",label:"Firmware record revision used"},
+    {key:"testedFirmwareChecksum",label:"SHA-256 recorded during the run"},
+    {key:"unitFirmwareNotApplicable",label:"Reason if no firmware was used"},
+    {key:"testedFixture",label:"Approved fixture reference used"},
+    {key:"testedFixtureRevision",label:"Fixture record revision used"},
+    {key:"testedCalibration",label:"QA calibration review reference used"},
+    {key:"testedCalibrationRevision",label:"QA calibration review revision used"},
   ];
   if (type === "Station calibration review") return [
     {key:"fixtureReference",label:"Approved fixture record reference",required:true},
     {key:"fixtureRevision",label:"Approved fixture record revision",required:true},
     {key:"calibrationEvidence",label:"Calibration certificates and instrument coverage",required:true},
+    {key:"calibrationInstrumentIds",label:"Covered instrument IDs, separated by semicolons"},
+    {key:"calibrationValidFrom",label:"Calibration valid from (UTC)",kind:"date"},
     {key:"calibrationValidThrough",label:"Earliest calibration expiry (UTC)",kind:"date",required:true},
   ];
   if (type === "Dispatch sign-off") return [

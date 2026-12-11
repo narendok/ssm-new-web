@@ -29,7 +29,7 @@ import { hardwareAttachmentForRecordType } from "@/lib/record-form-catalogue";
 import { buildDocumentDraft, DOCUMENT_FORMATS, draftType, restoreDocumentDraftSnapshot } from "@/lib/document-draft";
 import { getProjectInputs } from "@/lib/project-inputs.functions";
 import { getVerifiedProjectPcbRevisions } from "@/lib/lifecycle-workspace.functions";
-import { buildHardwareRetestHistory, mergeHardwareRetestHistory, reviewUnitMeasurements, reviewUnitTestOriginals } from "@/lib/hardware-retest-evidence";
+import { buildHardwareRetestHistory, mergeHardwareRetestHistory, reviewUnitExecutionContext, reviewUnitMeasurements, reviewUnitTestOriginals } from "@/lib/hardware-retest-evidence";
 import { annotateHardwareDraftBlockers, applyHardwareOwnerInputs, approvedTestTolerances, blockedTestRequirements, editableHardwareDraftFields, engineeringOriginalRecordIds, hsiDesignSourceOptions, mergeApprovedEngineeringSources, readHardwareOwnerInputs, reviewBringUpSteps, reviewHsiDesignTables, reviewJigCircuits, reviewMcuPinout, reviewStationFixtureTables, reviewTestExecutionPlan, reviewWiredSourceValues, scopeFixtureRecords, scopeHsiDesignRecords, type HardwareOwnerInput, type HsiDesignSourceSelections } from "@/lib/hardware-engineering-sources";
 import { engineeringOriginalTypes } from "@/lib/engineering-originals";
 import { savedDraftOriginals } from "@/lib/saved-draft-originals";
@@ -257,7 +257,7 @@ export function SharedDocumentVault({
     : usesStationFixture ? scopeFixtureRecords(relatedEngineeringRecords, recordId) : relatedEngineeringRecords;
   const retestHistory = hardwareTemplate === "UNIT-EVIDENCE" ? buildHardwareRetestHistory(relatedEngineeringRecords,baseline,recordId) : undefined;
   const originalRecordIds = [...new Set([
-    ...engineeringOriginalRecordIds(scopedEngineeringRecords, hardwareTemplate === "BRINGUP-MATRIX"),
+    ...engineeringOriginalRecordIds(scopedEngineeringRecords, hardwareTemplate === "BRINGUP-MATRIX" || hardwareTemplate === "UNIT-EVIDENCE"),
     ...(retestHistory?.evidenceRuns.map(run => run.id) ?? []),
   ])].sort();
   const readEngineeringOriginals = useServerFn(listEngineeringOriginals);
@@ -312,10 +312,11 @@ export function SharedDocumentVault({
   const unitTestPlan = retestHistory && baseline ? reviewTestExecutionPlan(relatedEngineeringRecords,baseline,unitTestTrace) : undefined;
   const unitMeasurements = retestHistory?.evidenceRuns.length ? reviewUnitMeasurements(retestHistory.evidenceRuns,baseline,
     unitTestPlan?.rows ?? [],engineeringOriginals.data ?? [],new Map(unitTestTrace.filter(row=>row.section === "Test Parameters").map(row=>[row.id,row.unit]))) : undefined;
-  const draftWithHistory = evidenceOriginals && unitMeasurements ? {
+  const unitExecution = retestHistory?.evidenceRuns.length ? reviewUnitExecutionContext(retestHistory.evidenceRuns,relatedEngineeringRecords,engineeringOriginals.data ?? []) : undefined;
+  const draftWithHistory = evidenceOriginals && unitMeasurements && unitExecution ? {
     ...historyDraft,
-    missingFields: [...historyDraft.missingFields, ...evidenceOriginals.missingFields, ...unitMeasurements.missingFields],
-    sections: [...historyDraft.sections, evidenceOriginals, ...unitMeasurements.sections],
+    missingFields: [...historyDraft.missingFields, ...evidenceOriginals.missingFields, ...unitMeasurements.missingFields, ...unitExecution.missingFields],
+    sections: [...historyDraft.sections, evidenceOriginals, unitExecution, ...unitMeasurements.sections],
   } : historyDraft;
   const wired = reviewWiredSourceValues(trace,scopedEngineeringRecords);
   const draftWithWiredComparison = wired.rows.length ? {

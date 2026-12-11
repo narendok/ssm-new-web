@@ -450,6 +450,38 @@ test('Unit Evidence keeps recorded failures separate and verifies readings again
   assert.deepEqual(reviewUnitMeasurements([scaled],baseline,plan,[original(retest)],units).missingFields,[]);
 });
 
+test('Unit Evidence verifies the recorded binary and QA instrument calibration as of the run date', async () => {
+  const { reviewUnitExecutionContext } = await import('../src/lib/hardware-retest-evidence.ts');
+  const { recordFields, recordFormSpec } = await import('../src/lib/record-form-catalogue.ts');
+  const checksum='a'.repeat(64);
+  const run={id:'run',reference:'RUN-01',type:'Unit test record',status:'approved',fields:{revision:'01',
+    testDate:'2026-12-13T00:15:00+05:30',testedPcbRevision:'PCB-03',testedFirmwareRelease:'FW-01',testedFirmwareRevision:'02',testedFirmwareChecksum:checksum,
+    testedFixture:'FIX-01',testedFixtureRevision:'03',testedCalibration:'cal',testedCalibrationRevision:'04',
+    unitMeasurementRows:'TEST-01|INT-0047|24.1|V|PASS|DMM-10|2026-12-12T18:45:00Z|Raw log'}};
+  const fw={id:'fw',reference:'FW-01',type:'Firmware release',status:'approved',fields:{revision:'02',firmwareChecksum:checksum,supportedPcbRevision:'PCB-03'}};
+  const fixture={id:'fix',reference:'FIX-01',type:'Fixture wiring',status:'approved',fields:{revision:'03'}};
+  const cal={id:'cal',reference:'CAL-01',type:'Station calibration review',area:'QA',status:'approved',fields:{revision:'04',fixtureReference:'FIX-01',fixtureRevision:'03',
+    calibrationValidFrom:'2026-12-10',calibrationValidThrough:'2026-12-12',calibrationInstrumentIds:'DMM-10; SCOPE-02',calibrationEvidence:'CERT-04'}};
+  const file={recordId:fw.id,documentId:'doc',fileId:'file',revision:'02',documentType:'Firmware binary',verified:true,checksum};
+  const valid=reviewUnitExecutionContext([run],[fw,fixture,cal],[file]);
+  assert.deepEqual(valid.missingFields,[]);
+  assert.match(valid.rows[0].join(' '),/FW-01 · Rev 02.*File file.*SHA-256/);
+  assert.match(valid.rows[1].join(' '),/CERT-04.*FIX-01 · Rev 03.*CAL-01 · Rev 04.*2026-12-12 UTC.*DMM-10/);
+  assert.ok(recordFields(recordFormSpec('EMF'),'Unit retest').some(field=>field.key==='testedFirmwareChecksum'));
+  for(const changed of [
+    {...cal,area:'EMF'},
+    {...cal,fields:{...cal.fields,calibrationValidThrough:'2026-12-11'}},
+    {...cal,fields:{...cal.fields,calibrationInstrumentIds:'SCOPE-02'}},
+    {...cal,fields:{...cal.fields,fixtureRevision:'01'}},
+  ]) assert.match(reviewUnitExecutionContext([run],[fw,fixture,changed],[file]).rows[1][1],/^BLOCKED/);
+  const wrongHash=reviewUnitExecutionContext([run],[fw,fixture,cal],[{...file,checksum:'c'.repeat(64)}]);
+  const afterExpiry={...run,fields:{...run.fields,unitMeasurementRows:run.fields.unitMeasurementRows.replace('2026-12-12T18:45:00Z','2026-12-13T00:05:00Z')}};
+  assert.match(reviewUnitExecutionContext([afterExpiry],[fw,fixture,cal],[file]).rows[1][1],/^BLOCKED/);
+  assert.match(wrongHash.rows[0][1],/^BLOCKED/);
+  assert.match(wrongHash.rows[0][2], /Run records SHA-256/);
+  assert.match(reviewUnitExecutionContext([{...run,fields:{...run.fields,testedFirmwareRevision:'01'}}],[fw,fixture,cal],[file]).rows[0][1],/^BLOCKED/);
+});
+
 test('hardware comparisons preserve conflicting locked values and match equivalent explicit units', async () => {
   const { engineeringValueKey } = await import('../src/lib/engineering-value.ts');
   const { compareReusableParameters } = await import('../src/lib/reusable-assets.ts');
