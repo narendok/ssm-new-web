@@ -140,6 +140,7 @@ Choose the Project Track after feasibility review. Record what will be built, wh
 
 - Verified: Hardware Lead completed the Internal Harness bench task, saved its due date from Workflow, and read both values back in a fresh TEST session.
 - Verified: Hardware and Manufacturing saw the same Fleet Tracker handoff status in Quick View and Gantt after reload.
+- Layout check on 2026-12-11: the Fleet Tracker browser-local sample opened the compact Gantt with the current phase highlighted. Full Gantt view opened a scrollable stage timeline, and both Day and Week scales switched in the browser. The five Project Analysis tests passed. Shared TEST was signed out during this layout check.
 - Remaining: demonstrate reassignment with a second eligible roster member, confirm the same due date on the Tasks page, and verify write denial from an unrelated role for this editor.
 - Remaining: seed each Shared TEST track with representative stage work, both reused-hardware variants, and explicit task or deliverable file links. Leave unstarted tasks labelled as planned work.
 
