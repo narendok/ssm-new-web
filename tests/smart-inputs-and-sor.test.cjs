@@ -252,7 +252,7 @@ test('Controlled SOR originals can be reprocessed into the linked Enquiry draft 
   assert.match(inputsFile, /sourceFile !== initialSorFile/, 'A source file opened from the shared Vault must not be duplicated');
   assert.match(inputsFile, /sourceFileUploadRun\.current/, 'A retry must reuse the same document registration request');
   assert.match(inputsFile, /Nothing was approved or locked/);
-  assert.match(routeFile, /setPendingSorFile\(sourceFile\)/);
+  assert.match(routeFile, /setPendingSorFile\(\{file,verifiedReference\}\)/, 'The verified Vault file and its exact source reference travel together into Requirements');
   assert.match(routeFile, /if \(sourceFile && !originalAttached\)[\s\S]*?throw new Error\([\s\S]*?retry the same import[\s\S]*?\);[\s\S]*?sorRun\.current = null;/, 'a failed private original upload keeps the modal and idempotent import state alive for retry before clearing the run');
   assert.match(importerFile, /catch \(e\) \{\s*setError\(e instanceof Error \? e\.message : "Import failed\. Your input is preserved; retry when available\."\);/,
     'a source-attachment failure stays in the review dialog with the selected SOR values and file available for retry');

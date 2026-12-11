@@ -100,9 +100,10 @@ test('DepartmentProjectWorkspace combines project records and linked deliverable
   assert.match(workspaceSource, /aria-label="Portfolio analytics"/, 'Default all-project Work overview shows portfolio analytics');
   assert.match(workspaceSource, /aria-label="Selected project analytics"/, 'Selecting a project shows project-scoped analytics');
   assert.match(workspaceSource, /Selected project actions for \$\{project\.reference\}/, 'Selected project exposes its department-scoped quick actions');
-  assert.match(workspaceSource, /<h4 className="text-xs font-semibold text-foreground">Lifecycle workflow<\/h4>/, 'Selected project shows its configured lifecycle workflow');
+  assert.match(workspaceSource, /aria-label="Project phases and stages walkthrough"[\s\S]*?<ProjectLifecycleGantt fields=\{project\.fields\} workflowStages=\{projectLifecycleState/, 'Selected project shows the phase walkthrough and passes its saved stages to the Gantt');
   assert.match(workspaceSource, /computeProgressiveStageAndTaskState\(\{[\s\S]*?completedStageCodes,[\s\S]*?inProgressStageCodes/, 'Workflow status uses the saved lifecycle state rather than synthetic progress');
-  assert.match(workspaceSource, /transition-\[width\] duration-700 motion-reduce:transition-none/, 'Workflow progress animates while honoring reduced-motion preferences');
+  const ganttSource = fs.readFileSync(path.resolve(__dirname, '../src/components/ProjectAnalysisOverview.tsx'), 'utf8');
+  assert.match(ganttSource, /aria-label="Gantt lifecycle completion"[^>]*aria-valuenow=\{progress\}[^>]*>[\s\S]*?transition-\[width\] duration-700 motion-reduce:transition-none/, 'Gantt progress announces the saved percentage and honors reduced-motion preferences');
   assert.match(workspaceSource, /props\.onOpenRecords \? props\.onOpenRecords\(\) : setActiveTab\("records"\)/, 'Overview record shortcut opens the sidebar-owned records destination');
   assert.match(workspaceSource, /props\.onOpenApprovals \? props\.onOpenApprovals\(\) : setActiveTab\("approvals"\)/, 'Overview approval shortcut opens the sidebar-owned approvals destination');
   assert.match(workspaceSource, /onUpdateAssignee=\{\(taskId, assigneeId, assigneeName\) => \{[\s\S]*?assigneeId: canonicalMemberId, assignee: displayName[\s\S]*?"Task assigned"/, 'Dashboard task assignment persists the canonical employee ID and display label together');
@@ -140,7 +141,7 @@ test('DepartmentProjectWorkspace combines project records and linked deliverable
   assert.match(workspaceSource, /recordStageLabel\(record\.fields,\s*record\.type,\s*project\?\.fields\)/, 'Register resolves the selected project configuration');
   assert.match(routeSource, /recordStageLabel\(\s*\{ \.\.\.record\.fields, recordStage: String\(value\) \},\s*record\.type,?\s*\)/, 'Legacy stored stage fields are presented canonically in record details without rewriting the source');
   assert.match(workspaceSource, /Open file details/, 'Linked original opens from its record group');
-  assert.match(routeSource, /onCreateDeliverable=\{\(\) => \{[\s\S]*setDocumentUploadRequested\(true\);[\s\S]*setModal\("documents"\)/, 'Project Add document opens the upload dialog directly instead of the template chooser');
+  assert.match(routeSource, /onCreateDeliverable=\{!hideLocalPreviewData \? \(\) => \{[\s\S]*?setDocumentUploadRequested\(true\);\s*setModal\("documents"\)/, 'The local project Add document shortcut opens the direct upload dialog when local data is available');
   assert.match(routeSource, /initialProjectId=\{documentUploadProjectId\}/, 'Current project selection is passed to the upload dialog');
   assert.match(workspaceSource, /standaloneDocuments\.map/, 'Unlinked project documents remain discoverable in the same register');
   assert.doesNotMatch(workspaceSource, /activeTab === "deliverables"/, 'Duplicate deliverables subview removed');
@@ -160,7 +161,7 @@ test('project Analysis quick action opens the canonical analysis page filtered t
     'authenticated workspace forwards the action to the app route');
   assert.match(route, /onOpenAnalysis=\{\(projectId\) => \{[\s\S]*setAnalysisProjectId\(projectId\)[\s\S]*setView\("analysis"\)/,
     'the action navigates to the Project Analysis page with the selected ID');
-  assert.match(analysis, /initialProjectId=\{initialProjectId\}/,
+  assert.match(analysis, /initialProjectId=\{initialProjectId \|\| serverRecords\.find\(\(record\) => record\.id === initialSourceId && record\.type === "Project"\)\?\.id\}/,
     'shared project analysis applies the initial project filter');
   assert.match(analysis, /initialTab=\{initialTab\}/,
     'shared project analysis carries the requested analysis tab');
