@@ -247,11 +247,18 @@ test('reviewed NCR evidence fills linked fields and a failed retest leaves a rel
   assert.ok(draft.missingFields.includes('approvalEvidence'));
 });
 
+const shippingRestorationExample = [
+  'DEBUG JUMPER|TEST-JP1|Open|Closed|Open|Open|VERIFIED|Restoration photo A',
+  'TEMPORARY OVERRIDE|No overrides|||||NA|QA reviewed the test log and confirmed no overrides were applied',
+  'PRODUCTION FIRMWARE|Controller image|Release A|Test B|Release A|Release A|VERIFIED|Controlled flash log B',
+  'FINAL INSPECTION|Enclosure and labels|Inspected|Opened for test|Closed and sealed|Closed and sealed|VERIFIED|Final inspection C',
+].join(';');
+
 test('dispatch needs a passing run for the same unit and the exact reviewed restoration baseline', async () => {
   const { buildHardwareRetestHistory } = await import('../src/lib/hardware-retest-evidence.ts');
   const record = (id, type, fields) => ({ id, type, reference: id, status: 'approved', fields: { revision: '01', ...fields } });
-  const run = record('RUN-PASS', 'Inspection', { serialNumber: 'TEST-42', result: 'PASS' });
-  const signOff = record('DISPATCH-1', 'Dispatch sign-off', { serialNumber: 'TEST-42', finalTestRun: 'RUN-PASS', requirementSheetId: 'sheet-1', requirementVersion: '3', restorationVerified: 'yes', shippingConfiguration: 'Synthetic shipping configuration', overrideRemovalEvidence: 'Restoration checklist A', approvalEvidence: 'QA sign-off A' });
+  const run = record('RUN-PASS', 'Inspection', { serialNumber: 'TEST-42', pcbSerialNumber:'PCB-42', result: 'PASS' });
+  const signOff = { ...record('DISPATCH-1', 'Dispatch sign-off', { serialNumber: 'TEST-42', pcbSerialNumber:'PCB-42', finalTestRun: 'RUN-PASS', finalTestRunRevision:'01', requirementSheetId: 'sheet-1', requirementVersion: '3', restorationVerified: 'yes', shippingConfiguration: 'Synthetic shipping configuration', overrideRemovalEvidence: 'Restoration checklist A', approvalEvidence: 'QA sign-off A', dispatchRestorationRows:shippingRestorationExample }), area:'QA' };
   assert.equal(buildHardwareRetestHistory([run, signOff], { id: 'sheet-1', version: 4 }).verifiedFields.has('approvalEvidence'), false);
   const verified = buildHardwareRetestHistory([run, signOff], { id: 'sheet-1', version: 3 });
   assert.equal(verified.verifiedFields.get('approvalEvidence')[0].value, 'QA sign-off A');
@@ -278,15 +285,15 @@ test('dispatch uses the terminal approved retest and retains each failure in the
   const { recordFieldValues, recordFormSpec, projectLinkModeForRecordType } = await import('../src/lib/record-form-catalogue.ts');
   const record=(id,type,fields,status='approved')=>({id,type,reference:id,status,fields:{revision:'01',...fields}});
   const baseline={id:'sheet',version:4};
-  const original=record('FAIL-0','Inspection',{serialNumber:'TEST-42',result:'FAIL'});
+  const original=record('FAIL-0','Inspection',{serialNumber:'TEST-42',pcbSerialNumber:'PCB-42',result:'FAIL'});
   const ncr=record('NCR-1','NCR',{originalFailedRun:'FAIL-0',rootCause:'Synthetic harness continuity issue'});
   const retest=(id,previousTestRun,result,serialNumber='TEST-42')=>record(id,'Unit retest',recordFieldValues(recordFormSpec('QA'),'Unit retest',{
-    ncrReference:ncr.reference,originalFailedRun:original.reference,previousTestRun,result,serialNumber,
+    ncrReference:ncr.reference,originalFailedRun:original.reference,previousTestRun,result,serialNumber,pcbSerialNumber:'PCB-42',
   }));
   const first=retest('RETEST-1','FAIL-0','FAIL');
   const second=retest('RETEST-2','RETEST-1','PASS');
   const last=retest('RETEST-3','RETEST-2','PASS');
-  const dispatch=(finalTestRun)=>record('SHIP-1','Dispatch sign-off',{serialNumber:'TEST-42',finalTestRun,requirementSheetId:'sheet',requirementVersion:'4',restorationVerified:'yes',shippingConfiguration:'Synthetic released state',overrideRemovalEvidence:'Synthetic checklist',approvalEvidence:'Synthetic QA review'});
+  const dispatch=(finalTestRun)=>({...record('SHIP-1','Dispatch sign-off',{serialNumber:'TEST-42',pcbSerialNumber:'PCB-42',finalTestRun,finalTestRunRevision:'01',requirementSheetId:'sheet',requirementVersion:'4',restorationVerified:'yes',shippingConfiguration:'Synthetic released state',overrideRemovalEvidence:'Synthetic checklist',approvalEvidence:'Synthetic QA review',dispatchRestorationRows:shippingRestorationExample}),area:'QA'});
   const build=(finalTestRun,extra=[])=>buildHardwareRetestHistory([ncr,last,original,first,second,dispatch(finalTestRun),...extra],baseline);
   assert.equal(projectLinkModeForRecordType('QA','Unit retest'),'required');
   const complete=build(last.id);
@@ -296,10 +303,50 @@ test('dispatch uses the terminal approved retest and retains each failure in the
   assert.ok(complete.verifiedFields.has('approvalEvidence'));
   assert.equal(build(second.id).verifiedFields.has('approvalEvidence'),false);
   assert.equal(build('STANDALONE',[record('STANDALONE','Inspection',{serialNumber:'TEST-42',result:'PASS'})]).verifiedFields.has('approvalEvidence'),false);
-  assert.equal(build('FINAL-CHECK',[record('FINAL-CHECK','Inspection',{serialNumber:'TEST-42',result:'PASS',previousTestRun:last.id})]).verifiedFields.has('approvalEvidence'),true);
+  assert.equal(build('FINAL-CHECK',[record('FINAL-CHECK','Inspection',{serialNumber:'TEST-42',pcbSerialNumber:'PCB-42',result:'PASS',previousTestRun:last.id})]).verifiedFields.has('approvalEvidence'),true);
   assert.equal(build(last.id,[retest('FORK','RETEST-1','PASS')]).verifiedFields.has('approvalEvidence'),false);
   assert.equal(build(last.id,[retest('OTHER-UNIT','RETEST-3','PASS','TEST-99')]).verifiedFields.has('approvalEvidence'),false);
   assert.equal(build(last.id,[record('UNLINKED','Inspection',{serialNumber:'TEST-42',result:'FAIL'})]).verifiedFields.has('approvalEvidence'),false);
+});
+
+test('Unit Evidence exports the QA dispatch checklist and blocks unclear restoration or a changed final test revision', async () => {
+  const { buildHardwareRetestHistory, mergeHardwareRetestHistory } = await import('../src/lib/hardware-retest-evidence.ts');
+  const { recordFieldValues, recordFormSpec, projectLinkModeForRecordType } = await import('../src/lib/record-form-catalogue.ts');
+  const { buildDraftDocx } = await import('../src/lib/document-draft-docx.ts');
+  const { unzipSync, strFromU8 } = require('fflate');
+  const run = {id:'run-id',type:'Unit test record',area:'EMF',reference:'RUN-TEST',status:'approved',
+    fields:{revision:'02',serialNumber:'UNIT-TEST',pcbSerialNumber:'PCB-TEST',result:'PASS'}};
+  const checklist = recordFieldValues(recordFormSpec('QA'),'Dispatch sign-off',{revision:'04',restorationVerified:'Yes',
+    shippingConfiguration:'SHIP CONFIG Rev 2',overrideRemovalEvidence:'RESTORE TEST 2',approvalEvidence:'QA TEST 2',
+    dispatchRestorationRows:shippingRestorationExample});
+  const dispatch = {id:'ship-id',type:'Dispatch sign-off',area:'QA',reference:'DISPATCH-TEST',status:'approved',
+    fields:{...checklist,finalTestRun:run.id,finalTestRunRevision:'02',serialNumber:'UNIT-TEST',pcbSerialNumber:'PCB-TEST',requirementSheetId:'sheet-2',requirementVersion:'8'}};
+  assert.equal(projectLinkModeForRecordType('QA','Dispatch sign-off'),'required');
+  const verify = (record, baseline={id:'sheet-2',version:8}) => buildHardwareRetestHistory([run,record],baseline,run.id);
+  const history = verify(dispatch);
+  assert.equal(history.verifiedFields.get('approvalEvidence')[0].value,'QA TEST 2');
+  const draft = mergeHardwareRetestHistory(buildDocumentDraft('Unit Evidence','TEST',undefined,undefined,'UNIT-EVIDENCE'),history);
+  const restored = restoreDocumentDraftSnapshot({...draft.snapshot,sections:draft.sections,missingFields:draft.missingFields});
+  const body = strFromU8(unzipSync(buildDraftDocx({documentId:'UNIT-TEST',title:'Unit Evidence',revision:'01'},restored,
+    {companyName:'TEST',techCenter:'',plantLocation:'',confidentialityNotice:'',complianceFooter:''}))['word/document.xml']);
+  assert.match(body,/DISPATCH-TEST · Rev 04.*<w:tbl>.*Initial state.*Test state.*Required shipping state.*Observed shipping state.*TEST-JP1.*Controlled flash log B.*Final inspection C/);
+  assert.match(body,/DRAFT · UNISSUED/);
+  for (const fields of [
+    {pcbSerialNumber:'PCB-OTHER'}, {finalTestRunRevision:'01'}, {dispatchRestorationRows:''},
+    {dispatchRestorationRows:shippingRestorationExample.replace('Closed|Open|Open','Closed|Open|Closed')},
+    {dispatchRestorationRows:shippingRestorationExample.replace('PRODUCTION FIRMWARE|Controller image|Release A|Test B|Release A|Release A|VERIFIED','PRODUCTION FIRMWARE|Controller image|||||NA')},
+  ]) {
+    const rejected = verify({...dispatch,fields:{...dispatch.fields,...fields}});
+    assert.equal(rejected.verifiedFields.has('approvalEvidence'),false);
+    assert.match(rejected.rows.at(-1)[1],/^BLOCKED/);
+  }
+  assert.equal(verify({...dispatch,area:'EMF'}).verifiedFields.has('approvalEvidence'),false);
+  assert.match(verify(dispatch,{id:'sheet-2',version:9}).rows.at(-1)[1],/different requirements baseline/);
+  const previous = {...dispatch,id:'prev-ship',reference:'PREVIOUS-SIGNOFF',fields:{...dispatch.fields,dispatchRestorationRows:''}};
+  assert.ok(buildHardwareRetestHistory([run,dispatch,previous], {id:'sheet-2',version:8}, run.id).missingFields.some(item => item.includes('multiple')));
+  assert.ok(buildHardwareRetestHistory([run,dispatch,previous], {id:'sheet-2',version:8}, dispatch.id).verifiedFields.has('approvalEvidence'));
+  const unsigned = {...dispatch,status:'draft'};
+  assert.match(buildHardwareRetestHistory([run,unsigned,previous], {id:'sheet-2',version:8}, unsigned.id).rows.at(-1)[1], /awaiting QA approval/);
 });
 
 test('hardware comparisons preserve conflicting locked values and match equivalent explicit units', async () => {

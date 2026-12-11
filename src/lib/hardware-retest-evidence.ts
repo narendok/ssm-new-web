@@ -6,6 +6,66 @@ const evidenceTypes = new Set(["test run", "unit test record", "unit retest", "t
 const allowedResults = new Set(["PASS", "FAIL", "BLOCKED", "NT", "NA"]);
 const approvedStatuses = new Set(["approved", "released", "frozen"]);
 
+export const dispatchRestorationSection = "Reviewed shipping restoration checklist";
+export const dispatchRestorationColumns = ["Control", "Item", "Initial state", "Test state", "Required shipping state", "Observed shipping state", "Result", "Evidence reference"] as const;
+export const dispatchRestorationControls = ["DEBUG JUMPER", "TEMPORARY OVERRIDE", "PRODUCTION FIRMWARE", "FINAL INSPECTION"] as const;
+
+export function parseDispatchRestorationRows(input: string): string[][] | undefined {
+  const value = input.trim();
+  if (!value) return [];
+  if (!value.startsWith("[")) return value.split(/;|\r?\n/).map(line => line.split("|"));
+  try {
+    const rows: unknown = JSON.parse(value);
+    if (Array.isArray(rows) && rows.every(row => Array.isArray(row) && row.length === dispatchRestorationColumns.length &&
+      row.every(cell => typeof cell === "string"))) return rows;
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+export function isApprovedPassingUnitTest(record: { type: string; status: string; fields: Record<string, unknown> }) {
+  const { revision, serialNumber, pcbSerialNumber, result, testResult } = record.fields;
+  return evidenceTypes.has(record.type.trim().toLowerCase()) && approvedStatuses.has(record.status.trim().toLowerCase()) &&
+    [revision, serialNumber, pcbSerialNumber].every(value => typeof value === "string" && value.trim()) &&
+    String(result || testResult || "").trim().toUpperCase() === "PASS";
+}
+
+function reviewDispatchRestoration(dispatch: AnalysisRecord, citation: string) {
+  const values = parseDispatchRestorationRows(dispatch.fields["dispatchRestorationRows"] ?? "");
+  const rows: string[][] = [];
+  const controls = new Map<string, boolean>();
+  const items = new Set<string>();
+  const block = (reason: string) => ({
+    title: dispatchRestorationSection,
+    rows: [[dispatchRestorationSection, `BLOCKED — ${reason}`, `${citation} · Owner QA / EMF · Release review pending`]],
+    missingFields: [`${dispatch.reference} · ${reason}`],
+  });
+  if (!values?.length) return block("Record the itemized shipping restoration checks");
+  for (const [index, row] of values.entries()) {
+    const cells = row.map(cell => cell.trim());
+    const [control, item, initial, underTest, requiredState, observed, result, reference] = cells;
+    if (cells.length !== dispatchRestorationColumns.length || !control || !dispatchRestorationControls.some(value => value === control) || !item ||
+      !reference || /^(?:TBD|pending|none|unknown|N\/A)$/i.test(reference)) return block(`Check the control, item and evidence on restoration row ${index + 1}`);
+    const key = `${control} · ${item.toUpperCase()}`;
+    const canExclude = control === "DEBUG JUMPER" || control === "TEMPORARY OVERRIDE";
+    const excluded = result === "NA";
+    const repeated = controls.has(control) && (!canExclude || excluded || controls.get(control));
+    if (items.has(key) || repeated) return block(`Resolve duplicate or conflicting checklist entries for ${control}`);
+    if (excluded ? !canExclude || Boolean(initial || underTest || requiredState || observed)
+      : result !== "VERIFIED" || ![initial, underTest, requiredState, observed].every(value => value && !/^(?:TBD|pending|unknown|N\/A)$/i.test(value)) ||
+        requiredState?.toUpperCase() !== observed?.toUpperCase()) {
+      return block(`Verify the required and observed shipping state for ${control} · ${item}`);
+    }
+    items.add(key);
+    controls.set(control, excluded);
+    rows.push([`${control} · ${item}`, cells.slice(2).map((value, i) => value && `${dispatchRestorationColumns[i + 2]}: ${value}`).filter(Boolean).join(" · "), citation, ...cells]);
+  }
+  const missing = dispatchRestorationControls.filter(control => !controls.has(control));
+  if (missing.length) return block(`Check ${missing.join(", ")} before dispatch`);
+  return { title: dispatchRestorationSection, rows, missingFields: [] };
+}
+
 export function buildHardwareRetestHistory(relatedRecords: readonly AnalysisRecord[], baseline?: Pick<InputSheet, "id" | "version">, selectedRecordId?: string) {
   const approved = relatedRecords.filter((record) =>
     approvedStatuses.has(record.status.trim().toLowerCase()) && Boolean(record.fields["revision"]?.trim()),
@@ -16,6 +76,7 @@ export function buildHardwareRetestHistory(relatedRecords: readonly AnalysisReco
   const missingFields: string[] = [];
   const verifiedFields = new Map<string, { value: string; source: string }[]>();
   const evidenceRuns = new Map<string, AnalysisRecord>();
+  let restoration: ReturnType<typeof reviewDispatchRestoration> | undefined;
   const addressedFailures = new Set<string>();
   const supersededRetests = new Set<string>();
   const terminalRetestsBySerial = new Map<string, Set<string>>();
@@ -44,12 +105,21 @@ export function buildHardwareRetestHistory(relatedRecords: readonly AnalysisReco
     const matches = evidence.filter((record) => record.id === value.trim() || record.reference === value.trim());
     return matches.length === 1 ? matches[0] : undefined;
   };
-  const selectedRun = relatedRecords.find(record => record.id === selectedRecordId && evidenceTypes.has(record.type.trim().toLowerCase()));
-  const selectedSerial = selectedRun?.fields["serialNumber"]?.trim();
-  const dispatchRecords = baseline ? approved.filter(record => /^(dispatch sign-off|dispatch inspection)$/i.test(record.type.trim()) &&
-    (!selectedRun || Boolean(selectedSerial && record.fields["serialNumber"]?.trim() === selectedSerial)) &&
+  const isDispatch = (record: AnalysisRecord) => /^(dispatch sign-off|dispatch inspection)$/i.test(record.type.trim());
+  const selectedRecord = relatedRecords.find(record => record.id === selectedRecordId);
+  const selectedRun = selectedRecord && evidenceTypes.has(selectedRecord.type.trim().toLowerCase()) ? selectedRecord : undefined;
+  const selectedDispatch = selectedRecord && isDispatch(selectedRecord) ? selectedRecord : undefined;
+  const selectedSerial = (selectedRun ?? selectedDispatch)?.fields["serialNumber"]?.trim();
+  const unitDispatch = approved.filter(record => isDispatch(record) && record.area?.toUpperCase() === "QA" &&
+    (!selectedDispatch || selectedDispatch.id === record.id) &&
+    (!(selectedRun || selectedDispatch) || Boolean(selectedSerial && record.fields["serialNumber"]?.trim() === selectedSerial)));
+  const dispatchRecords = baseline ? unitDispatch.filter(record =>
     record.fields["requirementSheetId"] === baseline.id && record.fields["requirementVersion"] === String(baseline.version)) : [];
   const unitSerial = selectedSerial || (dispatchRecords.length === 1 ? dispatchRecords[0]?.fields["serialNumber"]?.trim() : undefined);
+  if (selectedDispatch && !unitDispatch.length) {
+    missingFields.push(`${selectedDispatch.reference} · confirm QA approval and unit serial`);
+    rows.push([`Dispatch sign-off · ${selectedDispatch.reference}`, "BLOCKED — the selected sign-off is awaiting QA approval or an exact unit serial", `${cite(selectedDispatch)} · Owner QA · Release review pending`]);
+  }
   if (selectedRun) {
     if (evidence.includes(selectedRun) && selectedSerial && result(selectedRun)) {
       captureRun(selectedRun);
@@ -159,17 +229,22 @@ export function buildHardwareRetestHistory(relatedRecords: readonly AnalysisReco
     const configuration = fields["shippingConfiguration"]?.trim();
     const removal = fields["overrideRemovalEvidence"]?.trim();
     const signOff = fields["approvalEvidence"]?.trim();
+    restoration = reviewDispatchRestoration(dispatch, cite(dispatch));
+    missingFields.push(...restoration.missingFields);
     const terminalRetests = serial ? terminalRetestsBySerial.get(serial) : undefined;
     const precedingRun = resolve(finalRun?.fields["previousTestRun"]);
     const followsTerminal = finalRun && (!terminalRetests || terminalRetests.has(finalRun.id) ||
       Boolean(precedingRun && terminalRetests.has(precedingRun.id)));
-    if (serial && finalRun && finalRun.fields["serialNumber"]?.trim() === serial && result(finalRun) === "PASS" && !supersededRetests.has(finalRun.id) && !unresolvedFailure &&
+    const sameReleasedUnit = finalRun && isApprovedPassingUnitTest(finalRun) && finalRun.fields["serialNumber"]?.trim() === serial &&
+      finalRun.fields["pcbSerialNumber"]?.trim() === fields["pcbSerialNumber"]?.trim() && finalRun.fields["revision"]?.trim() === fields["finalTestRunRevision"]?.trim();
+    if (serial && sameReleasedUnit && !supersededRetests.has(finalRun.id) && !unresolvedFailure &&
       followsTerminal &&
       !missingFields.length && fields["restorationVerified"]?.trim().toLowerCase() === "yes" && configuration && removal && signOff) {
       capture("dispatchReference", dispatch.reference, dispatch);
       capture("shippingConfiguration", configuration, dispatch);
       capture("overrideRemovalEvidence", removal, dispatch);
       capture("approvalEvidence", signOff, dispatch);
+      capture("disposition", "QA verified shipping restoration", dispatch);
       evidenceRuns.set(finalRun.id, finalRun);
       if (!selectedRun) {
         verifiedFields.delete("serialNumber");
@@ -177,14 +252,17 @@ export function buildHardwareRetestHistory(relatedRecords: readonly AnalysisReco
       }
       rows.push([`Dispatch sign-off · ${serial}`, `${dispatch.reference} · Final test ${finalRun.reference} · PASS`, `${cite(dispatch)} · ${cite(finalRun)}`]);
     } else {
-      missingFields.push(`${dispatch.reference} · verify restoration, same-unit passing test and sign-off evidence`);
-      rows.push([`Dispatch sign-off · ${dispatch.reference}`, "BLOCKED — dispatch evidence does not establish release readiness", cite(dispatch)]);
+      missingFields.push(`${dispatch.reference} · verify restoration, same-unit passing test revision and sign-off evidence`);
+      rows.push([`Dispatch sign-off · ${dispatch.reference}`, "BLOCKED — confirm the exact passing test revision, PCB serial and reviewed restoration evidence", `${cite(dispatch)} · Owner QA · Release review pending`]);
     }
   } else if (dispatchRecords.length > 1) {
     missingFields.push("Dispatch sign-off · multiple approved records require unit selection");
     rows.push(...dispatchRecords.map(dispatch => ["Dispatch sign-off candidate", dispatch.reference, cite(dispatch)]));
+  } else if (unitDispatch.length) {
+    missingFields.push("Dispatch sign-off · confirm current approved requirements baseline");
+    rows.push(...unitDispatch.map(dispatch => ["Dispatch sign-off baseline", "BLOCKED — the reviewed dispatch record references a different requirements baseline", `${cite(dispatch)} · Owner QA · Release review pending`]));
   }
-  return { title: "NCR evidence and retest history", rows, missingFields, verifiedFields, evidenceRuns: [...evidenceRuns.values()] };
+  return { title: "NCR evidence and retest history", rows, missingFields, verifiedFields, evidenceRuns: [...evidenceRuns.values()], restoration };
 }
 
 export function reviewUnitTestOriginals(runs: readonly AnalysisRecord[], originals: readonly EngineeringOriginal[]) {
@@ -234,6 +312,7 @@ export function mergeHardwareRetestHistory<T extends {
     ...draft,
     missingFields: [...new Set([...missing, ...history.missingFields])],
     completionPercentage: standardFields ? Math.min(100, draft.completionPercentage + Math.round(linkedFields / standardFields * 100)) : draft.completionPercentage,
-    sections: [...sections, { title: history.title, rows: history.rows }],
+    sections: [...sections, { title: history.title, rows: history.rows },
+      ...(history.restoration ? [{title:history.restoration.title, rows:history.restoration.rows}] : [])],
   };
 }

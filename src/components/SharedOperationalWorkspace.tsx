@@ -4,6 +4,7 @@ import { stageUploadAllowed } from '@/lib/stage-upload-access';
 import { attachReusableRevisionToRecord, getLifecycleWorkspace } from '@/lib/lifecycle-workspace.functions';
 import { InlineCustomerModal } from "./InlineCustomerModal";
 import { SharedSalesPipeline } from "./SharedSalesPipeline";
+import { DispatchRestorationEditor } from "./DispatchRestorationEditor";
 import { SharedMasterSelect } from "./SharedMasterSelect";
 import { isSelectableMasterStatus, sharedMasterOptions } from "@/lib/shared-master-options";
 import { resolveSharedMasterFields } from "@/lib/shared-master-snapshot";
@@ -17,6 +18,9 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { getSharedTestWorkspace, mutateSharedTaskTimer, mutateSharedTestWorkspace } from "@/lib/shared-test.functions";
+import { getProjectInputs } from "@/lib/project-inputs.functions";
+import { latestApprovedVaultBaseline } from "@/lib/shared-vault";
+import { isApprovedPassingUnitTest } from "@/lib/hardware-retest-evidence";
 import { registerSharedDocument } from "@/lib/shared-vault.functions";
 import { beginControlledDocumentUpload, completeControlledDocumentUpload } from "@/lib/controlled-documents.functions";
 import { sharedStageSaveError } from "@/lib/shared-stage-errors";
@@ -391,6 +395,22 @@ function SharedOperationalWorkspaceContent({
   }));
   const originalRecord = data.records.find(r => r.id === recordId);
   const selectedProjectRecord=data.records.find(r=>r.record_type==="Project"&&r.id===values["projectId"]);
+  const editingDispatch = form === "update_record" && originalRecord?.record_type === "Dispatch sign-off";
+  const creatingDispatch = form === "create_record" && values["record_type"] === "Dispatch sign-off";
+  const dispatchProject = editingDispatch
+    ? data.records.find(record => record.record_type === "Project" && [record.id, record.reference].includes(String(originalRecord?.fields["projectId"] ?? "")))
+    : creatingDispatch ? selectedProjectRecord : undefined;
+  const loadDispatchInputs = useServerFn(getProjectInputs);
+  const dispatchInputs = useQuery({
+    queryKey:["project-inputs",membership.organizationId,membership.membershipId],
+    queryFn:() => loadDispatchInputs(),
+    enabled:Boolean(dispatchProject),
+  });
+  const dispatchBaseline = dispatchProject ? latestApprovedVaultBaseline(dispatchInputs.data?.sheets ?? [], dispatchProject.id) : undefined;
+  const dispatchRuns = dispatchProject ? data.records.filter(record =>
+    [dispatchProject.id, dispatchProject.reference].includes(String(record.fields["projectId"] ?? "")) &&
+    isApprovedPassingUnitTest({type:record.record_type,status:record.status,fields:record.fields})) : [];
+  const dispatchRun = dispatchRuns.find(record => [record.id, record.reference].includes(values["finalTestRun"] ?? ""));
   const projectBaseline=readLifecycleBaseline(String(selectedProjectRecord?.fields['lifecycleBaseline']||''));
   const configuredRecordStages=projectBaseline?.stages ?? CANONICAL_STAGE_TEMPLATES.map(stage=>({code:stage.stageCode,name:stage.name,phase:stage.phaseCode,department:stage.defaultOwner,exitTypes:[]}));
   const generatedReferenceBase = automaticRecordReference(
@@ -1314,6 +1334,23 @@ function SharedOperationalWorkspaceContent({
             onSubmit={(e) => {
               e.preventDefault();
               if (!form) return;
+              let dispatchBinding: Record<string,string> = {};
+              if (creatingDispatch || editingDispatch) {
+                if (!dispatchRun || !dispatchBaseline || dispatchInputs.isFetching || dispatchInputs.isError) {
+                  setError("Choose an approved passing unit run and wait for the approved requirements baseline.");
+                  return;
+                }
+                if (editingDispatch && originalRecord?.fields["requirementSheetId"] &&
+                  (originalRecord.fields["requirementSheetId"] !== dispatchBaseline.id || originalRecord.fields["requirementVersion"] !== String(dispatchBaseline.version))) {
+                  setError("This sign-off references an older requirements baseline. Create a new sign-off for the current approved baseline.");
+                  return;
+                }
+                dispatchBinding = {
+                  requirementSheetId:dispatchBaseline.id, requirementVersion:String(dispatchBaseline.version),
+                  finalTestRun:dispatchRun.id, finalTestRunRevision:String(dispatchRun.fields["revision"]),
+                  serialNumber:String(dispatchRun.fields["serialNumber"]), pcbSerialNumber:String(dispatchRun.fields["pcbSerialNumber"]),
+                };
+              }
               if (form === "update_record") {
                 const original = data.records.find((r) => r.id === recordId);
                 if (!original) return;
@@ -1321,7 +1358,7 @@ function SharedOperationalWorkspaceContent({
                 void save("update_record", {
                   record_id: recordId,
                   expected_updated_at: original.updated_at,
-                  fields: { ...original.fields, ...fields },
+                  fields: { ...original.fields, ...fields, ...dispatchBinding },
                   notes: notes || "",
                 });
               } else if (form === "create_record") {
@@ -1347,7 +1384,7 @@ function SharedOperationalWorkspaceContent({
                   project_id: values["projectId"] || null,
                   department_id: selectedDepartment,
                   record_type: values["record_type"] || "",
-                  fields,
+                  fields: { ...fields, ...dispatchBinding },
                   currentStage:hardwareStageForRecordType(values["record_type"]||"")?.code||attachmentStageCode,
                   lifecycleStage:hardwareStageForRecordType(values["record_type"]||"")?.code||attachmentStageCode,
                   companyPhase:configuredRecordStages.find(stage=>stage.code===(hardwareStageForRecordType(values["record_type"]||"")?.code||attachmentStageCode))?.phase||"",
@@ -1413,11 +1450,14 @@ function SharedOperationalWorkspaceContent({
                         const stageDef=baseline?.stages.find(s=>s.code===current);
                         const nextSpec=recordFormSpec(dept?.code||actor.department_code||'',baseline?.stages.filter(s=>s.department===dept?.code).flatMap(s=>s.exitTypes));
                         const desired=stageDef?.exitTypes.find(type=>nextSpec?.types.includes(type))||'';
-                        setValues(previous=>({...previous,projectId:id,...(desired?{['record_type']:desired}:{}),...(!previous['title']&&stageDef?{['title']:`${project?.title||project?.reference} · ${stageDef.name} · Draft`}:{})}));
+                        setValues(previous=>({...previous,projectId:id,
+                          ...(previous["record_type"] === "Dispatch sign-off"
+                            ? {finalTestRun:""}
+                            : {...(desired?{record_type:desired}:{}),...(!previous["title"]&&stageDef?{title:`${project?.title||project?.reference} · ${stageDef.name} · Draft`}:{})})}));
                       }}/>
                     </label>}
                     {projectApplies && values["projectId"]&&<section aria-label="Automatic project phase and stage" className="rounded-md border bg-muted/20 p-2 text-xs sm:col-span-2"><p className="font-medium">Project phase and record stage · automatic</p><p>{projectPhase?`${projectPhase[0]} · ${projectPhase[1]}`:projectStage?.phaseTitle||"Canonical phase not recorded"}</p><p>{projectStage?`${projectStage.stageCode} · ${projectStage.name}`:projectStoredStageLabel?`Legacy stage label: ${projectStoredStageLabel} · canonical stage code not recorded`:"No current lifecycle stage is recorded for this project."}</p>{!projectStage&&projectStoredStageLabel&&<p className="text-muted-foreground">Stage-bound upload stays locked until this legacy label is reconciled to a canonical stage; no phase is guessed.</p>}{mappedAttachment&&projectStage&&<p className="text-muted-foreground">This record’s original is mapped to {mappedAttachment.stageCode}; upload is enabled only at that stage or its immediate predecessor.</p>}</section>}
-                    {spec && recordFields(spec, values["record_type"] || "").filter(field => field.key !== "projectId").filter(field => field.key !== "procurementTrack" || !procurementTrack(values["record_type"] || "")).map(field => (
+                    {spec && recordFields(spec, values["record_type"] || "").filter(field => !["projectId","dispatchRestorationRows"].includes(field.key)).filter(field => field.key !== "procurementTrack" || !procurementTrack(values["record_type"] || "")).map(field => (
                       <label key={field.key} className="grid gap-1 text-xs">{field.label}
                         {renderFieldInput(field)}
                       </label>
@@ -1485,11 +1525,23 @@ function SharedOperationalWorkspaceContent({
               </>
             )}
                     {form === 'update_record'&&originalRecord?.fields['reusedOriginalDocumentId']&&<div className="rounded border border-border p-3 text-xs"><p>Reused original · revision {String(originalRecord.fields['reusedOriginalRevision'])} · evaluation link</p><p>{String(originalRecord.fields['reuseAssessment'])}</p><button type="button" className="underline" onClick={()=>onOpenVault?.(String(originalRecord.fields['reusedOriginalDocumentId']),String(originalRecord.fields['reusedSourceProjectId']))}>Open source original</button></div>}
-                    {form === "update_record" && spec && recordFields(spec, data.records.find(r => r.id === recordId)?.record_type || "").filter(field => field.key !== "projectId").filter(field => field.key !== "procurementTrack" || !procurementTrack(originalRecord?.record_type || "")).map(field => (
+                    {form === "update_record" && spec && recordFields(spec, data.records.find(r => r.id === recordId)?.record_type || "").filter(field => !["projectId","dispatchRestorationRows"].includes(field.key)).filter(field => field.key !== "procurementTrack" || !procurementTrack(originalRecord?.record_type || "")).map(field => (
                       <label key={field.key} className="grid gap-1 text-xs">{field.label}
                         {renderFieldInput(field)}
                       </label>
                     ))}
+            {(creatingDispatch || editingDispatch) && <section aria-label="Dispatch traceability" className="grid gap-2 rounded-md border border-border p-3 text-xs">
+              <SharedMasterSelect label="Approved passing unit test" required options={dispatchRuns.map(run => ({
+                value:run.id,label:`${run.reference} · Rev ${run.fields["revision"]} · Unit ${run.fields["serialNumber"]} · PCB ${run.fields["pcbSerialNumber"]}`,
+              }))} value={dispatchRun?.id || ""} disabled={Boolean(persistedRecord)}
+                onChange={value => setValues(previous => ({...previous, finalTestRun:value}))}/>
+              <p>{dispatchBaseline ? `Approved requirements · Rev ${dispatchBaseline.revision} · version ${dispatchBaseline.version}`
+                : dispatchInputs.isFetching ? "Loading the approved requirements baseline…" : "Select a project with an approved requirements baseline."}</p>
+              {!dispatchRuns.length && dispatchProject && <p>No visible passing unit test has both the unit serial and PCB serial recorded.</p>}
+            </section>}
+            {(creatingDispatch || editingDispatch) && <DispatchRestorationEditor value={values["dispatchRestorationRows"] || ""}
+              disabled={busy || Boolean(persistedRecord)}
+              onChange={value => setValues(previous => ({...previous, dispatchRestorationRows:value}))}/>}
             {form !== "create_project" && (
               <label className="grid gap-1 text-xs">
                 Revision

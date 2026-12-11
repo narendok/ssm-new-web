@@ -2,6 +2,7 @@ import { strToU8, zipSync } from "fflate";
 import type { PrintableDocumentProps, TemplateSettingsProps } from "@/components/DocumentStandardViewer";
 import { supportsDraftDocx, type buildDocumentDraft, type PersistedDocumentDraftSnapshot } from "./document-draft";
 import { analogScalingColumns, analogScalingSection, communicationColumns, communicationSection, failSafeColumns, failSafeSection, jigCircuitColumns, jigCircuitSection, mcuPinColumns, mcuPinSection, programmingInterfaceColumns, programmingInterfaceSection } from "./hardware-engineering-sources";
+import { dispatchRestorationColumns, dispatchRestorationSection } from "./hardware-retest-evidence";
 
 const word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -29,6 +30,8 @@ const engineeringTables = {
     { title: communicationSection, columns: communicationColumns, widths: [950, 1050, 1400, 1150, 1600, 1150, 1400, 1500, 1500, 1850], sourceLabel: "Reviewed pinout" },
   ],
   "STATION-WIRING": [{ title: jigCircuitSection, columns: jigCircuitColumns, widths: [1000, 650, 1000, 1700, 1050, 850, 900, 1850], sourceLabel: "Reviewed fixture" }],
+  "UNIT-EVIDENCE": [{ title: dispatchRestorationSection, columns: dispatchRestorationColumns,
+    widths: [1600, 1600, 1400, 1400, 2000, 2000, 1000, 2700], sourceLabel: "Reviewed QA dispatch record" }],
 } as const;
 
 function engineeringTable(rows: string[][], spec: (typeof engineeringTables)[keyof typeof engineeringTables][number]) {
@@ -47,8 +50,9 @@ export function buildDraftDocx(
   if (!draft.supported || !supportsDraftDocx(draft.type)) throw new Error("Word export is unavailable for this template.");
 
   const baseline = draft.snapshot.requirementBaseline;
-  const tables = draft.type === "HSI" || draft.type === "STATION-WIRING" ? engineeringTables[draft.type] : [];
-  const pageSize = draft.type === "HSI" && draft.sections.some(section => section.title === communicationSection && section.rows.some(row => row.length === communicationColumns.length + 3))
+  const tables = draft.type === "HSI" || draft.type === "STATION-WIRING" || draft.type === "UNIT-EVIDENCE" ? engineeringTables[draft.type] : [];
+  const wideTables = tables.filter(table => table.title === communicationSection || table.title === dispatchRestorationSection);
+  const pageSize = draft.sections.some(section => wideTables.some(table => section.title === table.title && section.rows.some(row => row.length === table.columns.length + 3)))
     ? '<w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>'
     : '<w:pgSz w:w="11906" w:h="16838"/>';
   const body = [

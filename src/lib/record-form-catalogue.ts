@@ -13,7 +13,7 @@ export function projectLinkModeForRecordType(
   if ((code === "SAL" && type === "Enquiry") || ["HR", "HROPS", "HR/OPS"].includes(code)) return "none";
   const stageBound = stages.some(stage => stage.department.toUpperCase() === code && stage.exitTypes.includes(type));
   if (stageBound) return "required";
-  if (["Fixture wiring", "Pinout schedule", "DFMEA", "Station calibration review", "Bring-up procedure", "Unit test record", "Unit retest"].includes(type)) return "required";
+  if (["Fixture wiring", "Pinout schedule", "DFMEA", "Station calibration review", "Bring-up procedure", "Unit test record", "Unit retest", "Dispatch sign-off"].includes(type)) return "required";
   if (code === "SAL" && ["Opportunity", "Order", "Handover"].includes(type)) return "optional";
   const spec = recordFormSpec(code);
   const projectField = spec?.fields.find(field => field.key === "projectId" || field.key === "project_id" || field.master === "projects");
@@ -230,7 +230,7 @@ export const formSpecs: Partial<Record<string, RecordFormSpec>> = {
     ],
   },
   qa: {
-    types: ["APQP gate", "DVP&R", "IQC", "IPQC", "FQC", "8D CAPA", "Certificate", "Station calibration review", "Unit test record", "Unit retest"],
+    types: ["APQP gate", "DVP&R", "IQC", "IPQC", "FQC", "8D CAPA", "Certificate", "Station calibration review", "Unit test record", "Unit retest", "Dispatch sign-off"],
     fields: [
       { key: "controlledNumber", label: "Controlled number", required: true },
       { key: "title", label: "Title", required: true },
@@ -376,6 +376,13 @@ export function recordFields(spec: RecordFormSpec, type: string): RecordField[] 
     {key:"fixtureRevision",label:"Approved fixture record revision",required:true},
     {key:"calibrationEvidence",label:"Calibration certificates and instrument coverage",required:true},
     {key:"calibrationValidThrough",label:"Earliest calibration expiry (UTC)",kind:"date",required:true},
+  ];
+  if (type === "Dispatch sign-off") return [
+    {key:"shippingConfiguration",label:"Released shipping configuration reference",required:true},
+    {key:"overrideRemovalEvidence",label:"Controlled restoration evidence reference"},
+    {key:"approvalEvidence",label:"QA sign-off evidence reference"},
+    {key:"restorationVerified",label:"Overall restoration verified",kind:"select",options:["Yes","No"],required:true},
+    {key:"dispatchRestorationRows",label:"Shipping restoration checklist",required:true},
   ];
   const failSafeRows = {key:"failSafeRows",label:"DFMEA rows separated by ; — driver or actuator output | boot state | brownout state | detected fault and safe state | DFMEA item. If reviewed as inapplicable, enter N/A: reason."};
   const evidenceStage=type.startsWith('Stage evidence · ')?hardwareStageForRecordType(type):undefined;
