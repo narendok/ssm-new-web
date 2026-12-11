@@ -286,7 +286,7 @@ export const DOCUMENT_TEMPLATE_VERSION = "2026-11-15.1";
 const revisedHardwareTemplates = new Set(["HSI", "BRINGUP-MATRIX", "STATION-WIRING", "UNIT-EVIDENCE"]);
 
 function documentTemplateVersion(type: string | undefined) {
-  if (type === "HSI") return "2026-12-11.10";
+  if (type === "HSI") return "2026-12-11.11";
   if (type === "BRINGUP-MATRIX") return "2026-12-11.11";
   if (type === "STATION-WIRING") return "2026-12-11.7";
   if (type === "UNIT-EVIDENCE") return "2026-12-11.7";

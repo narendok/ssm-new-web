@@ -170,19 +170,39 @@ export const analogScalingSection = "Reviewed analog input scaling and tolerance
 export const analogScalingColumns = ["ADC channel", "Input signal", "Divider components and values", "Vref", "Scaling equation", "Worst-case tolerance"] as const;
 export const failSafeSection = "Reviewed DFMEA fail-safe defaults";
 export const failSafeColumns = ["Driver or actuator output", "Boot state", "Brownout state", "Detected fault and safe state", "DFMEA item"] as const;
+export const programmingInterfaceSection = "Reviewed programming and debug interface";
+export const programmingInterfaceColumns = ["Header", "Debug interface", "Pin assignments", "Boot strap states", "Revision-specific jumpers"] as const;
+export const communicationSection = "Reviewed communication matrix";
+export const communicationColumns = ["Bus instance", "Interface type", "Transceiver", "Data rate", "Termination strategy", "Termination resistance", "Address map", "Chip-select polarity", "Message IDs", "Message definition"] as const;
 
 const hsiReviewTables = [
   { title: analogScalingSection, columns: analogScalingColumns, kind: "schematic", source: "schematic",
     key: "analogScalingRows", owner: "EHW / FW" },
   { title: failSafeSection, columns: failSafeColumns, kind: "dfmea", source: "Hardware DFMEA",
     key: "failSafeRows", owner: "EHW / FW / QA" },
+  { title: programmingInterfaceSection, columns: programmingInterfaceColumns, kind: "pinout", source: "pinout schedule",
+    key: "programmingInterfaceRows", owner: "EHW / FW" },
+  { title: communicationSection, columns: communicationColumns, kind: "pinout", source: "pinout schedule",
+    key: "communicationRows", owner: "EHW / FW" },
 ] as const;
 
 export type HsiDesignSourceSelections = Partial<Record<(typeof hsiReviewTables)[number]["kind"], string>>;
 
+export function scopeHsiDesignRecords(records: readonly AnalysisRecord[], relatedRecordId: string, selections?: HsiDesignSourceSelections) {
+  const related = records.find(record => record.id === relatedRecordId);
+  const relatedKind = sourceKind(related?.type ?? "");
+  return records.filter(record => {
+    const kind = sourceKind(record.type);
+    if (kind !== "pinout" && kind !== "schematic" && kind !== "dfmea") return true;
+    const preferredId = selections?.[kind] || (kind === relatedKind ? relatedRecordId : undefined);
+    return !preferredId || record.id === preferredId;
+  });
+}
+
 export function hsiDesignSourceOptions(records: readonly AnalysisRecord[]) {
   const approved = approvedSources(records);
-  return hsiReviewTables.map(spec => ({
+  const sourceKinds = new Map(hsiReviewTables.map(spec => [spec.kind, spec]));
+  return [...sourceKinds.values()].map(spec => ({
     kind: spec.kind,
     label: `Approved ${spec.source}`,
     options: approved.filter(({kind}) => kind === spec.kind).map(({record,revision}) => ({
@@ -192,27 +212,41 @@ export function hsiDesignSourceOptions(records: readonly AnalysisRecord[]) {
   }));
 }
 
-export function reviewHsiDesignTables(records: readonly AnalysisRecord[], selectedRecordId?: string, analogRequirement?: { count: number; source: string }, selections?: HsiDesignSourceSelections) {
+const communicationRequirementColumns = [
+  { id: "INT-0121", heading: "Data rate" },
+  { id: "INT-0123", heading: "Termination strategy" },
+  { id: "INT-0122", heading: "Message definition" },
+] as const;
+
+export function reviewHsiDesignTables(records: readonly AnalysisRecord[], selectedRecordId?: string, analogRequirement?: { count: number; source: string }, selections?: HsiDesignSourceSelections, trace: ReturnType<typeof traceHardwareRequirements> = []) {
   const selected = records.find(record => record.id === selectedRecordId);
   const approved = approvedSources(records);
   return hsiReviewTables.map(spec => {
     const preferredId = selections?.[spec.kind] || (sourceKind(selected?.type ?? "") === spec.kind ? selectedRecordId : undefined);
     const sources = approved.filter(({record,kind}) => kind === spec.kind &&
       (!preferredId || record.id === preferredId));
-    const cite = ({record,revision}: (typeof sources)[number]) => `${record.reference} · Rev ${revision} · Record ${record.id}`;
+    const cite = ({record,revision}: (typeof sources)[number]) => [
+      `${record.reference} · Rev ${revision} · Record ${record.id}`,
+      spec.kind === "pinout" && record.fields["hardwareRevision"] && `PCB ${record.fields["hardwareRevision"]}`,
+    ].filter(Boolean).join(" · ");
     const requirement = spec.kind === "schematic" ? analogRequirement : undefined;
+    const wired = spec.title === communicationSection ? trace.filter(row => !row.missing &&
+      (row.id === "INT-0116" || communicationRequirementColumns.some(mapping => mapping.id === row.id))) : [];
     const block = (reason: string) => ({ title: spec.title, missingFields: [spec.title], rows: [
-      [spec.title, `BLOCKED — ${reason}`, [...sources.map(cite), ...(requirement ? [`INT-0083 · ${requirement.source}`] : []), `Owner ${spec.owner} · Release review pending`].join(" · ")],
+      [spec.title, `BLOCKED — ${reason}`, [...sources.map(cite), ...(requirement ? [`INT-0083 · ${requirement.source}`] : []),
+        ...new Set(wired.map(row => `${row.id} · ${row.source}`)), `Owner ${spec.owner} · Release review pending`].join(" · ")],
     ] });
     if (sources.length !== 1) return block(sources.length ? `Select the intended approved ${spec.source} revision`
       : preferredId ? `Selected ${spec.source} record ${preferredId} is unavailable or awaiting approval` : `No approved ${spec.source} is visible`);
     const source = sources[0]!;
     const data = source.record.fields[spec.key]?.trim();
     if (!data) return block(`Record the reviewed rows or a documented applicability decision on the approved ${spec.source}`);
+    if (spec.kind === "pinout" && !source.record.fields["hardwareRevision"]?.trim()) return block("Record the supported PCB revision on the approved pinout schedule");
     const requiredCount = requirement?.count;
     const reason = data.match(/^N\/A\s*:\s*(\S.*)$/i)?.[1];
     if (reason && !/[;|]/.test(reason) && !/^(?:TBD|unknown|pending|none)\b/i.test(reason)) {
       if (requiredCount) return block(`The locked INT-0083 baseline requires ${requiredCount} analog inputs`);
+      if (wired.length) return block("Reconcile the not-applicable decision with the locked wired-interface requirements");
       return { title: spec.title, missingFields: [], rows: [[spec.title, `Reviewed not applicable · ${reason}`, cite(source)]] };
     }
     const rows: string[][] = [];
@@ -220,7 +254,7 @@ export function reviewHsiDesignTables(records: readonly AnalysisRecord[], select
     for (const [index, line] of data.split(/;|\r?\n/).entries()) {
       const cells = line.split("|").map(cell => cell.trim());
       const identifier = cells[0]?.toUpperCase();
-      if (cells.length !== spec.columns.length || !identifier || identifiers.has(identifier) ||
+      if (cells.length !== spec.columns.length || !identifier || /^N\/A\b/.test(identifier) || identifiers.has(identifier) ||
         cells.some(cell => !cell || /^(?:TBD|unknown|pending|N\/A)$/i.test(cell))) {
         return block(`Check all required values and the unique ${spec.columns[0]} on row ${index + 1}`);
       }
@@ -229,6 +263,35 @@ export function reviewHsiDesignTables(records: readonly AnalysisRecord[], select
     }
     if (requiredCount !== undefined && rows.length !== requiredCount) {
       return block(`The approved schematic has ${rows.length} analog rows; the locked INT-0083 baseline requires ${requiredCount}`);
+    }
+    if (wired.length) {
+      const interfaces = [...new Set(wired.filter(row => row.id === "INT-0116").map(row => row.value))];
+      const interfaceColumn = communicationColumns.indexOf("Interface type");
+      const matchingRows = rows.filter(row => interfaces.some(value => engineeringValueKey(value) === engineeringValueKey(row[interfaceColumn + 3]!)));
+      if (interfaces.length !== 1 || !matchingRows.length) {
+        return block(`Identify the reviewed bus that matches locked INT-0116${interfaces.length ? ` «${interfaces.join(" / ")}»` : ""}`);
+      }
+      const mismatches = communicationRequirementColumns.flatMap(({id, heading}) => {
+        const locked = [...new Set(wired.filter(row => row.id === id).map(row => row.value))];
+        if (!locked.length) return [];
+        const column = communicationColumns.indexOf(heading);
+        const approved = [...new Set(matchingRows.map(row => row[column + 3]!))];
+        const keys = new Set(locked.map(engineeringValueKey));
+        return keys.size === 1 && approved.every(value => !/^N\/A\s*:/i.test(value) && keys.has(engineeringValueKey(value))) ? []
+          : [{ column, issue: `${id} source «${approved.join(" / ")}» / locked «${locked.join(" / ")}»` }];
+      });
+      const provenance = [cite(source), ...new Set(wired.map(row => `${row.id} · ${row.source}`)),
+        ...(mismatches.length ? [`Owner ${spec.owner} · Release review pending`] : [])].join(" · ");
+      const matching = new Set(matchingRows);
+      return {
+        title: spec.title,
+        missingFields: mismatches.map(({issue}) => `Reconcile ${issue}`),
+        rows: rows.map(row => {
+          const cells = row.slice(3);
+          if (matching.has(row)) for (const {column,issue} of mismatches) cells[column] = `BLOCKED — ${issue}`;
+          return [cells[0]!, cells.slice(1).map((cell, index) => `${spec.columns[index + 1]}: ${cell}`).join(" · "), provenance, ...cells];
+        }),
+      };
     }
     return { title: spec.title, missingFields: [], rows };
   });
@@ -498,7 +561,7 @@ const verificationOwners: Readonly<Record<string, string>> = {
   railEnablePins: "EHW", powerGoodTiming: "EHW / FW", startupSequence: "EHW / FW", resetReleaseTiming: "EHW / FW",
   shutdownSequence: "EHW / FW", activeCurrentBudget: "EHW / FW", standbyCurrentBudget: "EHW / FW",
   sleepCurrentBudget: "EHW / FW", deepSleepCurrentBudget: "EHW / FW", wakeSources: "EHW / FW", maximumWakeLatency: "EHW / FW",
-  firmwareRevision: "FW", protocolDefinitions: "FW", commandProtocol: "FW", timingConstraints: "FW / EHW",
+  firmwareRevision: "FW", protocolDefinitions: "FW", commandProtocol: "FW", timingConstraints: "FW / EHW", programmingDebugConstraints: "EHW / FW",
   firmwareBuildDate: "FW", firmwareOriginal: "FW", firmwareChecksum: "FW", supportedPcbRevision: "FW / EHW", programmingInstructions: "FW",
   testModeEntry: "FW / QA", testModeExit: "FW / QA", expectedResponses: "FW", serialLoggingContract: "FW / QA",
   fixtureWiring: "EHW / EMF", stationRevision: "EMF", jigRevision: "EMF", instrumentList: "EMF / QA",

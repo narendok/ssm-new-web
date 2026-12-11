@@ -431,12 +431,15 @@ export function recordFields(spec: RecordFormSpec, type: string): RecordField[] 
     ...powerTimingFields,
   ];
   if (type === "Pinout schedule") return [...fields,
+    {key:"hardwareRevision",label:"PCB revision covered by this pinout"},
     {key:"pinMap",label:"Pinout or pinout document reference"},
     {key:"mcuPinRows",label:"MCU rows separated by ; — pin | net | INPUT/OUTPUT/BIDIRECTIONAL/ANALOG/HIGH-Z/POWER/NC | active state | pull | reset state | peripheral. Record None or N/A where reviewed."},
     {key:"wiredInterfaceType",label:"Wired interface on this pinout"},
     {key:"wiredDataRate",label:"Wired data rate with units"},
     {key:"wiredTerminationPreference",label:"Approved termination preference"},
     {key:"programmingDebugConstraints",label:"Programming/debug connector, interface, levels and access constraints"},
+    {key:"programmingInterfaceRows",label:"Debug rows separated by ; — header | interface | pin assignments | boot strap states | revision-specific jumpers. Use N/A: reason if no interface applies."},
+    {key:"communicationRows",label:"Communication rows separated by ; — bus instance | interface type | transceiver | data rate | termination strategy | resistance | address map | chip-select polarity | message IDs | message definition. Use N/A: reason for inapplicable columns."},
   ];
   if (type === "Fixture wiring") return [...fields,
     {key:"stationRevision",label:"Station revision"}, {key:"jigRevision",label:"Jig revision"},

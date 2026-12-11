@@ -651,7 +651,7 @@ test('HSI restores and exports approved analog and DFMEA tables, and withholds i
   assert.equal(reuseDfmea.failSafeRows, dfmea.fields.failSafeRows);
   assert.equal(reuseDfmea.recordStage, undefined);
   const baseline = { count:1, source:'Requirements Rev 2 v8 · Owner EHW' };
-  const design = reviewHsiDesignTables([schematic, dfmea], undefined, baseline);
+  const design = reviewHsiDesignTables([schematic, dfmea], undefined, baseline).slice(0,2);
   assert.deepEqual(design.flatMap(section => section.missingFields), []);
   assert.deepEqual(design[0].rows[0].slice(3), ['ADC1','Input A','R1 30 kΩ, R2 10 kΩ','3.3 V','Vin = 4 × Vadc','±2%']);
   assert.deepEqual(design[1].rows[0].slice(3), ['OUT1','High-Z','Low','Watchdog timeout → Isolated','DFMEA-1']);
@@ -670,14 +670,57 @@ test('HSI restores and exports approved analog and DFMEA tables, and withholds i
   assert.deepEqual(reviewHsiDesignTables([schematic, analogueRevision], schematic.id, baseline)[0].missingFields, []);
   const oldRisk = { ...dfmea, id:'old-fmea', fields:{ ...dfmea.fields, revision:'03' } };
   const competing = [schematic, analogueRevision, dfmea, oldRisk];
-  assert.deepEqual(hsiDesignSourceOptions(competing).map(source => source.options.length), [2, 2]);
-  assert.deepEqual(reviewHsiDesignTables(competing, undefined, baseline, { schematic:schematic.id, dfmea:dfmea.id }).flatMap(section => section.missingFields), []);
+  assert.deepEqual(hsiDesignSourceOptions(competing).map(source => source.options.length), [2, 2, 0]);
+  assert.deepEqual(reviewHsiDesignTables(competing, undefined, baseline, { schematic:schematic.id, dfmea:dfmea.id }).slice(0,2).flatMap(section => section.missingFields), []);
   assert.match(reviewHsiDesignTables(competing, undefined, baseline, { schematic:'withdrawn' })[0].rows[0].join(' '), /Selected schematic record withdrawn is unavailable/);
   const incomplete = { ...dfmea, fields:{ ...dfmea.fields, failSafeRows:'OUT1|High-Z||Watchdog → Isolated|DFMEA-1' } };
   assert.match(reviewHsiDesignTables([incomplete])[1].rows[0].join(' '), /BLOCKED.*required values.*row 1/);
   const noAnalog = { ...schematic, fields:{ ...schematic.fields, analogScalingRows:'N/A: board has no external analogue sensors' } };
   assert.match(reviewHsiDesignTables([noAnalog], undefined, { ...baseline, count:0 })[0].rows[0][1], /Reviewed not applicable/);
   assert.match(reviewHsiDesignTables([noAnalog], undefined, baseline)[0].rows[0][1], /BLOCKED/);
+});
+
+test('HSI communication and debug tables use one approved PCB pinout and hold locked interface disagreements', async () => {
+  const { communicationSection, programmingInterfaceSection, reviewHsiDesignTables, scopeHsiDesignRecords } = await import('../src/lib/hardware-engineering-sources.ts');
+  const { recordFormSpec, recordFieldValues } = await import('../src/lib/record-form-catalogue.ts');
+  const { buildDraftDocx } = await import('../src/lib/document-draft-docx.ts');
+  const { unzipSync,strFromU8 } = require('fflate');
+  const values = { revision:'05', hwStage:'HW_15', hardwareRevision:'PCB-02',
+    programmingInterfaceRows:'J10|SWD|1 SWDIO, 2 SWCLK|BOOT0 low|JP2 open on PCB-02',
+    communicationRows:'CAN1|CAN|TEST-XCVR|0.5 Mbit/s|External|120 Ω|N/A: broadcast|N/A: CAN has no chip select|0x123|TEST-DBC rev B' };
+  const pinout = { id:'pin-new', reference:'TEST-PINOUT', type:'Pinout schedule', status:'approved',
+    fields:recordFieldValues(recordFormSpec('EHW'),'Pinout schedule',values) };
+  const older = { ...pinout, id:'pin-old', fields:{ ...pinout.fields, revision:'04', hardwareRevision:'PCB-01' } };
+  const trace = Object.entries({ 'INT-0116':'CAN', 'INT-0121':'500 kbps','INT-0122':'TEST-DBC rev B','INT-0123':'External' })
+    .map(([id,value])=>({id,value,missing:false,source:'Requirements Rev 2 v12 · Owner EHW'}));
+  const review = (records, selection, locked=trace) => reviewHsiDesignTables(records, undefined, undefined, selection, locked)
+    .filter(section=>[programmingInterfaceSection,communicationSection].includes(section.title));
+  assert.deepEqual(scopeHsiDesignRecords([older,pinout], '', {pinout:pinout.id}).map(record=>record.id), [pinout.id]);
+  const sections = review([older,pinout], {pinout:pinout.id});
+  assert.deepEqual(sections.flatMap(section=>section.missingFields), []);
+  assert.match(sections[0].rows[0].join(' '), /TEST-PINOUT · Rev 05 · Record pin-new · PCB PCB-02/);
+  const restored = restoreDocumentDraftSnapshot({templateType:'HSI',templateVersion:'2026-12-11.11',releaseStatus:'Unissued',sections,missingFields:[]});
+  const parts = unzipSync(buildDraftDocx({documentId:'HSI-TEST',title:'TEST',revision:'01'},restored,
+    {companyName:'TEST',techCenter:'',plantLocation:'',confidentialityNotice:'',complianceFooter:''}));
+  const body = strFromU8(parts['word/document.xml']);
+  assert.match(body,/Boot strap states.*Revision-specific jumpers.*SWD.*BOOT0 low.*JP2 open/);
+  assert.match(body,/Transceiver.*Termination resistance.*Chip-select polarity.*Message IDs.*CAN1.*120 Ω.*0x123/);
+  assert.match(body,/w:orient="landscape"/);
+  assert.match(review([pinout,older])[0].rows[0][1], /BLOCKED.*intended approved pinout/);
+  const incompatible = { ...pinout, fields:{ ...pinout.fields, communicationRows:values.communicationRows.replace('0.5 Mbit/s','250 kbps') } };
+  const blocked = review([incompatible])[1];
+  assert.match(blocked.rows[0].join(' '), /BLOCKED.*INT-0121 source «250 kbps» \/ locked «500 kbps».*Rev 05.*Rev 2 v12/);
+  assert.match(blocked.missingFields[0], /Reconcile INT-0121/);
+  assert.equal(blocked.rows[0][5], 'TEST-XCVR');
+  assert.match(blocked.rows[0][6], /^BLOCKED — INT-0121/);
+  const pending = trace.map(row => row.id === 'INT-0122' ? {...row,value:'N/A: message definition pending'} : row);
+  const unresolved = { ...pinout, fields:{ ...pinout.fields, communicationRows:values.communicationRows.replace('TEST-DBC rev B','N/A: message definition pending') } };
+  assert.match(review([unresolved],undefined,pending)[1].missingFields[0], /INT-0122.*message definition pending/);
+  const missingRevision = { ...pinout, fields:{ ...pinout.fields, hardwareRevision:'' } };
+  assert.match(review([missingRevision])[0].rows[0][1], /BLOCKED.*supported PCB revision/);
+  const noBus = { ...pinout, fields:{ ...pinout.fields, communicationRows:'N/A: board uses only discrete signals' } };
+  assert.match(review([noBus])[1].rows[0][1], /BLOCKED.*locked wired-interface/);
+  assert.match(review([noBus],undefined,[])[1].rows[0][1], /Reviewed not applicable/);
 });
 
 test('different document types use different sections without hardware boilerplate in commercial or HR records', () => {
