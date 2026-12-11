@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from "fflate";
 import type { PrintableDocumentProps, TemplateSettingsProps } from "@/components/DocumentStandardViewer";
 import { supportsDraftDocx, type buildDocumentDraft, type PersistedDocumentDraftSnapshot } from "./document-draft";
-import { mcuPinColumns, mcuPinSection } from "./hardware-engineering-sources";
+import { jigCircuitColumns, jigCircuitSection, mcuPinColumns, mcuPinSection } from "./hardware-engineering-sources";
 
 const word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -20,14 +20,17 @@ function paragraph(value: string, heading = false) {
   return `<w:p><w:r>${heading ? '<w:rPr><w:b/><w:sz w:val="28"/></w:rPr>' : ""}${lines.join("<w:br/>")}</w:r></w:p>`;
 }
 
-function pinoutTable(rows: string[][]) {
-  const widths = [700, 1350, 1200, 1050, 1650, 1250, 1650];
+const engineeringTables = {
+  HSI: { title: mcuPinSection, columns: mcuPinColumns, widths: [700, 1350, 1200, 1050, 1650, 1250, 1650], sourceLabel: "Reviewed pinout" },
+  "STATION-WIRING": { title: jigCircuitSection, columns: jigCircuitColumns, widths: [1000, 650, 1000, 1700, 1050, 850, 900, 1850], sourceLabel: "Reviewed fixture" },
+} as const;
+
+function engineeringTable(rows: string[][], spec: (typeof engineeringTables)[keyof typeof engineeringTables]) {
   const tableRow = (values: readonly string[], header = false) => `<w:tr>${header ? "<w:trPr><w:tblHeader/></w:trPr>" : ""}${values.map(value =>
     `<w:tc>${paragraph(value)}</w:tc>`).join("")}</w:tr>`;
   const borders = ["top", "left", "bottom", "right", "insideH", "insideV"].map(side => `<w:${side} w:val="single" w:sz="4" w:color="B8B8B8"/>`).join("");
-  const sources = [...new Set(rows.map(row => row[2]).filter((source): source is string => Boolean(source)))];
-  const grid = `<w:tblGrid>${widths.map(width => `<w:gridCol w:w="${width}"/>`).join("")}</w:tblGrid>`;
-  return `${sources.map(source => paragraph(`Reviewed pinout: ${source}`)).join("")}<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${borders}</w:tblBorders></w:tblPr>${grid}${tableRow(mcuPinColumns,true)}${rows.map(row => tableRow(row.slice(3))).join("")}</w:tbl>`;
+  const grid = `<w:tblGrid>${spec.widths.map(width => `<w:gridCol w:w="${width}"/>`).join("")}</w:tblGrid>`;
+  return `${paragraph(`${spec.sourceLabel}: ${rows[0]?.[2]}`)}<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${borders}</w:tblBorders></w:tblPr>${grid}${tableRow(spec.columns,true)}${rows.map(row => tableRow(row.slice(3))).join("")}</w:tbl>`;
 }
 
 export function buildDraftDocx(
@@ -38,6 +41,7 @@ export function buildDraftDocx(
   if (!draft.supported || !supportsDraftDocx(draft.type)) throw new Error("Word export is unavailable for this template.");
 
   const baseline = draft.snapshot.requirementBaseline;
+  const table = draft.type === "HSI" || draft.type === "STATION-WIRING" ? engineeringTables[draft.type] : undefined;
   const body = [
     paragraph("DRAFT · UNISSUED", true), paragraph(document.title, true),
     paragraph(`Document ${document.documentId} · ${document.revision}`),
@@ -47,9 +51,9 @@ export function buildDraftDocx(
     paragraph(`Source: ${draft.snapshot.source?.reference ?? "No linked source"}`),
     ...(baseline ? [paragraph(`Requirements baseline: Rev ${baseline.revision} · version ${baseline.version} · ${baseline.sheetId}`)] : []),
     ...draft.sections.flatMap((section) => {
-      const reviewedPins = draft.type === "HSI" && section.title === mcuPinSection && section.rows.length > 0 &&
-        section.rows.every(row => row.length === mcuPinColumns.length + 3 && row[2] && row[2] === section.rows[0]?.[2]);
-      return [paragraph(section.title, true), ...(reviewedPins ? [pinoutTable(section.rows)]
+      const reviewedRows = table && section.title === table.title && section.rows.length > 0 &&
+        section.rows.every(row => row.length === table.columns.length + 3 && row[2] && row[2] === section.rows[0]?.[2]);
+      return [paragraph(section.title, true), ...(reviewedRows ? [engineeringTable(section.rows, table)]
         : section.rows.map(([field, value, source]) => paragraph(`${field}: ${value ?? ""}${source ? ` (${source})` : ""}`)))];
     }),
     ...(draft.missingFields.length ? [

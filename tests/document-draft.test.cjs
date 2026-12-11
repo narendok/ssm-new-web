@@ -183,6 +183,13 @@ test('approved fixture circuit rows reach the Jig Connection Map as separate col
   assert.match(map, />JIG-TEST-01 · Rev 04 · Record fixture-id</);
   assert.match(map, />NC</);
   assert.match(map, />DNP</);
+  const {buildDraftDocx} = await import('../src/lib/document-draft-docx.ts');
+  const word = section => strFromU8(unzipSync(buildDraftDocx({documentId:'JIG-01',title:'Fixture test',revision:'Rev 01'},
+    restoreDocumentDraftSnapshot({templateType:'STATION-WIRING',templateVersion:'v1',releaseStatus:'Unissued',sections:[section],missingFields:section.missingFields}),
+    {companyName:'TEST',techCenter:'',plantLocation:'',confidentialityNotice:'',complianceFooter:''}))['word/document.xml']);
+  const wiring = word(verified);
+  assert.match(wiring, /Reviewed fixture: JIG-TEST-01 · Rev 04.*<w:tbl>.*<w:tblHeader\/>.*DUT connector.*Connection state/);
+  assert.match(wiring, /<w:tc><w:p><w:r><w:t[^>]*>A1<\/w:t>.*>24 AWG<.*>CONNECTED<.*>NC<.*>DNP</);
   assert.deepEqual(reviewJigCircuits([fixture,{...fixture,id:'other',reference:'JIG-TEST-02'}],fixture.id).rows,verified.rows);
   assert.equal(reviewJigCircuits([fixture,{...fixture,id:'other',status:'draft'}],'other').missingFields.length,1);
   const changed = mapValue => ({...fixture,fields:{...fixture.fields,jigCircuitRows:mapValue}});
@@ -191,6 +198,8 @@ test('approved fixture circuit rows reach the Jig Connection Map as separate col
     assert.equal(blocked.missingFields.length, 1);
     assert.match(blocked.rows[0][1], /^BLOCKED/);
     assert.match(blocked.rows[0][2], /Owner EHW \/ EMF/);
+    assert.match(word(blocked), /BLOCKED/);
+    assert.doesNotMatch(word(blocked), /<w:tbl>/);
   }
 });
 
