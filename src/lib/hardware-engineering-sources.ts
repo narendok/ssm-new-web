@@ -68,7 +68,7 @@ export function approvedTestTolerances(
     const selected = selectedTests.get(id);
     if (!min || !max || !unit || !selected || selected.unit.trim() !== unit || !condition || !revision || f["requirementSheetId"] !== baseline.id || f["requirementVersion"] !== String(baseline.version)) continue;
     if (![min, max].every(value => /^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(value) && Number.isFinite(Number(value))) || Number(min) > Number(max)) continue;
-    const row = [id, `${min} to ${max} ${unit}`, `${record.reference} · Rev ${revision} · ${record.status} · Record ${record.id} · Condition ${condition}`, unit, condition];
+    const row = [id, `${min} to ${max} ${unit}`, `${record.reference} · Rev ${revision} · ${record.status} · Record ${record.id} · Condition ${condition}`, unit, condition, record.id];
     const issue = nominalToleranceIssue(id, selected.value, row[1]!, unit);
     if (issue && !withheld.has(id)) withheld.set(id, issue);
     rowsByMasterId.set(id, [...(rowsByMasterId.get(id) ?? []), row]);
@@ -88,6 +88,46 @@ export function approvedTestTolerances(
         `${source ?? ""} · ${selectedTests.get(id)?.source || "Locked requirement"} · Owner QA / EHW · Release review pending`]) : [];
     }),
   };
+}
+
+export const reviewedTestPlanSection = "Reviewed test execution plan";
+
+export function reviewTestExecutionPlan(records: readonly AnalysisRecord[], baseline: Pick<InputSheet,"id"|"version">, trace: ReturnType<typeof traceHardwareRequirements>) {
+  const selected = new Map(trace.filter(row=>row.section === "Test Parameters").map(row=>[row.id,row]));
+  const specifications = new Map<string, AnalysisRecord[]>();
+  const testIdCounts = new Map<string, number>();
+  for (const record of records) {
+    const fields = record.fields;
+    const master = fields["masterId"]?.trim();
+    if (!master || !selected.has(master) || !/^(test specification|test limits)$/i.test(record.type.trim()) ||
+      !/^(approved|released|frozen)$/i.test(record.status.trim()) || !fields["revision"]?.trim() ||
+      fields["requirementSheetId"] !== baseline.id || fields["requirementVersion"] !== String(baseline.version)) continue;
+    specifications.set(master,[...(specifications.get(master) ?? []),record]);
+    const testId = fields["testId"]?.trim().toUpperCase();
+    if (testId) testIdCounts.set(testId,(testIdCounts.get(testId) ?? 0)+1);
+  }
+  const rows: string[][] = [], missingFields: string[] = [];
+  for (const [master,requirement] of selected) {
+    const candidates = specifications.get(master) ?? [];
+    const record = candidates[0];
+    const cite = (item:AnalysisRecord) => `${item.reference} · Rev ${item.fields["revision"]} · Record ${item.id}`;
+    const block = (reason:string) => {
+      missingFields.push(`${master} · ${reason}`);
+      rows.push([master,`BLOCKED — ${reason}`,[...candidates.map(cite),requirement.source,`Owner QA / ${requirement.owner || "EHW"} · Release review pending`].filter(Boolean).join(" · ")]);
+    };
+    if (!record || candidates.length !== 1) {
+      block(record ? "resolve multiple approved test specifications" : "approve a test specification for this baseline");
+      continue;
+    }
+    const [testId = "",stage = "",point = "",condition = ""] = ["testId","testStage","netTestPoint","testCondition"].map(key=>record.fields[key]?.trim() ?? "");
+    if (!/^[\w.-]+$/.test(testId) || testIdCounts.get(testId.toUpperCase()) !== 1 || !bringUpTestStages.some(choice=>choice === stage) ||
+      [point,condition].some(value=>!value || /^(?:TBD|unknown|pending|N\/A)(?:\s*:|$)/i.test(value))) {
+      block("verify a unique test ID, stage, test point and stimulus/condition");
+      continue;
+    }
+    rows.push([master,`${testId} · ${stage} · ${point} · ${condition}`,cite(record),testId,stage,point,condition,record.id]);
+  }
+  return {title:reviewedTestPlanSection,rows,missingFields};
 }
 
 const fieldRules: Record<string, readonly string[]> = {
@@ -194,6 +234,7 @@ export function reviewStationFixtureTables(records: readonly AnalysisRecord[], c
 export const bringUpProcedureSection = "Reviewed bring-up steps";
 export const bringUpProcedureColumns = ["Stage", "Operator action", "Tools", "Preconditions and safety checks", "Expected observation", "Stop and recovery"] as const;
 const bringUpStages = ["Visual / ESD", "Continuity", "Power-up", "Rail check", "Programming", "Functional checks", "Restoration"] as const;
+export const bringUpTestStages = [...bringUpStages, "EOL"] as const;
 
 export function reviewBringUpSteps(records: readonly AnalysisRecord[], selectedRecordId?: string) {
   const selected = records.find(record => record.id === selectedRecordId);

@@ -30,7 +30,7 @@ import { buildDocumentDraft, DOCUMENT_FORMATS, draftType, restoreDocumentDraftSn
 import { getProjectInputs } from "@/lib/project-inputs.functions";
 import { getVerifiedProjectPcbRevisions } from "@/lib/lifecycle-workspace.functions";
 import { buildHardwareRetestHistory, mergeHardwareRetestHistory, reviewUnitTestOriginals } from "@/lib/hardware-retest-evidence";
-import { annotateHardwareDraftBlockers, applyHardwareOwnerInputs, approvedTestTolerances, blockedTestRequirements, editableHardwareDraftFields, engineeringOriginalRecordIds, hsiDesignSourceOptions, mergeApprovedEngineeringSources, readHardwareOwnerInputs, reviewBringUpSteps, reviewHsiDesignTables, reviewJigCircuits, reviewMcuPinout, reviewStationFixtureTables, reviewWiredSourceValues, scopeFixtureRecords, scopeHsiDesignRecords, type HardwareOwnerInput, type HsiDesignSourceSelections } from "@/lib/hardware-engineering-sources";
+import { annotateHardwareDraftBlockers, applyHardwareOwnerInputs, approvedTestTolerances, blockedTestRequirements, editableHardwareDraftFields, engineeringOriginalRecordIds, hsiDesignSourceOptions, mergeApprovedEngineeringSources, readHardwareOwnerInputs, reviewBringUpSteps, reviewHsiDesignTables, reviewJigCircuits, reviewMcuPinout, reviewStationFixtureTables, reviewTestExecutionPlan, reviewWiredSourceValues, scopeFixtureRecords, scopeHsiDesignRecords, type HardwareOwnerInput, type HsiDesignSourceSelections } from "@/lib/hardware-engineering-sources";
 import { engineeringOriginalTypes } from "@/lib/engineering-originals";
 import { savedDraftOriginals } from "@/lib/saved-draft-originals";
 import { hardwareCoverageSections, hardwareReuseEvidence, isHardwareRequirementDraft, loadMasterRequirements, mergeHardwareRequirementFields, reviewHardwareRequirementCoverage, traceHardwareRequirements } from "@/lib/hardware-requirement-trace";
@@ -321,10 +321,13 @@ export function SharedDocumentVault({
   } : draftWithHistory;
   const tolerances = hardwareTemplate === "BRINGUP-MATRIX" && baseline && internalHardwareDraft
     ? approvedTestTolerances(relatedEngineeringRecords,baseline,trace,blockedTestRequirements(draftWithWiredComparison.sections)) : undefined;
-  const draftWithTolerances = tolerances && (tolerances.rows.length || tolerances.withheldRows.length) ? {
+  const testPlan = hardwareTemplate === "BRINGUP-MATRIX" && baseline && internalHardwareDraft
+    ? reviewTestExecutionPlan(relatedEngineeringRecords,baseline,trace) : undefined;
+  const draftWithTolerances = tolerances && testPlan ? {
     ...draftWithWiredComparison,
-    missingFields:[...draftWithWiredComparison.missingFields,...tolerances.missingFields],
+    missingFields:[...draftWithWiredComparison.missingFields,...tolerances.missingFields,...testPlan.missingFields],
     sections:[...draftWithWiredComparison.sections,
+      {title:testPlan.title,rows:testPlan.rows},
       ...(tolerances.rows.length ? [{title:tolerances.title, rows:tolerances.rows}] : []),
       ...(tolerances.withheldRows.length ? [{title:"Withheld test tolerances", rows:tolerances.withheldRows}] : []),
     ],

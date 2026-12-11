@@ -176,6 +176,38 @@ test('workbook uses an approved exact-baseline tolerance and leaves readings bla
   assert.doesNotMatch(strFromU8(withUnresolved['xl/worksheets/sheet3.xml']), /INT-0999|INT-0048/);
 });
 
+test('current Bring-Up matrix uses reviewed test point and stimulus before it exposes same-specification limits', async () => {
+  const { approvedTestTolerances, reviewTestExecutionPlan } = await import('../src/lib/hardware-engineering-sources.ts');
+  const { recordFields, recordFieldValues, recordFormSpec, projectLinkModeForRecordType } = await import('../src/lib/record-form-catalogue.ts');
+  const { buildHardwareDraftWorkbook } = await import('../src/lib/hardware-draft-xlsx.ts');
+  const { unzipSync,strFromU8 } = require('fflate');
+  const trace=[{id:'INT-0047',section:'Test Parameters',unit:'V',owner:'EHW',missing:false,value:'24 V',source:'Requirements Rev 1 v12 · Unit V'}];
+  const baseline={id:'sheet',version:12};
+  const fields={...recordFieldValues(recordFormSpec('QA'),'Test specification',{revision:'03',testId:'VU-07',testStage:'Rail check',netTestPoint:'J1 pin 1 / TP9',testCondition:'Synthetic controlled 24 V setup',minimumTolerance:'23.9',maximumTolerance:'24.1'}),
+    masterId:'INT-0047',toleranceUnit:'V',requirementSheetId:'sheet',requirementVersion:'12'};
+  const record={id:'specific-1',type:'Test specification',reference:'SPEC-TEST',status:'approved',fields};
+  assert.equal(projectLinkModeForRecordType('QA','Test specification'),'required');
+  assert.ok(recordFields(recordFormSpec('QA'),'Test specification').find(field=>field.key==='testStage').options.includes('EOL'));
+  const execution=reviewTestExecutionPlan([record],baseline,trace);
+  assert.deepEqual(execution.missingFields,[]);
+  const tolerance=approvedTestTolerances([record],baseline,trace);
+  const sections={title:'Test Parameters',rows:[['INT-0047 · Nominal voltage','24 V',trace[0].source]]};
+  const exportRows=(plan, limits=tolerance)=>strFromU8(unzipSync(buildHardwareDraftWorkbook({templateType:'BRINGUP-MATRIX',releaseStatus:'Unissued',projectStage:'OLD',
+    sections:[sections,plan,limits]},'Test'))['xl/worksheets/sheet3.xml']);
+  const matrix=exportRows(execution);
+  const actual=matrix.match(/<row r="\d+">[^]*?<\/row>/g).find(row=>row.includes('VU-07 / INT-0047'));
+  assert.match(actual,/VU-07 \/ INT-0047.*Rail check.*J1 pin 1 \/ TP9.*Synthetic controlled 24 V setup.*23.9 to 24.1 V.*SPEC-TEST · Rev 03/);
+  assert.match(actual,/<c r="H\d+"[^>]*><is><t[^>]*><\/t>.*<c r="J\d+"[^>]*><is><t[^>]*><\/t>/);
+  assert.doesNotMatch(actual,/>OLD<|>Nominal voltage</);
+  const withoutPlan=reviewTestExecutionPlan([{...record,fields:{...fields,netTestPoint:''}}],baseline,trace);
+  assert.ok(withoutPlan.missingFields.some(item=>item.includes('test point')));
+  assert.match(exportRows(withoutPlan),/Reference only — reviewed test ID and execution details are missing/);
+  assert.doesNotMatch(exportRows(withoutPlan),/23.9 to 24.1 V/);
+  assert.match(exportRows(execution,approvedTestTolerances([{...record,id:'other'}],baseline,trace)),/tolerance does not belong/);
+  assert.match(reviewTestExecutionPlan([record],{...baseline,version:13},trace).missingFields[0],/approve a test specification for this baseline/);
+  assert.match(reviewTestExecutionPlan([record,{...record,id:'duplicate'}],baseline,trace).missingFields[0],/multiple approved/);
+});
+
 test('approved fixture circuit rows reach the Jig Connection Map as separate columns', async () => {
   const { reviewJigCircuits } = await import('../src/lib/hardware-engineering-sources.ts');
   const { buildHardwareDraftWorkbook } = await import('../src/lib/hardware-draft-xlsx.ts');

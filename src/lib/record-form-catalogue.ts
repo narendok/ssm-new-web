@@ -1,3 +1,5 @@
+import { bringUpTestStages } from "./hardware-engineering-sources";
+
 export type RecordField = { key: string; label: string; required?: boolean; kind?: "text" | "date" | "select"; options?: string[]; master?: "people" | "suppliers" | "parts" | "products" | "projects" | "customers" | "locations" | "routes" | "documentTypes"; readOnly?: boolean; automaticValue?: string; automaticLabel?: string };
 export type RecordFormSpec = { types: string[]; fields: RecordField[]; sourceSpec?:RecordFormSpec };
 export type RecordAttachmentSpec = { documentType: string; label: string; accept: string; stageCode: string };
@@ -13,7 +15,7 @@ export function projectLinkModeForRecordType(
   if ((code === "SAL" && type === "Enquiry") || ["HR", "HROPS", "HR/OPS"].includes(code)) return "none";
   const stageBound = stages.some(stage => stage.department.toUpperCase() === code && stage.exitTypes.includes(type));
   if (stageBound) return "required";
-  if (["Fixture wiring", "Pinout schedule", "DFMEA", "Station calibration review", "Bring-up procedure", "Unit test record", "Unit retest", "Dispatch sign-off"].includes(type)) return "required";
+  if (["Fixture wiring", "Pinout schedule", "DFMEA", "Station calibration review", "Bring-up procedure", "Test specification", "Unit test record", "Unit retest", "Dispatch sign-off"].includes(type)) return "required";
   if (code === "SAL" && ["Opportunity", "Order", "Handover"].includes(type)) return "optional";
   const spec = recordFormSpec(code);
   const projectField = spec?.fields.find(field => field.key === "projectId" || field.key === "project_id" || field.master === "projects");
@@ -230,7 +232,7 @@ export const formSpecs: Partial<Record<string, RecordFormSpec>> = {
     ],
   },
   qa: {
-    types: ["APQP gate", "DVP&R", "IQC", "IPQC", "FQC", "8D CAPA", "Certificate", "Station calibration review", "Unit test record", "Unit retest", "Dispatch sign-off"],
+    types: ["APQP gate", "DVP&R", "IQC", "IPQC", "FQC", "8D CAPA", "Certificate", "Station calibration review", "Test specification", "Unit test record", "Unit retest", "Dispatch sign-off"],
     fields: [
       { key: "controlledNumber", label: "Controlled number", required: true },
       { key: "title", label: "Title", required: true },
@@ -348,6 +350,14 @@ export function recordFormSpec(department: string, configuredTypes?:string[]): R
 }
 export function recordFields(spec: RecordFormSpec, type: string): RecordField[] {
   const baseSpec=spec.sourceSpec||spec;
+  if (type === "Test specification") return [
+    {key:"testId",label:"Test ID",required:true},
+    {key:"testStage",label:"Test stage",kind:"select",options:[...bringUpTestStages],required:true},
+    {key:"netTestPoint",label:"Net or test point",required:true},
+    {key:"testCondition",label:"Stimulus and test conditions",required:true},
+    {key:"minimumTolerance",label:"Minimum accepted value"},
+    {key:"maximumTolerance",label:"Maximum accepted value"},
+  ];
   if (type === "Bring-up procedure") return [
     {key:"procedureReference",label:"Controlled procedure reference"},
     {key:"prePowerChecks",label:"Pre-power and isolation checks"},

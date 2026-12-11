@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from "fflate";
 import type { PersistedDocumentDraftSnapshot } from "./document-draft";
-import { blockedTestRequirements, bringUpProcedureColumns, bringUpProcedureSection, jigCircuitColumns, jigCircuitSection, nominalToleranceIssue, stationFixtureTables } from "./hardware-engineering-sources";
+import { blockedTestRequirements, bringUpProcedureColumns, bringUpProcedureSection, jigCircuitColumns, jigCircuitSection, nominalToleranceIssue, reviewedTestPlanSection, stationFixtureTables } from "./hardware-engineering-sources";
 
 const sheetNames = ["Procedure", "EOL Setup", "Test Parameters", "Jig Connection Map", "Firmware and Jig Handoff"];
 const matrixHeaders = [
@@ -50,6 +50,8 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
   const procedureReview = sections.get(bringUpProcedureSection) ?? [];
   const procedureRows = procedureReview.filter(row => row.length === bringUpProcedureColumns.length + 3).map(row => [...row.slice(3), row[2] ?? ""]);
   const testRows = sections.get("Test Parameters") ?? [];
+  const reviewedPlan = sections.get(reviewedTestPlanSection);
+  const planByMaster = new Map(reviewedPlan?.map(row=>[row[0],row]));
   const testBlockers = blockedTestRequirements(snapshot.sections);
   const tolerances = new Map<string, string[][]>();
   for (const row of sections.get("Reviewed test tolerances") ?? []) {
@@ -86,15 +88,23 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
       const units = provenance?.match(/(?:^| · )Unit (.+?)(?= · |$)/)?.[1]
         ?? (/^[A-Z]{2,5}$/.test(legacyOwner) && !legacyUnit.startsWith("Owner ") ? legacyUnit : "");
       const matches = tolerances.get(id) ?? [];
-      const blocker = testBlockers.get(id) ?? nominalIssues.get(id) ?? (withheld.has(id) ? "approved tolerance requires review" : undefined);
+      const plan = planByMaster.get(id);
+      const [,,planSource, testId, stage, point, stimulus, specificationId] = plan ?? [];
+      const missingPlan = reviewedPlan && !specificationId ? "reviewed test ID and execution details are missing" : undefined;
+      const mismatchedLimit = specificationId && matches.length === 1 && matches[0]?.[5] !== specificationId
+        ? "the tolerance does not belong to the reviewed test specification" : undefined;
+      const blocker = testBlockers.get(id) ?? nominalIssues.get(id) ?? (withheld.has(id) ? "approved tolerance requires review" : undefined) ?? missingPlan ?? mismatchedLimit;
       const [, limits, limitSource, limitUnit, condition] = matches.length === 1 && !blocker ? matches[0]! : [];
       const referenceOnly = blocker ? `Reference only — ${blocker.charAt(0).toLowerCase()}${blocker.slice(1)}`
         : matches.length > 1 ? "Reference only — conflicting approved tolerances" : "Reference only — not a pass/fail limit";
-      return [id, snapshot.projectStage ?? "", parts.join(" · "), condition ?? "", value ?? "",
-        limits ?? referenceOnly, limitSource ?? "", "", limitUnit ?? units, "", "", "", provenance ?? ""];
+      return [testId ? `${testId} / ${id}` : id, reviewedPlan ? stage ?? "" : snapshot.projectStage ?? "",
+        reviewedPlan ? point ?? "" : parts.join(" · "), reviewedPlan ? stimulus ?? "" : condition ?? "", value ?? "",
+        limits ?? referenceOnly, limitSource ?? "", "", limitUnit ?? units, "", "", "",
+        [provenance,planSource].filter(Boolean).join(" · ")];
     });
     const rows = name === "Test Parameters"
-      ? [...meta, ["Test specification", "Draft value", "Source"], ...templateRows, [], matrixHeaders, ...matrix]
+      ? [...meta, ["Test specification", "Draft value", "Source"], ...templateRows, [], matrixHeaders, ...matrix,
+         ...(reviewedPlan?.some(row=>row.length === 3) ? [[], ...reviewedPlan.filter(row=>row.length === 3)] : [])]
       : [...meta, ["Field", "Draft value", "Source"], ...(name === "Procedure" ? procedureControls : []),
         ...templateRows, ...(name === "Jig Connection Map" && circuitReview.length ? [[],
           ...circuitReview.filter(row => row.length === 3),

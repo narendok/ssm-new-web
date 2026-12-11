@@ -20,6 +20,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { getSharedTestWorkspace, mutateSharedTaskTimer, mutateSharedTestWorkspace } from "@/lib/shared-test.functions";
 import { getProjectInputs } from "@/lib/project-inputs.functions";
 import { latestApprovedVaultBaseline } from "@/lib/shared-vault";
+import { loadMasterRequirements, traceHardwareRequirements } from "@/lib/hardware-requirement-trace";
 import { isApprovedPassingUnitTest } from "@/lib/hardware-retest-evidence";
 import { registerSharedDocument } from "@/lib/shared-vault.functions";
 import { beginControlledDocumentUpload, completeControlledDocumentUpload } from "@/lib/controlled-documents.functions";
@@ -397,16 +398,24 @@ function SharedOperationalWorkspaceContent({
   const selectedProjectRecord=data.records.find(r=>r.record_type==="Project"&&r.id===values["projectId"]);
   const editingDispatch = form === "update_record" && originalRecord?.record_type === "Dispatch sign-off";
   const creatingDispatch = form === "create_record" && values["record_type"] === "Dispatch sign-off";
-  const dispatchProject = editingDispatch
+  const editingTestSpec = form === "update_record" && originalRecord?.record_type === "Test specification";
+  const creatingTestSpec = form === "create_record" && values["record_type"] === "Test specification";
+  const usesTestSpec = creatingTestSpec || editingTestSpec;
+  const evidenceProject = editingDispatch || editingTestSpec
     ? data.records.find(record => record.record_type === "Project" && [record.id, record.reference].includes(String(originalRecord?.fields["projectId"] ?? "")))
-    : creatingDispatch ? selectedProjectRecord : undefined;
-  const loadDispatchInputs = useServerFn(getProjectInputs);
-  const dispatchInputs = useQuery({
+    : creatingDispatch || creatingTestSpec ? selectedProjectRecord : undefined;
+  const loadEvidenceInputs = useServerFn(getProjectInputs);
+  const evidenceInputs = useQuery({
     queryKey:["project-inputs",membership.organizationId,membership.membershipId],
-    queryFn:() => loadDispatchInputs(),
-    enabled:Boolean(dispatchProject),
+    queryFn:() => loadEvidenceInputs(),
+    enabled:Boolean(evidenceProject),
   });
-  const dispatchBaseline = dispatchProject ? latestApprovedVaultBaseline(dispatchInputs.data?.sheets ?? [], dispatchProject.id) : undefined;
+  const catalogue = useQuery({queryKey:["master-requirement-catalogue"],queryFn:loadMasterRequirements,enabled:usesTestSpec,staleTime:Infinity});
+  const evidenceBaseline = evidenceProject ? latestApprovedVaultBaseline(evidenceInputs.data?.sheets ?? [], evidenceProject.id) : undefined;
+  const testRequirements = usesTestSpec && evidenceBaseline && catalogue.data
+    ? new Map(traceHardwareRequirements(evidenceBaseline,catalogue.data,"BRINGUP-MATRIX").filter(row=>row.section === "Test Parameters" && !row.missing).map(row=>[row.id,row])) : undefined;
+  const testRequirement = testRequirements?.get(values["masterId"] ?? "");
+  const dispatchProject = creatingDispatch || editingDispatch ? evidenceProject : undefined;
   const dispatchRuns = dispatchProject ? data.records.filter(record =>
     [dispatchProject.id, dispatchProject.reference].includes(String(record.fields["projectId"] ?? "")) &&
     isApprovedPassingUnitTest({type:record.record_type,status:record.status,fields:record.fields})) : [];
@@ -1334,22 +1343,40 @@ function SharedOperationalWorkspaceContent({
             onSubmit={(e) => {
               e.preventDefault();
               if (!form) return;
-              let dispatchBinding: Record<string,string> = {};
-              if (creatingDispatch || editingDispatch) {
-                if (!dispatchRun || !dispatchBaseline || dispatchInputs.isFetching || dispatchInputs.isError) {
-                  setError("Choose an approved passing unit run and wait for the approved requirements baseline.");
+              let evidenceBinding: Record<string,string> = {};
+              if (creatingDispatch || editingDispatch || usesTestSpec) {
+                if (!evidenceBaseline || evidenceInputs.isFetching || evidenceInputs.isError) {
+                  setError("An approved requirements baseline is required for this record.");
                   return;
                 }
-                if (editingDispatch && originalRecord?.fields["requirementSheetId"] &&
-                  (originalRecord.fields["requirementSheetId"] !== dispatchBaseline.id || originalRecord.fields["requirementVersion"] !== String(dispatchBaseline.version))) {
-                  setError("This sign-off references an older requirements baseline. Create a new sign-off for the current approved baseline.");
+                if ((editingDispatch || editingTestSpec) && originalRecord?.fields["requirementSheetId"] &&
+                  (originalRecord.fields["requirementSheetId"] !== evidenceBaseline.id || originalRecord.fields["requirementVersion"] !== String(evidenceBaseline.version))) {
+                  setError("This record references an older requirements baseline. Create a new record for the current approved baseline.");
                   return;
                 }
-                dispatchBinding = {
-                  requirementSheetId:dispatchBaseline.id, requirementVersion:String(dispatchBaseline.version),
-                  finalTestRun:dispatchRun.id, finalTestRunRevision:String(dispatchRun.fields["revision"]),
-                  serialNumber:String(dispatchRun.fields["serialNumber"]), pcbSerialNumber:String(dispatchRun.fields["pcbSerialNumber"]),
+                evidenceBinding = {
+                  requirementSheetId:evidenceBaseline.id, requirementVersion:String(evidenceBaseline.version),
                 };
+                if (usesTestSpec) {
+                  const testId = values["testId"]?.trim() ?? "";
+                  const minimum = values["minimumTolerance"]?.trim() ?? "", maximum = values["maximumTolerance"]?.trim() ?? "";
+                  if (!testRequirement || catalogue.isFetching || catalogue.isError || !/^[\w.-]+$/.test(testId)) {
+                    setError("Choose a locked test requirement and enter a test ID using letters, numbers, hyphens, underscores or dots.");
+                    return;
+                  }
+                  if ((minimum || maximum) && (!testRequirement.unit || ![minimum,maximum].every(value=>/^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(value) && Number.isFinite(Number(value))) || Number(minimum) > Number(maximum))) {
+                    setError("Enter both tolerance limits in the locked unit, with minimum no higher than maximum, or leave both blank.");
+                    return;
+                  }
+                  Object.assign(evidenceBinding,{masterId:testRequirement.id,testId,toleranceUnit:testRequirement.unit,minimumTolerance:minimum,maximumTolerance:maximum});
+                } else {
+                  if (!dispatchRun) {
+                    setError("Choose an approved passing unit run.");
+                    return;
+                  }
+                  Object.assign(evidenceBinding,{finalTestRun:dispatchRun.id,finalTestRunRevision:String(dispatchRun.fields["revision"]),
+                    serialNumber:String(dispatchRun.fields["serialNumber"]),pcbSerialNumber:String(dispatchRun.fields["pcbSerialNumber"])});
+                }
               }
               if (form === "update_record") {
                 const original = data.records.find((r) => r.id === recordId);
@@ -1358,7 +1385,7 @@ function SharedOperationalWorkspaceContent({
                 void save("update_record", {
                   record_id: recordId,
                   expected_updated_at: original.updated_at,
-                  fields: { ...original.fields, ...fields, ...dispatchBinding },
+                  fields: { ...original.fields, ...fields, ...evidenceBinding },
                   notes: notes || "",
                 });
               } else if (form === "create_record") {
@@ -1384,7 +1411,7 @@ function SharedOperationalWorkspaceContent({
                   project_id: values["projectId"] || null,
                   department_id: selectedDepartment,
                   record_type: values["record_type"] || "",
-                  fields: { ...fields, ...dispatchBinding },
+                  fields: { ...fields, ...evidenceBinding },
                   currentStage:hardwareStageForRecordType(values["record_type"]||"")?.code||attachmentStageCode,
                   lifecycleStage:hardwareStageForRecordType(values["record_type"]||"")?.code||attachmentStageCode,
                   companyPhase:configuredRecordStages.find(stage=>stage.code===(hardwareStageForRecordType(values["record_type"]||"")?.code||attachmentStageCode))?.phase||"",
@@ -1453,6 +1480,7 @@ function SharedOperationalWorkspaceContent({
                         setValues(previous=>({...previous,projectId:id,
                           ...(previous["record_type"] === "Dispatch sign-off"
                             ? {finalTestRun:""}
+                            : previous["record_type"] === "Test specification" ? {masterId:""}
                             : {...(desired?{record_type:desired}:{}),...(!previous["title"]&&stageDef?{title:`${project?.title||project?.reference} · ${stageDef.name} · Draft`}:{})})}));
                       }}/>
                     </label>}
@@ -1535,9 +1563,17 @@ function SharedOperationalWorkspaceContent({
                 value:run.id,label:`${run.reference} · Rev ${run.fields["revision"]} · Unit ${run.fields["serialNumber"]} · PCB ${run.fields["pcbSerialNumber"]}`,
               }))} value={dispatchRun?.id || ""} disabled={Boolean(persistedRecord)}
                 onChange={value => setValues(previous => ({...previous, finalTestRun:value}))}/>
-              <p>{dispatchBaseline ? `Approved requirements · Rev ${dispatchBaseline.revision} · version ${dispatchBaseline.version}`
-                : dispatchInputs.isFetching ? "Loading the approved requirements baseline…" : "Select a project with an approved requirements baseline."}</p>
+              <p>{evidenceBaseline ? `Approved requirements · Rev ${evidenceBaseline.revision} · version ${evidenceBaseline.version}`
+                : evidenceInputs.isFetching ? "Loading the approved requirements baseline…" : "Select a project with an approved requirements baseline."}</p>
               {!dispatchRuns.length && dispatchProject && <p>No visible passing unit test has both the unit serial and PCB serial recorded.</p>}
+            </section>}
+            {usesTestSpec && <section aria-label="Test specification traceability" className="grid gap-2 rounded-md border border-border p-3 text-xs">
+              <SharedMasterSelect label="Locked test requirement" required disabled={Boolean(persistedRecord)}
+                options={[...(testRequirements?.values() ?? [])].map(row=>({value:row.id,label:row.field}))} value={testRequirement?.id || ""}
+                onChange={value=>setValues(previous=>({...previous,masterId:value,minimumTolerance:"",maximumTolerance:""}))}/>
+              {evidenceBaseline && <p>Approved requirements · Rev {evidenceBaseline.revision} · version {evidenceBaseline.version}</p>}
+              {testRequirement ? <p>Locked value {testRequirement.value}{testRequirement.unit ? ` · tolerance unit ${testRequirement.unit}` : ""}</p>
+                : <p>{evidenceInputs.isFetching || catalogue.isFetching ? "Loading locked requirements…" : "Select a project with approved test requirements."}</p>}
             </section>}
             {(creatingDispatch || editingDispatch) && <DispatchRestorationEditor value={values["dispatchRestorationRows"] || ""}
               disabled={busy || Boolean(persistedRecord)}
