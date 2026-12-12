@@ -172,6 +172,8 @@ Choose the Project Track after feasibility review. Record what will be built, wh
 
 ## TEST evidence and remaining work
 
+The full portal suite passed all 523 tests after updating the authenticated deep-link and record-catalogue checks. TypeScript passed. The side browser was unavailable to this chat. The live Gateway reload and downloads, HSI workbook download, and Vault screenshots remain to be verified in the side browser.
+
 - Verified: Hardware Lead completed the Internal Harness bench task, saved its due date from Workflow, and read both values back in a fresh TEST session.
 - Verified: Hardware and Manufacturing saw the same Fleet Tracker handoff status in Quick View and Gantt after reload.
 - Layout check on 2026-12-11: the Fleet Tracker browser-local sample opened the compact Gantt with the current phase highlighted. Full Gantt view opened a scrollable stage timeline, and both Day and Week scales switched in the browser. The five Project Analysis tests passed. Shared TEST was signed out during this layout check.
