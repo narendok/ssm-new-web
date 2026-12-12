@@ -225,20 +225,22 @@ export function reviewHardwareRequirementCoverage(sheet: InputSheet, catalogue: 
   if (sheet.status !== "Approved" || !sheet.project_record_id) return [];
   const master = new Map(catalogue.map(entry => [entry.id, entry]));
   const coverage = new Map(hardwareRequirementCoverage(catalogue).map(row => [row.id, row]));
-  return sheet.custom_parameters.flatMap(parameter => {
-    const id = parameter.label.match(/^(INT-\d{4}) · /)?.[1];
-    if (!id) return [];
-    const mapping = coverage.get(id);
+  return sheet.custom_parameters.map(parameter => {
+    const masterId = parameter.label.match(/^(INT-\d{4}) · /)?.[1];
+    const id = masterId ?? parameter.id;
+    const mapping = masterId ? coverage.get(masterId) : undefined;
     const sections = mapping?.destinations.filter(destination => destination.template === type).map(destination => destination.section) ?? [];
     const saved = sheet.parameter_values[parameter.id];
-    const entry = master.get(id);
+    const entry = masterId ? master.get(masterId) : undefined;
     const excluded = saved?.required === false;
     const reason = saved?.exclusionReason?.trim();
     const disposition = excluded ? reason ? `Not applicable · ${reason}` : "Excluded without a recorded applicability reason"
       : sections.length ? `${sections.join(", ")}${saved?.finalValue?.trim() ? "" : " · Missing locked value"}`
+      : !masterId ? (saved?.finalValue?.trim() ? `Locked project value: ${saved.finalValue.trim()}` : "Missing locked project value")
       : !mapping ? "Master ID missing from the loaded catalogue"
       : mapping.reason || `Used by ${mapping.destinations.map(({template, section}) => `${template} / ${section}`).join("; ")}`;
     const blocker = excluded ? !reason ? `Confirm applicability or document the exclusion` : undefined
+      : !masterId ? "Confirm the project-specific requirement's document placement"
       : !mapping || mapping.reason === mappingReview ? `Confirm catalogue mapping`
       : mapping.reason === corridorScopeReview ? `Confirm device or application ownership` : undefined;
     const owner = parameter.lead || "Project Coordinator";
@@ -247,8 +249,9 @@ export function reviewHardwareRequirementCoverage(sheet: InputSheet, catalogue: 
       entry?.unit && `Unit ${entry.unit}`, entry?.trigger && `Applicability ${entry.trigger}`,
       entry?.std && `Catalogue standard ${entry.std}`, saved?.source?.trim(),
     ].filter(Boolean).join(" · ");
-    const label = draftParameterLabels[id] ? `${id} · ${draftParameterLabels[id]}` : parameter.label;
-    return [{ id, label, owner, disposition, blocker, provenance, routed: !excluded && sections.length > 0 }];
+    const label = !masterId ? `${parameter.label} · Project requirement ${id}`
+      : draftParameterLabels[masterId] ? `${masterId} · ${draftParameterLabels[masterId]}` : parameter.label;
+    return { id, label, owner, disposition, blocker, provenance, routed: !excluded && sections.length > 0 };
   });
 }
 

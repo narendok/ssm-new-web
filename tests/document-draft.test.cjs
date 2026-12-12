@@ -708,6 +708,16 @@ test('master catalogue coverage keeps missing locked values visible in draft pro
   assert.match(exclusion.sections[0].rows[0].join(' '), /External supply is out of scope.*Requirements Rev 01 v2.*Owner EHW.*Unit V/);
   assert.ok(!traceHardwareRequirements(excluded, catalogue, 'HSI').some(row => row.id === 'INT-0047'));
   assert.match(coverageReview[1].disposition, /Missing locked value/);
+  const custom = { ...sheet, custom_parameters: [{id:'local-1',label:'Service connector clearance',lead:'MECH'}],
+    parameter_values: {'local-1':{finalValue:'12 mm',source:'Approved enclosure drawing Rev 02'}} };
+  const customReview = hardwareCoverageSections(reviewHardwareRequirementCoverage(custom,catalogue,'HSI'));
+  assert.match(customReview.missingFields[0], /local-1 · Confirm.*document placement/);
+  assert.match(customReview.sections[0].rows[0].join(' '), /Service connector clearance.*local-1.*Locked project value: 12 mm.*Owner MECH.*drawing Rev 02/);
+  custom.parameter_values['local-1'].required = false;
+  custom.parameter_values['local-1'].exclusionReason = 'Connector deleted from this variant';
+  const customExclusion = hardwareCoverageSections(reviewHardwareRequirementCoverage(custom,catalogue,'HSI'));
+  assert.deepEqual(customExclusion.missingFields,[]);
+  assert.match(customExclusion.sections[0].rows[0][1],/Not applicable · Connector deleted/);
   const original = { sections: [{ title: 'Interface baseline', rows: [['nominalSupplyVoltage', 'TBD', '']] }], missingFields: ['nominalSupplyVoltage'], completionPercentage: 0 };
   const result = mergeHardwareRequirementFields(original, trace);
   assert.equal(result.sections[0].rows[0][1], '24 V');
