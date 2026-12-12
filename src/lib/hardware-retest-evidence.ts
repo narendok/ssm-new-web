@@ -450,17 +450,22 @@ export function mergeHardwareRetestHistory<T extends {
   sections: { title: string; rows: string[][] }[];
   missingFields: string[];
   completionPercentage: number;
-}>(draft: T, history: ReturnType<typeof buildHardwareRetestHistory>): T {
+}>(draft: T, history: ReturnType<typeof buildHardwareRetestHistory>, originals?: ReturnType<typeof reviewUnitTestOriginals>): T {
   if (!history.rows.length) return draft;
   const missing = new Set(draft.missingFields);
   let linkedFields = 0;
   let standardFields = 0;
+  const waveformRows = originals?.rows.filter(([label]) => label?.startsWith("Unit evidence original · Waveform · ")) ?? [];
+  const verifiedWaveform = waveformRows.length === 1 && waveformRows[0]?.[1]?.endsWith(" · Verified original")
+    ? waveformRows[0] : undefined;
   const sections = draft.sections.map(section => {
     const unitFieldSection = section.title === "Unit test record" || section.title === "NCR and retest" || section.title === "Dispatch sign-off" || section.title === "Review preparation";
     if (!unitFieldSection) return section;
     standardFields += section.rows.length;
     return { ...section, rows: section.rows.map(([field = "", value = "", source = ""]) => {
-      const entries = history.verifiedFields.get(field);
+      const entries = field === "waveformEvidence" && verifiedWaveform
+        ? [{ value: verifiedWaveform[1]!, source: verifiedWaveform[2]! }]
+        : history.verifiedFields.get(field);
       if (!entries || entries.length !== 1 || !missing.has(field)) return [field, value, source];
       missing.delete(field);
       linkedFields++;

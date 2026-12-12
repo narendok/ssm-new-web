@@ -72,7 +72,7 @@ test('Vault uses explicit canonical project links, never filenames or approval g
   assert.deepEqual(attachmentRevisionOptions([{revision:'02'},{revision:'01'},{revision:'02'},{revision:'invalid'}]),['01','02','03']);
 });
 test('Unit Evidence independently links the verified run original and waveform at the cited test run revision', async () => {
-  const { reviewUnitTestOriginals } = await import('../src/lib/hardware-retest-evidence.ts');
+  const { reviewUnitTestOriginals, mergeHardwareRetestHistory } = await import('../src/lib/hardware-retest-evidence.ts');
   const run = {id:'run-01',reference:'RUN-01',fields:{revision:'02'}};
   const original = {recordId:run.id, documentId:'20000000-0000-4000-8000-000000000020',fileId:'20000000-0000-4000-8000-000000000001',revision:'02',name:'run.log',documentType:'Unit test evidence',checksum:'a'.repeat(64),verified:true};
   const waveform = {...original, documentId:'20000000-0000-4000-8000-000000000030',fileId:'20000000-0000-4000-8000-000000000002',name:'scope.csv',documentType:'Unit test waveform',checksum:'b'.repeat(64)};
@@ -84,6 +84,13 @@ test('Unit Evidence independently links the verified run original and waveform a
   assert.deepEqual(saved([waveform,original]).map(file=>file.fileId), [original.fileId,waveform.fileId]);
   assert.deepEqual(saved([waveform,original]).map(file=>file.fileName), ['run.log','scope.csv']);
   assert.match(saved([waveform])[0].label,/Waveform/);
+  const draft = { sections:[{title:'Unit test record',rows:[['waveformEvidence','TBD','']]}], missingFields:['waveformEvidence'], completionPercentage:0 };
+  const history = { title:'Run history', rows:[['First pass','PASS','approved']], missingFields:[], verifiedFields:new Map() };
+  const merged = mergeHardwareRetestHistory(draft,history,review([waveform,original]));
+  assert.match(merged.sections[0].rows[0][1],/scope\.csv · Verified original/);
+  assert.match(merged.sections[0].rows[0][2],/RUN-01 · Rev 02/);
+  assert.deepEqual(merged.missingFields,[]);
+  assert.deepEqual(mergeHardwareRetestHistory(draft,history,review([original])).missingFields,['waveformEvidence']);
   for (const files of [
     [{...waveform,revision:'01'}],
     [{...waveform,verified:false}],

@@ -320,8 +320,8 @@ export function SharedDocumentVault({
     missingFields:[...new Set([...authoredDraft.missingFields,...pcbEvidence.missingFields])],
     sections:[...authoredDraft.sections,{title:pcbEvidence.title,rows:pcbEvidence.rows}],
   } : authoredDraft;
-  const historyDraft = retestHistory ? mergeHardwareRetestHistory(withPcbEvidence,retestHistory) : withPcbEvidence;
   const evidenceOriginals = retestHistory?.evidenceRuns.length ? reviewUnitTestOriginals(retestHistory.evidenceRuns, engineeringOriginals.data ?? []) : undefined;
+  const historyDraft = retestHistory ? mergeHardwareRetestHistory(withPcbEvidence,retestHistory,evidenceOriginals) : withPcbEvidence;
   const unitTestTrace = retestHistory && baseline && catalogueQuery.data ? traceHardwareRequirements(baseline,catalogueQuery.data,"BRINGUP-MATRIX") : [];
   const unitTestPlan = retestHistory && baseline ? reviewTestExecutionPlan(relatedEngineeringRecords,baseline,unitTestTrace) : undefined;
   const unitMeasurements = retestHistory?.evidenceRuns.length ? reviewUnitMeasurements(retestHistory.evidenceRuns,baseline,
