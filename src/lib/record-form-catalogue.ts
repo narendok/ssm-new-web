@@ -426,6 +426,8 @@ export function recordFields(spec: RecordFormSpec, type: string): RecordField[] 
   const powerTimingFields = [
     {key:"startupSequence",label:"Boot sequence and timing"},
     {key:"resetReleaseTiming",label:"Reset release timing and conditions"},
+    {key:"watchdogWindow",label:"Watchdog service window with units and conditions"},
+    {key:"watchdogServiceInterval",label:"Watchdog service interval with units and conditions"},
     {key:"shutdownSequence",label:"Shutdown order and timing"},
     {key:"wakeSources",label:"Wake sources"},
   ];

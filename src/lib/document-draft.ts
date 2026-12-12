@@ -101,7 +101,7 @@ export const DOCUMENT_FORMATS: Record<string, Section[]> = {
     { title: "EOL Setup", fields: ["stationRevision", "instrumentList", "calibrationEvidence", "eolSetup", "benchSupplyRating", "currentLimitSetting", "esdControls", "nominalSupplyVoltage", "minimumOperatingVoltage", "maximumOperatingVoltage"] },
     { title: "Test Parameters", fields: ["testLimits", "measurementMethod", "acceptanceCriteria"] },
     { title: "Jig Connection Map", fields: ["pinMap", "fixtureWiring", "loadMap", "digitalInputSignals", "harnessCircuitMap", "harnessWireSpecification", "signalDirections", "ncDnpCircuits"] },
-    { title: "Firmware and Jig Handoff", fields: ["firmwareRevision", "firmwareBuildDate", "firmwareOriginal", "firmwareChecksum", "supportedPcbRevision", "jigRevision", "programmingInstructions", "commandProtocol", "testModeEntry", "testModeExit", "expectedResponses", "serialLoggingContract", "handoffOwner"] },
+    { title: "Firmware and Jig Handoff", fields: ["firmwareRevision", "firmwareBuildDate", "firmwareOriginal", "firmwareChecksum", "supportedPcbRevision", "jigRevision", "programmingInstructions", "commandProtocol", "testModeEntry", "testModeExit", "expectedResponses", "serialLoggingContract", "watchdogWindow", "watchdogServiceInterval", "handoffOwner"] },
   ],
   "STATION-WIRING": [
     { title: "Station and fixture interconnect", fields: ["stationRevision", "jigRevision", "fixtureWiring", "pinMap", "pogoPinMap", "harnessCircuitMap", "harnessWireSpecification", "signalDirections", "ncDnpCircuits", "relayMatrix", "loadMap", "partsList", "approvedSubstitutions"] },
@@ -115,7 +115,7 @@ export const DOCUMENT_FORMATS: Record<string, Section[]> = {
   ],
   HSI: [
     { title: "Interface baseline", fields: ["hardwareRevision", "firmwareRevision", "interfaceOwners", "pinMap", "signalLevels", "powerDomains", "nominalSupplyVoltage", "minimumOperatingVoltage", "maximumOperatingVoltage", "batteryNominalVoltage", "requiredBackupDuration", "digitalInputCount", "digitalInputSignals", "analogInputCount", "pulseInputCount", "outputCount"] },
-    { title: "Power sequencing and current budgets", fields: ["railEnablePins", "powerGoodTiming", "startupSequence", "resetReleaseTiming", "shutdownSequence", "activeCurrentBudget", "standbyCurrentBudget", "sleepCurrentBudget", "deepSleepCurrentBudget", "wakeSources", "maximumWakeLatency"] },
+    { title: "Power sequencing and current budgets", fields: ["railEnablePins", "powerGoodTiming", "startupSequence", "resetReleaseTiming", "watchdogWindow", "watchdogServiceInterval", "shutdownSequence", "activeCurrentBudget", "standbyCurrentBudget", "sleepCurrentBudget", "deepSleepCurrentBudget", "wakeSources", "maximumWakeLatency"] },
     { title: "Protocol and verification", fields: ["protocolDefinitions", "timingConstraints", "programmingDebugConstraints", "faultHandling", "acceptanceCriteria", "verificationLinks", "changeImpact"] },
   ],
   EOL: [

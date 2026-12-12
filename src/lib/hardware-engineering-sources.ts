@@ -134,7 +134,7 @@ export function reviewTestExecutionPlan(records: readonly AnalysisRecord[], base
 const fieldRules: Record<string, readonly string[]> = {
   schematic: [
     "hardwareRevision", "pinMap", "signalLevels", "powerDomains", "startupSequence", "faultHandling",
-    "railEnablePins", "powerGoodTiming", "resetReleaseTiming", "shutdownSequence",
+    "railEnablePins", "powerGoodTiming", "resetReleaseTiming", "watchdogWindow", "watchdogServiceInterval", "shutdownSequence",
     "activeCurrentBudget", "standbyCurrentBudget", "sleepCurrentBudget", "deepSleepCurrentBudget", "wakeSources",
     "nominalSupplyVoltage", "minimumOperatingVoltage", "maximumOperatingVoltage", "batteryNominalVoltage",
     "digitalInputCount", "digitalInputSignals", "analogInputCount", "pulseInputCount", "outputCount",
@@ -143,7 +143,7 @@ const fieldRules: Record<string, readonly string[]> = {
   pinout: ["hardwareRevision", "pinMap", "signalLevels", "digitalInputSignals", "fixtureWiring", "loadMap", "harnessCircuitMap", "harnessWireSpecification", "signalDirections", "ncDnpCircuits", "pogoPinMap", "programmingDebugConstraints"],
   bom: ["hardwareRevision", "partsList", "approvedSubstitutions", "instrumentList", "loadMap"],
   fixture: ["stationRevision", "jigRevision", "fixtureWiring", "pogoPinMap", "harnessCircuitMap", "harnessWireSpecification", "signalDirections", "ncDnpCircuits", "relayMatrix", "loadMap", "instrumentList", "benchSupplyRating", "currentLimitSetting", "protectionLimits", "esdControls", "emergencyStop", "reversePolarityProtection", "currentFoldback"],
-  firmware: ["firmwareRevision", "firmwareBuildDate", "supportedPcbRevision", "programmingInstructions", "commandProtocol", "testModeEntry", "testModeExit", "expectedResponses", "serialLoggingContract", "startupSequence", "resetReleaseTiming", "shutdownSequence", "wakeSources"],
+  firmware: ["firmwareRevision", "firmwareBuildDate", "supportedPcbRevision", "programmingInstructions", "commandProtocol", "testModeEntry", "testModeExit", "expectedResponses", "serialLoggingContract", "startupSequence", "resetReleaseTiming", "watchdogWindow", "watchdogServiceInterval", "shutdownSequence", "wakeSources"],
   calibration: ["calibrationEvidence"],
   dfmea: ["failSafeDefaults", "faultHandling"],
   procedure: ["procedureReference", "operatorSequence", "prePowerChecks", "stopConditions", "safeShutdown", "jumperRestoration"],
@@ -658,6 +658,7 @@ export function applyHardwareOwnerInputs<T extends {
 
 const verificationOwners: Readonly<Record<string, string>> = {
   railEnablePins: "EHW", powerGoodTiming: "EHW / FW", startupSequence: "EHW / FW", resetReleaseTiming: "EHW / FW",
+  watchdogWindow: "EHW / FW", watchdogServiceInterval: "EHW / FW",
   shutdownSequence: "EHW / FW", activeCurrentBudget: "EHW / FW", standbyCurrentBudget: "EHW / FW",
   sleepCurrentBudget: "EHW / FW", deepSleepCurrentBudget: "EHW / FW", wakeSources: "EHW / FW", maximumWakeLatency: "EHW / FW",
   firmwareRevision: "FW", protocolDefinitions: "FW", commandProtocol: "FW", timingConstraints: "FW / EHW", programmingDebugConstraints: "EHW / FW",
