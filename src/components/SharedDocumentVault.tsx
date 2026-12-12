@@ -569,14 +569,14 @@ export function SharedDocumentVault({
         {documents.some(doc=>doc.id===savedDraft.priorDraft?.documentId)&&
           <Button type="button" size="sm" variant="link" onClick={()=>setSelected(savedDraft.priorDraft!.documentId)}>Open previous draft</Button>}
       </p>}
-      {draftOriginals.length>0&&<details className="rounded-lg border bg-muted/20 p-3 text-xs">
+      {draftOriginals.length>0&&<details key={current.id} open={savedDraft?.templateType==="UNIT-EVIDENCE"} className="rounded-lg border bg-muted/20 p-3 text-xs">
         <summary className="cursor-pointer font-medium">Verified source downloads ({draftOriginals.length})</summary>
         <ul className="mt-2 space-y-2">
           {draftOriginals.map(original=><li key={original.fileId} className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="outline" disabled={busy} onClick={()=>void downloadOriginal(original.fileId,current.id)}>
-              Download {original.label}
+              Download {original.fileName || original.label}
             </Button>
-            <span className="text-muted-foreground">Rev {original.revision}</span>
+            <span className="text-muted-foreground">{original.fileName && <>{original.label} · </>}Rev {original.revision}</span>
           </li>)}
         </ul>
       </details>}

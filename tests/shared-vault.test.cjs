@@ -82,6 +82,7 @@ test('Unit Evidence independently links the verified run original and waveform a
   assert.deepEqual(review([original]).missingFields, ['Unit evidence original · Waveform · RUN-01']);
   assert.deepEqual(review([waveform,original]).missingFields, []);
   assert.deepEqual(saved([waveform,original]).map(file=>file.fileId), [original.fileId,waveform.fileId]);
+  assert.deepEqual(saved([waveform,original]).map(file=>file.fileName), ['run.log','scope.csv']);
   assert.match(saved([waveform])[0].label,/Waveform/);
   for (const files of [
     [{...waveform,revision:'01'}],

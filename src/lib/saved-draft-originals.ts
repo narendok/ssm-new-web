@@ -11,7 +11,7 @@ const reusable = new RegExp(`^Asset ${uuid}${fileAndRevision}${checksum}$`, "i")
 const sor = new RegExp(`(?:^| · )Vault document (?<documentId>${uuid})${fileAndRevision}${checksum}(?=$| · SOR(?: \\(| · |$))`, "i");
 
 export function savedDraftOriginals(snapshot: Pick<PersistedDocumentDraftSnapshot, "templateType" | "sections"> | undefined) {
-  const originals = new Map<string, { label: string; fileId: string; documentId?: string; revision: string; checksum: string }>();
+  const originals = new Map<string, { label: string; fileName?: string; fileId: string; documentId?: string; revision: string; checksum: string }>();
   const ambiguous = new Set<string>();
   if (!snapshot?.templateType || !isHardwareRequirementDraft(snapshot.templateType)) return [];
 
@@ -19,6 +19,7 @@ export function savedDraftOriginals(snapshot: Pick<PersistedDocumentDraftSnapsho
     for (const [field = "", value = "", source = ""] of section.rows) {
       let match: RegExpExecArray | null = null;
       let label = "";
+      let fileName: string | undefined;
       if (section.title === "Engineering original file review" && field.startsWith("Original · ") && value.endsWith(" · Verified original")) {
         match = engineering.exec(source);
         label = field.slice("Original · ".length);
@@ -26,6 +27,7 @@ export function savedDraftOriginals(snapshot: Pick<PersistedDocumentDraftSnapsho
         field.startsWith("Unit evidence original · ") && value.endsWith(" · Verified original")) {
         match = engineering.exec(source);
         label = field;
+        fileName = value.slice(0, -" · Verified original".length).trim();
       } else if (section.title === "Firmware and Jig Handoff" && field === "firmwareOriginal" && !value.startsWith("BLOCKED")) {
         match = firmware.exec(source);
         label = value;
@@ -40,7 +42,7 @@ export function savedDraftOriginals(snapshot: Pick<PersistedDocumentDraftSnapsho
       const { fileId, documentId, revision, checksum: digest } = match.groups;
       if (!fileId || !revision || !digest) continue;
       const id = fileId.toLowerCase();
-      const original = { label, fileId:id, ...(documentId ? {documentId:documentId.toLowerCase()} : {}), revision:revision.trim(), checksum:digest.toLowerCase() };
+      const original = { label, ...(fileName ? {fileName} : {}), fileId:id, ...(documentId ? {documentId:documentId.toLowerCase()} : {}), revision:revision.trim(), checksum:digest.toLowerCase() };
       const previous = originals.get(id);
       if (previous && (previous.checksum !== original.checksum || previous.revision !== original.revision ||
         previous.documentId && original.documentId && previous.documentId !== original.documentId)) ambiguous.add(id);
