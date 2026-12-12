@@ -186,8 +186,8 @@ test("local register storage remains separate from authenticated document and up
 
 test("project documents keep project and related-record links distinct", () => {
   assert.match(sharedDocumentVault, /onChange=\{id=>\{setProjectId\(id\);setRecordId\(""\);setSourceFileId\(""\);setSourceFiles\(\[\]\);\}\}/);
-  assert.match(sharedDocumentVault, /\{projectId&&\(scope==="internal"\|\|scope==="client"\)&&<SharedMasterSelect label="Related record \(optional\)"/);
-  assert.match(sharedDocumentVault, /vaultRelatedRecords\(records,projectId\)\.filter\(r=>isSelectableMasterStatus\(r\.status\)\)/);
+  assert.match(sharedDocumentVault, /\{projectId&&\(scope==="internal"\|\|scope==="client"\)&&<SharedMasterSelect label=\{waveformOriginal \? "Related test run" : "Related record \(optional\)"\} required=\{waveformOriginal\}/);
+  assert.match(sharedDocumentVault, /vaultRelatedRecords\(records,projectId\)\.filter\(r=>isSelectableMasterStatus\(r\.status\)&&\(!waveformOriginal\|\|isUnitTestEvidenceRecord\(r\.type\)\)\)/);
   assert.match(sharedDocumentVault, /\.{3}\(recordId\?\{recordId\}:\{\}\)/);
   assert.match(sharedDocumentVault, />Draft template<select/);
   assert.match(sharedDocumentVault, /Auto-draft source snapshot/);
