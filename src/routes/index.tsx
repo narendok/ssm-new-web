@@ -3249,7 +3249,7 @@ const demoPortal = (): PortalState => {
       )
       .replaceAll("certified", "planned for review")
       .replaceAll("passed", "planned for verification")
-      .replaceAll("verified", "awaiting evidence")
+      .replace(/\bverified\b/g, "awaiting evidence")
       .replaceAll(
         "100% IATF 16949 & AIS-140 compliant · 0 NCRs · TEST DATA assertion only",
         "Quality evidence review in progress; no compliance or certification claim",

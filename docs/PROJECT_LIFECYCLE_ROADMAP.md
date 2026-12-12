@@ -18,6 +18,8 @@ P5 needs a reviewed commercial input revision with a selling price, variable uni
 
 ## Controlled hardware drafts
 
+The [Station Wiring preview](http://127.0.0.1:5181/?vaultDocument=5e1d2a32-aef5-4975-845c-beea77252041) reopened after a side-browser reload with requirements Rev 1 version 48, the exact approved fixture Rev 01 and its circuit, pogo, relay, load and safety evidence. The missing controlled drawing remained a Hardware and Manufacturing release review item.
+
 In the live side browser, Admin created a [Fleet HSI follow-up](http://127.0.0.1:5181/?vaultDocument=db8277a2-a2a1-4759-b66a-fc1cd86b8196) from the saved reuse comparison and added a change-impact note referencing the Auxiliary versus Tamper discrepancy. After reload, Vault retained the owner note, its pending verification status, the previous-draft link and requirements Rev 1 version 58.
 
 The [Fleet HSI browser check](http://127.0.0.1:5181/?vaultDocument=47f488cd-a23f-4abd-90a4-9cd47b03cac3) reopened after reload on Requirements Rev 1 version 58 and downloaded the verified reusable PCB Rev 01 from the saved draft. The browser-downloaded fixture matched the SHA-256 recorded in the Hardware Lead snapshot.
