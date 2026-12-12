@@ -161,13 +161,16 @@ export function buildHsiDraftWorkbook(snapshot: PersistedDocumentDraftSnapshot, 
     "xl/worksheets/sheet1.xml": strToU8(sheetXml(rows, [38, 39, 58, 76])),
   };
   specs.forEach(({section, columns}, index) => {
-    const reviewedRows = (snapshot.sections.find(item => item.title === section)?.rows ?? [])
-      .filter(row => row.length === columns.length + 3);
+    const snapshotRows = snapshot.sections.find(item => item.title === section)?.rows ?? [];
+    const reviewedRows = snapshotRows.filter(row => row.length === columns.length + 3);
+    const reviewItems = snapshotRows.filter(row => row.length !== columns.length + 3);
     const tableRows = reviewedRows.length
       ? reviewedRows.map(row => [...row.slice(3), row[2] ?? ""])
-      : [["See HSI Baseline for outstanding source reviews."]];
+      : [["No reviewed rows captured."]];
     files[`xl/worksheets/sheet${index + 2}.xml`] = strToU8(sheetXml(
-      [[...columns, "Reviewed source"], ...tableRows], [...columns.map(() => 26), 70],
+      [[...columns, "Reviewed source"], ...tableRows,
+        ...(reviewItems.length ? [[], ["Review item", "Disposition", "Source"], ...reviewItems] : [])],
+      [...columns.map(() => 26), 70],
     ));
   });
   return packageWorkbook(files, ["HSI Baseline", ...specs.map(spec => spec.name)]);
