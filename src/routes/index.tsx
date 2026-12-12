@@ -320,6 +320,7 @@ import type { RoleUseCaseProfile } from "@/lib/document-ingestion-profiles";
 import { normalizeUploadDepartment, roleProfileAvailableToDepartment, smartUploadChoiceAvailable, smartUploadChoiceDepartment, uploadProfileDepartment } from "@/lib/smart-upload-access";
 import { ProjectInputsWorkspace } from "@/components/ProjectInputsWorkspace";
 import { readRequirementsSource, type LockedDraftLaunch, type RequirementsEntryMode } from "@/lib/hardware-requirement-trace";
+import { Button } from "@/components/ui/button";
 
 type AreaId =
   | "home"
@@ -3802,6 +3803,7 @@ function Portal() {
   const [vaultDocumentId, setVaultDocumentId] = useState<string | undefined>();
   const [vaultProjectId, setVaultProjectId] = useState<string | undefined>();
   const [vaultDraftLaunch, setVaultDraftLaunch] = useState<LockedDraftLaunch>();
+  const [savedRequirementsDraft, setSavedRequirementsDraft] = useState<{id:string;reference:string;projectId:string}>();
   const wasInSharedRequirements = useRef(false);
   useEffect(() => {
     if (!testMembership || signedOut) return;
@@ -6644,16 +6646,24 @@ function Portal() {
             />
           ) : view === "analysis" ? (
             testMembership ? (
+              <>
+              {savedRequirementsDraft && <div className="flex flex-wrap items-center gap-2 rounded-md border bg-card px-3 py-1.5 text-xs">
+                <span role="status">Draft saved · {savedRequirementsDraft.reference}</span>
+                <Button size="sm" variant="link" onClick={()=>{
+                  setVaultDocumentId(savedRequirementsDraft.id);
+                  setVaultProjectId(savedRequirementsDraft.projectId);
+                  setDocumentUploadRequested(false);
+                  setView("vault");
+                }}>Open in Vault</Button>
+                <Button size="sm" variant="ghost" onClick={()=>setSavedRequirementsDraft(undefined)}>Dismiss</Button>
+              </div>}
               <SharedProjectAnalysis
                 membership={testMembership}
                 initialSourceId={analysisSourceId}
                 initialEntryMode={analysisSourceId ? analysisEntryMode : undefined}
                 onOpenDraft={(launch) => {
-                  setVaultDocumentId(undefined);
-                  setDocumentUploadRequested(false);
-                  setVaultProjectId(launch.projectId);
+                  setSavedRequirementsDraft(undefined);
                   setVaultDraftLaunch(launch);
-                  setView("vault");
                 }}
                 initialProjectId={analysisProjectId}
                 initialTab={analysisInitialTab}
@@ -6672,6 +6682,18 @@ function Portal() {
                   setView("project");
                 }}
               />
+              {vaultDraftLaunch && <SharedDocumentVault
+                membership={testMembership}
+                departmentCode={departmentCode(active.short)}
+                initialProjectId={vaultDraftLaunch.projectId}
+                initialDraftLaunch={vaultDraftLaunch}
+                templateSettings={portal.templateSettings ?? defaultTemplateSettings()}
+                onCloseDraftEditor={draft=>{
+                  if(draft) setSavedRequirementsDraft({...draft,projectId:vaultDraftLaunch.projectId});
+                  setVaultDraftLaunch(undefined);
+                }}
+              />}
+              </>
             ) : (
               <ProjectAnalysisOverview
                 key={`${persona.id}:${analysisProjectId ?? "all"}:${analysisSourceId ?? ""}:${analysisInitialTab}`}
@@ -6718,8 +6740,6 @@ function Portal() {
               departmentCode={departmentCode(active.short)}
               initialDocumentId={vaultDocumentId}
               initialProjectId={vaultProjectId}
-              initialDraftLaunch={vaultDraftLaunch}
-              onDraftLaunchConsumed={()=>setVaultDraftLaunch(undefined)}
               templateSettings={portal.templateSettings ?? defaultTemplateSettings()}
               onBack={() => navigate(effectiveArea)}
               openUploadOnMount={documentUploadRequested}

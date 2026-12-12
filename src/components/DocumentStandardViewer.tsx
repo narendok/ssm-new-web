@@ -12,6 +12,8 @@ import {
   UserCheck,
   Layers,
   FileCode,
+  Maximize2,
+  Minimize2,
   X,
 } from "lucide-react";
 import { supportsDraftDocx, type buildDocumentDraft, type DraftSource, type PersistedDocumentDraftSnapshot } from "@/lib/document-draft";
@@ -59,6 +61,7 @@ export function DocumentStandardViewer({
   settingsSourceNotice?: string;
 }) {
   const [copiedMd, setCopiedMd] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [wordExportError, setWordExportError] = useState(false);
 
   const exportWord = async () => {
@@ -137,12 +140,12 @@ export function DocumentStandardViewer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-end bg-ink/40 backdrop-blur-sm md:place-items-center md:p-6">
+    <div className={`fixed inset-0 z-50 grid bg-ink/40 backdrop-blur-sm ${expanded ? "" : "place-items-end md:place-items-center md:p-6"}`}>
       <section
         role="dialog"
         aria-modal="true"
         aria-label={document.title}
-        className="surface-card max-h-[94vh] w-full max-w-5xl overflow-auto border border-border bg-popover shadow-2xl rounded-xl"
+        className={`surface-card w-full overflow-auto bg-popover ${expanded ? "h-dvh" : "max-h-[94vh] max-w-5xl rounded-xl border border-border shadow-2xl"}`}
       >
         {/* Modal Toolbar (hidden in print) */}
         <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-border bg-popover/95 px-5 py-3 backdrop-blur no-print">
@@ -209,6 +212,16 @@ export function DocumentStandardViewer({
             </button>
 
             <button
+              type="button"
+              aria-label={expanded ? "Restore compact preview" : "Expand preview to full screen"}
+              title={expanded ? "Restore compact preview" : "Expand preview to full screen"}
+              onClick={() => setExpanded(!expanded)}
+              className="grid size-7 place-items-center rounded border border-border bg-card text-muted-foreground transition hover:bg-secondary hover:text-foreground"
+            >
+              {expanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+            </button>
+            <button
+              type="button"
               aria-label="Close"
               onClick={onClose}
               className="grid size-7 place-items-center rounded border border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground transition ml-1"
