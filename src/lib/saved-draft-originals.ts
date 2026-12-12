@@ -34,7 +34,11 @@ export function savedDraftOriginals(snapshot: Pick<PersistedDocumentDraftSnapsho
       } else if (section.title === "Verified reusable PCB evidence" && field.startsWith("Reusable PCB · ")) {
         match = reusable.exec(source);
         label = field;
-      } else if (/^INT-\d{4} · /.test(field) && source.startsWith("Requirements Rev ")) {
+      } else if (source.startsWith("Requirements Rev ") && (
+        /^INT-\d{4} · /.test(field) ||
+        (section.title === "Unresolved requirement mappings" || section.title === "Other selected requirement dispositions") &&
+        / · Project requirement [\w-]+$/.test(field)
+      )) {
         match = sor.exec(source);
         label = "Smart SOR original";
       }

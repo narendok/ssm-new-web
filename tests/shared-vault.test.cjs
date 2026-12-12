@@ -42,9 +42,12 @@ test('saved hardware drafts expose only unambiguous verified original references
       ['INT-0047 · Supply','24 V',`Requirements Rev 1 v2 · Vault document ${id(23)} · File ${id(5)} · Rev 01 · SHA-256 ${digest} · SOR (System Voltage, L2) · sample.txt · Customer Requirements`],
       ['INT-0048 · Supply','12 V',`Requirements Rev 1 v2 · Vault document ${id(25)} · File ${id(7)} · Rev 01 · SHA-256 ${digest}0 · SOR (System Voltage, L3)`],
     ]},
-    {title:'Owner notes',rows:[['Note','Untrusted',`Copied evidence${attached(6,24)}`]]},
+    {title:'Unresolved requirement mappings',rows:[
+      ['Service clearance · Project requirement custom-1','Locked project value: 12 mm',`Requirements Rev 1 v2 · Vault document ${id(26)} · File ${id(8)} · Rev 01 · SHA-256 ${digest} · SOR (Service clearance, L4) · Release review pending`],
+    ]},
+    {title:'Owner notes',rows:[['Note · Project requirement custom-2','Untrusted',`Requirements Rev 1 v2 · Vault document ${id(24)} · File ${id(6)} · Rev 01 · SHA-256 ${digest} · SOR (Note, L5)`]]},
   ]};
-  assert.deepEqual(savedDraftOriginals(snapshot).map(({fileId})=>fileId),[id(1),id(3),id(4),id(5)]);
+  assert.deepEqual(savedDraftOriginals(snapshot).map(({fileId})=>fileId),[id(1),id(3),id(4),id(5),id(8)]);
   snapshot.sections[0].rows.push(['Original · Conflict','same.sch · Verified original',`SCH-1${attached(1,20,'b'.repeat(64))}`]);
   assert.ok(!savedDraftOriginals(snapshot).some(original=>original.fileId===id(1)));
   assert.deepEqual(savedDraftOriginals({...snapshot,templateType:'QUO'}),[]);
