@@ -18,6 +18,8 @@ P5 needs a reviewed commercial input revision with a selling price, variable uni
 
 ## Controlled hardware drafts
 
+HSI and Bring-Up carry a watchdog service window and service interval from approved schematic or firmware revisions. The [Gateway watchdog follow-up](http://127.0.0.1:5181/?vaultDocument=dfbda77c-8eae-4f05-9f9a-1f1ccf00dd18) was saved and reopened after side-browser reload at requirements Rev 1 version 200. Both fields retained explicit Hardware and Firmware release review blockers because this fixture had no approved timings. Focused tests verified approved-source carry-through and rejection of draft firmware values.
+
 The [Fleet Bring-Up workbook](http://127.0.0.1:5181/?vaultDocument=8a9a8d42-f677-4433-a978-b86b52b4b2db) was downloaded in the localhost side browser. The actual XLSX retained all five tabs, the exact requirements Rev 1 version 58 and verified reusable PCB checksum. INT-0047 retained its 24 V reference value with the proposed tolerance withheld. Actual readings, results, initials and timestamps stayed blank.
 
 The [Station Wiring preview](http://127.0.0.1:5181/?vaultDocument=5e1d2a32-aef5-4975-845c-beea77252041) reopened after a side-browser reload with requirements Rev 1 version 48, the exact approved fixture Rev 01 and its circuit, pogo, relay, load and safety evidence. The missing controlled drawing remained a Hardware and Manufacturing release review item.
