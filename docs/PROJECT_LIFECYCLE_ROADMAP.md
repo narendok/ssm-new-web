@@ -18,6 +18,8 @@ P5 needs a reviewed commercial input revision with a selling price, variable uni
 
 ## Controlled hardware drafts
 
+Unit Evidence now checks the run original and waveform separately against the linked test run and exact revision. A missing or ambiguous waveform remains open for Electronics Manufacturing and QA while a verified run log remains downloadable. The [Gateway Shared TEST follow-up](http://127.0.0.1:5181/?vaultDocument=17143c8f-13d9-4841-9a43-36d1b771cfc5) was saved on localhost from the approved Rev 01 first-pass run with its verified log and an open waveform item. The positive waveform upload and download walkthrough remains pending.
+
 The locked Requirements & Feasibility panel opens Technical CRS, Clarification Log, Technical PRS, Functional Requirements and Target Spec, Design Verification Plan and the four hardware drafts in a compact editor on the same page. Project, template, internal scope and baseline are already set. Save keeps the requirements page open and offers **Open in Vault**. The editor and printable preview both offer full-screen and compact views.
 
 For Shared TEST PRJ-RM-001, the [Technical PRS](http://127.0.0.1:5181/?vaultDocument=514ffabd-5713-4c53-9cf5-54daf7e1c218) reopened after browser reload with both selected Master IDs, Rev 1 version 51 and three open review items. The [Functional Requirements and Target Spec](http://127.0.0.1:5181/?vaultDocument=d9e59607-9b34-4e42-99f6-0ee9375a4f0c) saved without leaving Requirements & Feasibility. Its expanded Vault preview showed the same approved values and exact revision. The Design Verification Plan editor also expanded in place and showed two mapped values and four open review items.

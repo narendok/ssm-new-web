@@ -71,14 +71,27 @@ test('Vault uses explicit canonical project links, never filenames or approval g
   assert.deepEqual(vaultRelatedRecords(records,'p',new Map([['r',['another']],['linked',['p','another']]])),[]);
   assert.deepEqual(attachmentRevisionOptions([{revision:'02'},{revision:'01'},{revision:'02'},{revision:'invalid'}]),['01','02','03']);
 });
-test('Unit Evidence links only one verified file at the cited test run revision', async () => {
+test('Unit Evidence independently links the verified run original and waveform at the cited test run revision', async () => {
   const { reviewUnitTestOriginals } = await import('../src/lib/hardware-retest-evidence.ts');
   const run = {id:'run-01',reference:'RUN-01',fields:{revision:'02'}};
   const original = {recordId:run.id, documentId:'20000000-0000-4000-8000-000000000020',fileId:'20000000-0000-4000-8000-000000000001',revision:'02',name:'run.log',documentType:'Unit test evidence',checksum:'a'.repeat(64),verified:true};
+  const waveform = {...original, documentId:'20000000-0000-4000-8000-000000000030',fileId:'20000000-0000-4000-8000-000000000002',name:'scope.csv',documentType:'Unit test waveform',checksum:'b'.repeat(64)};
   const review = files => reviewUnitTestOriginals([run],files);
   const saved = files => savedDraftOriginals({templateType:'UNIT-EVIDENCE',sections:[review(files)]});
   assert.equal(saved([original])[0].fileId, original.fileId);
-  assert.deepEqual(review([original]).missingFields, []);
+  assert.deepEqual(review([original]).missingFields, ['Unit evidence original · Waveform · RUN-01']);
+  assert.deepEqual(review([waveform,original]).missingFields, []);
+  assert.deepEqual(saved([waveform,original]).map(file=>file.fileId), [original.fileId,waveform.fileId]);
+  assert.match(saved([waveform])[0].label,/Waveform/);
+  for (const files of [
+    [{...waveform,revision:'01'}],
+    [{...waveform,verified:false}],
+    [{...waveform,recordId:'other-run'}],
+    [waveform,{...waveform,fileId:'20000000-0000-4000-8000-000000000003'}],
+  ]) {
+    assert.match(review([original,...files]).rows[1][1], /^BLOCKED.*waveform/);
+    assert.deepEqual(saved([original,...files]).map(file=>file.fileId), [original.fileId]);
+  }
   for (const files of [[{...original,revision:'01'}], [{...original,verified:false}], [{...original,recordId:'different-run'}], [original,{...original,fileId:'20000000-0000-4000-8000-000000000009'}]]) {
     assert.match(review(files).rows[0][1], /^BLOCKED/);
     assert.match(review(files).rows[0][2], /Owner EMF \/ QA/);

@@ -1,12 +1,18 @@
 export const firmwareReleaseTypes = ["firmware release", "firmware binary", "firmware build"];
 
+const unitTestRecordTypes = new Set(["test run", "unit test record", "unit retest", "test evidence", "test report", "inspection", "eol test report", "dvp", "dvp&r"]);
+
+export function isUnitTestEvidenceRecord(type: string) {
+  return unitTestRecordTypes.has(type.trim().toLowerCase());
+}
+
 export const engineeringOriginalTypes = {
   schematic: ["Schematic PDF"],
   bom: ["BOM"],
   pinout: ["Pinout schedule"],
   fixture: ["Fixture wiring"],
   firmware: ["Firmware binary"],
-  unitTest: ["Unit test evidence"],
+  unitTest: ["Unit test evidence", "Unit test waveform"],
 } as const;
 
 export type EngineeringOriginal = {

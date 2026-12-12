@@ -1,9 +1,8 @@
 import type { AnalysisRecord } from "./project-analysis-data";
 import type { InputSheet } from "./project-inputs";
-import { engineeringOriginalTypes, firmwareReleaseTypes, type EngineeringOriginal } from "./engineering-originals";
+import { engineeringOriginalTypes, firmwareReleaseTypes, isUnitTestEvidenceRecord, type EngineeringOriginal } from "./engineering-originals";
 import { engineeringValueKey } from "./engineering-value";
 
-const evidenceTypes = new Set(["test run", "unit test record", "unit retest", "test evidence", "test report", "inspection", "eol test report", "dvp", "dvp&r"]);
 const allowedResults = new Set(["PASS", "FAIL", "BLOCKED", "NT", "NA"]);
 const approvedStatuses = new Set(["approved", "released", "frozen"]);
 
@@ -36,7 +35,7 @@ export function parseDispatchRestorationRows(input: string): string[][] | undefi
 
 export function isApprovedPassingUnitTest(record: { type: string; status: string; fields: Record<string, unknown> }) {
   const { revision, serialNumber, pcbSerialNumber, result, testResult } = record.fields;
-  return evidenceTypes.has(record.type.trim().toLowerCase()) && approvedStatuses.has(record.status.trim().toLowerCase()) &&
+  return isUnitTestEvidenceRecord(record.type) && approvedStatuses.has(record.status.trim().toLowerCase()) &&
     [revision, serialNumber, pcbSerialNumber].every(value => typeof value === "string" && value.trim()) &&
     String(result || testResult || "").trim().toUpperCase() === "PASS" && !hasRecordedUnitFailure(record.fields);
 }
@@ -80,7 +79,7 @@ export function buildHardwareRetestHistory(relatedRecords: readonly AnalysisReco
   const approved = relatedRecords.filter((record) =>
     approvedStatuses.has(record.status.trim().toLowerCase()) && Boolean(record.fields["revision"]?.trim()),
   );
-  const evidence = approved.filter((record) => evidenceTypes.has(record.type.trim().toLowerCase()));
+  const evidence = approved.filter((record) => isUnitTestEvidenceRecord(record.type));
   const ncrs = approved.filter((record) => record.type.trim().toLowerCase() === "ncr");
   const rows: string[][] = [];
   const missingFields: string[] = [];
@@ -117,7 +116,7 @@ export function buildHardwareRetestHistory(relatedRecords: readonly AnalysisReco
   };
   const isDispatch = (record: AnalysisRecord) => /^(dispatch sign-off|dispatch inspection)$/i.test(record.type.trim());
   const selectedRecord = relatedRecords.find(record => record.id === selectedRecordId);
-  const selectedRun = selectedRecord && evidenceTypes.has(selectedRecord.type.trim().toLowerCase()) ? selectedRecord : undefined;
+  const selectedRun = selectedRecord && isUnitTestEvidenceRecord(selectedRecord.type) ? selectedRecord : undefined;
   const selectedDispatch = selectedRecord && isDispatch(selectedRecord) ? selectedRecord : undefined;
   const selectedSerial = (selectedRun ?? selectedDispatch)?.fields["serialNumber"]?.trim();
   const unitDispatch = approved.filter(record => isDispatch(record) && record.area?.toUpperCase() === "QA" &&
@@ -232,7 +231,7 @@ export function buildHardwareRetestHistory(relatedRecords: readonly AnalysisReco
     const unresolvedFailure = evidence.some(run => run.fields["serialNumber"]?.trim() === serial &&
       (result(run) === "FAIL" || hasRecordedUnitFailure(run.fields)) && !addressedFailures.has(run.id));
     const unreviewedFailures = relatedRecords.filter(run => serial && run.fields["serialNumber"]?.trim() === serial &&
-      evidenceTypes.has(run.type.trim().toLowerCase()) && (result(run) === "FAIL" || hasRecordedUnitFailure(run.fields)) && !evidence.includes(run));
+      isUnitTestEvidenceRecord(run.type) && (result(run) === "FAIL" || hasRecordedUnitFailure(run.fields)) && !evidence.includes(run));
     for (const run of unreviewedFailures) {
       missingFields.push(`${run.reference} · QA review of recorded failure`);
       rows.push([`Unreviewed failure · ${serial}`, `${run.reference} · recorded FAIL, review pending`, `${cite(run)} · Owner QA · Release review pending`]);
@@ -278,11 +277,12 @@ export function buildHardwareRetestHistory(relatedRecords: readonly AnalysisReco
 
 export function reviewUnitTestOriginals(runs: readonly AnalysisRecord[], originals: readonly EngineeringOriginal[]) {
   const missingFields: string[] = [];
-  const rows = runs.map(run => {
+  const rows = runs.flatMap(run => engineeringOriginalTypes.unitTest.map(documentType => {
     const revision = run.fields["revision"]?.trim();
-    const label = `Unit evidence original · ${run.reference}`;
-    const citation = `${run.reference} · Rev ${revision} · Record ${run.id}`;
-    const attached = originals.filter(file => file.recordId === run.id && file.documentType === engineeringOriginalTypes.unitTest[0]);
+    const waveform = documentType === "Unit test waveform";
+    const label = waveform ? `Unit evidence original · Waveform · ${run.reference}` : `Unit evidence original · ${run.reference}`;
+    const citation = `${run.reference} · Rev ${revision || "not recorded"} · Record ${run.id}`;
+    const attached = originals.filter(file => file.recordId === run.id && file.documentType === documentType);
     const exact = attached.filter(file => file.revision === revision);
     const file = exact.length === 1 ? exact[0] : undefined;
     if (file?.verified && /^[a-f0-9]{64}$/i.test(file.checksum)) {
@@ -290,11 +290,12 @@ export function reviewUnitTestOriginals(runs: readonly AnalysisRecord[], origina
         `${citation} · File ${file.fileId} · Document ${file.documentId} · Rev ${file.revision} · SHA-256 ${file.checksum}`];
     }
     missingFields.push(label);
-    const issue = exact.length > 1 ? "Resolve multiple evidence originals at the approved run revision"
-      : file ? "Verify the stored bytes of the evidence original" : "Attach the evidence original at the approved run revision";
+    const evidenceKind = waveform ? "waveform original" : "evidence original";
+    const issue = exact.length > 1 ? `Resolve multiple ${evidenceKind}s at the approved run revision`
+      : file ? `Verify the stored bytes of the ${evidenceKind}` : `Attach the ${evidenceKind} at the approved run revision`;
     const candidates = attached.map(candidate => `File ${candidate.fileId} · Rev ${candidate.revision}`).join(" | ");
     return [label, `BLOCKED — ${issue}`, [citation, candidates, "Owner EMF / QA · Release review pending"].filter(Boolean).join(" · ")];
-  });
+  }));
   return { title: "Unit test original file review", rows, missingFields };
 }
 
@@ -396,7 +397,8 @@ export function reviewUnitMeasurements(
       continue;
     }
     const originalReview = reviewUnitTestOriginals([run],originals);
-    const original = originalReview.missingFields.length ? undefined : originalReview.rows[0]?.[2];
+    const originalRow = originalReview.rows[0];
+    const original = originalRow?.[1]?.endsWith(" · Verified original") ? originalRow[2] : undefined;
     const unit = fields["serialNumber"]?.trim(), pcb = fields["pcbSerialNumber"]?.trim();
     const baselineMatches = baseline && fields["requirementSheetId"] === baseline.id && fields["requirementVersion"] === String(baseline.version);
     const lines = recordedUnitMeasurementCells(raw);
