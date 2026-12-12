@@ -33,7 +33,7 @@ import { buildHardwareRetestHistory, mergeHardwareRetestHistory, reviewUnitExecu
 import { annotateHardwareDraftBlockers, applyHardwareOwnerInputs, approvedTestTolerances, blockedTestRequirements, editableHardwareDraftFields, engineeringOriginalRecordIds, hsiDesignSourceOptions, mergeApprovedEngineeringSources, readHardwareOwnerInputs, reviewBringUpSteps, reviewHsiDesignTables, reviewJigCircuits, reviewMcuPinout, reviewStationFixtureTables, reviewTestExecutionPlan, reviewWiredSourceValues, scopeFixtureRecords, scopeHsiDesignRecords, type HardwareOwnerInput, type HsiDesignSourceSelections } from "@/lib/hardware-engineering-sources";
 import { engineeringOriginalTypes } from "@/lib/engineering-originals";
 import { savedDraftOriginals } from "@/lib/saved-draft-originals";
-import { hardwareCoverageSections, hardwareReuseEvidence, isHardwareRequirementDraft, loadMasterRequirements, mergeHardwareRequirementFields, reviewHardwareRequirementCoverage, traceHardwareRequirements } from "@/lib/hardware-requirement-trace";
+import { hardwareCoverageSections, hardwareDraftOptions, hardwareReuseEvidence, isHardwareRequirementDraft, loadMasterRequirements, matchesLockedDraftLaunch, mergeHardwareRequirementFields, reviewHardwareRequirementCoverage, traceHardwareRequirements, type LockedDraftLaunch } from "@/lib/hardware-requirement-trace";
 import { DocumentStandardViewer, type TemplateSettingsProps } from "./DocumentStandardViewer";
 import { extractDocumentContent, type IngestionExtractionResult } from "@/lib/document-ingestion-extractor";
 import { resolveAllEntities, type CanonicalMatchSummary } from "@/lib/document-canonical-matching";
@@ -70,6 +70,8 @@ export function SharedDocumentVault({
   departmentCode,
   initialDocumentId,
   initialProjectId,
+  initialDraftLaunch,
+  onDraftLaunchConsumed,
   templateSettings,
   renderLibrary,
   onBack,
@@ -84,6 +86,8 @@ export function SharedDocumentVault({
   departmentCode?:string|undefined;
   initialDocumentId?:string|undefined;
   initialProjectId?:string|undefined;
+  initialDraftLaunch?:LockedDraftLaunch|undefined;
+  onDraftLaunchConsumed?:()=>void;
   templateSettings:TemplateSettingsProps;
   renderLibrary:(props:LibraryProps)=>ReactNode;
   onBack?:()=>void;
@@ -101,6 +105,7 @@ export function SharedDocumentVault({
   const projectsQuery=useQuery({queryKey:["project-coordination",membership.organizationId,membership.membershipId],queryFn:()=>coordination(),refetchInterval:15000});
   const roleConfiguration=useQuery({queryKey:["shared-department-roles",membership.organizationId,membership.membershipId],queryFn:()=>loadRoleConfiguration(),refetchInterval:30000});
   const [projectFilter,setProjectFilter]=useState(initialProjectId||"all"),[selected,setSelected]=useState(initialDocumentId||"");
+  const [lockedLaunch,setLockedLaunch]=useState<LockedDraftLaunch>();
   useEffect(()=>{
     const url = new URL(window.location.href);
     setVaultDocumentParam(url,selected||undefined);
@@ -216,6 +221,10 @@ export function SharedDocumentVault({
   });
   const baseline = readsRequirements && selectedDraftProject
     ? latestApprovedVaultBaseline(baselineQuery.data?.sheets ?? [], selectedDraftProject.id) : undefined;
+  const changedLaunchBaseline = Boolean(lockedLaunch && (
+    scope !== "internal" || projectId !== lockedLaunch.projectId || activeDraftType !== lockedLaunch.type ||
+    !baselineQuery.isPending && !baselineQuery.isFetching &&
+    !matchesLockedDraftLaunch(lockedLaunch,baseline)));
   const intakeSheet = intakeTemplate && selectedDraftProject ? baseline ?? baselineQuery.data?.sheets.find(sheet=>sheet.project_record_id===selectedDraftProject.id) : undefined;
   const tracePending = Boolean(readsRequirements && selectedDraftProject && (
     baselineQuery.isPending || baselineQuery.isFetching || catalogueQuery.isPending ||
@@ -441,6 +450,7 @@ export function SharedDocumentVault({
   function openRegistration(pending:File|null, overrideKind?: string, overrideProfileId?:string, overrideDepartmentCode?:string){
     setHardwareOwnerInputs({});
     setHsiDesignSelection({});
+    setLockedLaunch(undefined);
     setPriorHardwareDraft(null);
     if(!canManage){setError("Document registration requires the authorized department lead or Admin.");return;}
     if(!overrideKind&&kind==="HR Letter"&&!(["HR","HROPS"].includes(activeCode.toUpperCase())))setKind("Technical document");
@@ -477,6 +487,20 @@ export function SharedDocumentVault({
       onUploadOpenConsumed?.();
     }
   },[openUploadOnMount,initialUploadType,initialUploadProfileId,initialUploadDepartmentCode,query.isPending,people.isPending,projectsQuery.isPending,roleConfiguration.isPending,canManage]);
+  useEffect(()=>{
+    if(!initialDraftLaunch || query.isPending || people.isPending || projectsQuery.isPending || roleConfiguration.isPending) return;
+    const project = projects.find(item=>item.id===initialDraftLaunch.projectId);
+    const option = hardwareDraftOptions.find(item=>item.type===initialDraftLaunch.type);
+    if (project && option && canManage) {
+      openRegistration(null,"Technical document");
+      setLockedLaunch(initialDraftLaunch);
+      setScope("internal");
+      setProjectId(project.id);
+      setDraftTemplate(option.type);
+      setTitle(`${project.reference} · ${option.label}`);
+    } else setError(project ? "Your role can view this project's documents. Draft creation requires document management access." : "This project is unavailable in your current Vault access.");
+    onDraftLaunchConsumed?.();
+  },[initialDraftLaunch,query.isPending,people.isPending,projectsQuery.isPending,roleConfiguration.isPending,canManage]);
   async function uploadOriginal(documentId:string,original:File,uploadRevision:string){
     if(!original.size||original.size>25*1024*1024)throw new Error("Choose a non-empty file up to 25 MB.");
     const checksum=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await original.arrayBuffer()))).map(v=>v.toString(16).padStart(2,"0")).join("");
@@ -556,6 +580,7 @@ export function SharedDocumentVault({
     <Dialog open={create} onOpenChange={open=>{if(!open&&!busy){if(createdDraft){setSelected(createdDraft.id);setNotice(`${createdDraft.reference} remains a Draft; its original file still needs upload.`);}setCreate(false);setPendingFile(null);setCreatedDraft(null);}}}><DialogContent className="grid max-h-[min(88vh,820px)] w-[calc(100vw-2rem)] max-w-2xl grid-rows-[auto_minmax(0,1fr)] gap-5 overflow-hidden rounded-2xl border-border/80 bg-card p-5 shadow-[0_24px_80px_-24px_hsl(var(--foreground)/0.45)] dark:border-white/30 sm:p-6"><DialogHeader className="min-w-0 gap-1 pr-10 text-left"><DialogTitle className="text-lg font-semibold tracking-tight">Add document</DialogTitle><DialogDescription className="max-w-2xl text-sm leading-relaxed">Add a common document or choose a project, enter its details and original file, then save once. Approval and release are separate.</DialogDescription></DialogHeader>
       <form className="document-form-scroll min-h-0 min-w-0 space-y-4 overflow-y-auto overscroll-contain pr-2 [&>*]:min-w-0 [&_button]:max-w-full [&_button]:truncate [&_input]:max-w-full [&_select]:max-w-full" onSubmit={async e=>{e.preventDefault();if(!department||busy)return;setBusy(true);setError("");try{
         if(!createdDraft && scopeBlocksDraft) throw new Error("Choose Internal project to save this draft.");
+        if(!createdDraft && changedLaunchBaseline) throw new Error("The approved baseline changed. Reopen the draft from Requirements & Feasibility.");
         if(!createdDraft && originalRecordIds.length && engineeringOriginals.isError) throw new Error("The controlled engineering originals could not be checked. Reload before saving.");
         if(pendingFile&&ingestionResult?.checksum){const selectedChecksum=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await pendingFile.arrayBuffer()))).map(v=>v.toString(16).padStart(2,"0")).join("");if(selectedChecksum!==ingestionResult.checksum)throw new Error("The selected file changed after extraction. Re-select it and review the extracted values again.");}
         if(!createdDraft && nativeSourceRequired && (!sourceFileId || !sourceFiles.some(file=>file.id===sourceFileId))) throw new Error("Choose a current source Gerber revision for this project before saving.");
@@ -568,19 +593,31 @@ export function SharedDocumentVault({
         await query.refetch();setSelected(draft.id);setCreate(false);setPendingFile(null);setCreatedDraft(null);setNotice(`${draft.reference} saved with its original file as a Draft. It has not been approved or released.`);
       }catch(e){setError(e instanceof Error?e.message:"The document could not be saved. Your selected file is preserved for retry.");}finally{setBusy(false);}}}>
         {priorHardwareDraft&&<p className="text-xs text-muted-foreground">Follow-up to {priorHardwareDraft.reference}. Source fields are regenerated from the current approved records.</p>}
+        {lockedLaunch && <section aria-label="Locked requirements used in draft" className="rounded-md border bg-muted/20 p-3 text-xs">
+          <strong>{selectedDraftProject?.reference} · Requirements Rev {lockedLaunch.revision} · version {lockedLaunch.version}</strong>
+          {changedLaunchBaseline ? <p role="alert">This baseline changed. Reopen the draft from Requirements &amp; Feasibility.</p>
+            : <p>{tracePending ? "Loading approved values and source evidence…" : `${new Set(trace.filter(row=>!row.missing).map(row=>row.id)).size} mapped locked parameters · ${generatedDraft.missingFields.length} open review items`}</p>}
+          {!changedLaunchBaseline && !tracePending && <ul className="mt-2 space-y-1">
+            {generatedDraft.sections.flatMap(section=>section.rows.filter(([field])=>/^INT-\d{4} · /.test(field ?? "") &&
+              trace.some(row=>row.section===section.title&&row.field===field)).map(([field,value])=>({field,value,section:section.title}))).slice(0,4).map(row=>
+              <li className="rounded border border-border bg-background px-2 py-1" key={`${row.section}:${row.field}`}>
+                <p><span className="font-medium">{row.field}</span> · {row.value}</p><p className="text-[10px] text-muted-foreground">{row.section}</p>
+              </li>)}
+          </ul>}
+        </section>}
         {scopeBlocksDraft&&<p role="status" className="rounded border border-amber-500/40 p-2 text-xs">Choose Internal project to preview and save this draft.</p>}
-        <div className="grid gap-3 sm:grid-cols-2"><label className="grid min-w-0 gap-1.5 text-xs font-medium text-foreground">Scope<select disabled={Boolean(createdDraft||priorHardwareDraft)} className="h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm font-normal shadow-sm outline-none transition focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 dark:border-white/35 disabled:cursor-not-allowed disabled:opacity-60" value={scope} onChange={e=>{const next=e.target.value as typeof scope;setScope(next);setProjectId("");setRecordId("");setSourceFileId("");setSourceFiles([]);}}><option value="common">Common / standards</option><option value="internal">Internal project</option><option value="client">Client project</option><option value="department">Other department work</option></select></label><label className="grid min-w-0 gap-1.5 text-xs font-medium text-foreground">Document type<select disabled={Boolean(createdDraft||priorHardwareDraft)} className="h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm font-normal shadow-sm outline-none transition focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 dark:border-white/35 disabled:cursor-not-allowed disabled:opacity-60" value={kind} onChange={e=>{setKind(e.target.value);setSourceFileId("");setSourceFiles([]);}}>{documentKindsForDepartment.map(k=><option key={k}>{k}</option>)}</select></label></div>
+        <div className="grid gap-3 sm:grid-cols-2"><label className="grid min-w-0 gap-1.5 text-xs font-medium text-foreground">Scope<select disabled={Boolean(createdDraft||priorHardwareDraft||lockedLaunch)} className="h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm font-normal shadow-sm outline-none transition focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 dark:border-white/35 disabled:cursor-not-allowed disabled:opacity-60" value={scope} onChange={e=>{const next=e.target.value as typeof scope;setScope(next);setProjectId("");setRecordId("");setSourceFileId("");setSourceFiles([]);}}><option value="common">Common / standards</option><option value="internal">Internal project</option><option value="client">Client project</option><option value="department">Other department work</option></select></label><label className="grid min-w-0 gap-1.5 text-xs font-medium text-foreground">Document type<select disabled={Boolean(createdDraft||priorHardwareDraft||lockedLaunch)} className="h-10 min-w-0 rounded-lg border border-input bg-background px-3 text-sm font-normal shadow-sm outline-none transition focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 dark:border-white/35 disabled:cursor-not-allowed disabled:opacity-60" value={kind} onChange={e=>{setKind(e.target.value);setSourceFileId("");setSourceFiles([]);}}>{documentKindsForDepartment.map(k=><option key={k}>{k}</option>)}</select></label></div>
         {kind==="HR Letter"&&<p role="note" className="rounded border border-primary/30 bg-primary/5 p-2 text-xs">HR/HROPS originals stay in the controlled Vault. Upload verifies the stored file’s integrity; it does not issue the letter. HR review and the employee’s acknowledgement remain separate steps.</p>}
-        {(scope==="internal"||scope==="client")&&<SharedMasterSelect label="Project" required value={projectId} disabled={Boolean(createdDraft||priorHardwareDraft)} onChange={id=>{setProjectId(id);setRecordId("");setSourceFileId("");setSourceFiles([]);}} options={projects.map(p=>({value:p.id,label:`${p.reference} · ${p.title}`}))}/>}
+        {(scope==="internal"||scope==="client")&&<SharedMasterSelect label="Project" required value={projectId} disabled={Boolean(createdDraft||priorHardwareDraft||lockedLaunch)} onChange={id=>{setProjectId(id);setRecordId("");setSourceFileId("");setSourceFiles([]);}} options={projects.map(p=>({value:p.id,label:`${p.reference} · ${p.title}`}))}/>}
         <label className="grid gap-1.5 text-xs font-medium text-foreground">Title<input required disabled={Boolean(createdDraft)} maxLength={300} className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm font-normal shadow-sm outline-none transition placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 dark:border-white/35 disabled:cursor-not-allowed disabled:opacity-60" value={title} onChange={e=>setTitle(e.target.value)}/></label>
         {projectId&&(scope==="internal"||scope==="client")&&<SharedMasterSelect label="Related record (optional)" value={recordId} disabled={Boolean(createdDraft)} onChange={setRecordId} options={vaultRelatedRecords(records,projectId).filter(r=>isSelectableMasterStatus(r.status)).map(r=>({value:r.id,label:`${r.reference} · ${r.title}`}))}/>}
-        <label className="grid gap-1.5 text-xs font-medium text-foreground">Draft template<select disabled={Boolean(createdDraft)} className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm font-normal shadow-sm outline-none transition focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 dark:border-white/35 disabled:cursor-not-allowed disabled:opacity-60" value={draftTemplate||inferredDraftType||""} onChange={e=>setDraftTemplate(e.target.value)}><option value="">Auto-detect from title and related record</option>{Object.keys(DOCUMENT_FORMATS).sort().map(code=><option key={code} value={code}>{lifecycleIntakeTemplates.get(code) || (code === "PROJECT-AUDIT" ? "Project Cycle Audit" : code === "PROJECT-DEPENDENCIES" ? "Project Deliverable Dependencies" : code === "PROJECT-SCHEDULE" ? "Project Timeline and Lead Times" : code === "PROJECT-ASSET-COST" ? "Asset Utilization and Prototype Costs" : code === "PROJECT-BUDGET-VARIANCE" ? "Project Budget vs. Actual" : code)}</option>)}</select></label>
+        <label className="grid gap-1.5 text-xs font-medium text-foreground">Draft template<select disabled={Boolean(createdDraft||lockedLaunch)} className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm font-normal shadow-sm outline-none transition focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 dark:border-white/35 disabled:cursor-not-allowed disabled:opacity-60" value={draftTemplate||inferredDraftType||""} onChange={e=>setDraftTemplate(e.target.value)}><option value="">Auto-detect from title and related record</option>{Object.keys(DOCUMENT_FORMATS).sort().map(code=><option key={code} value={code}>{lifecycleIntakeTemplates.get(code) || (code === "PROJECT-AUDIT" ? "Project Cycle Audit" : code === "PROJECT-DEPENDENCIES" ? "Project Deliverable Dependencies" : code === "PROJECT-SCHEDULE" ? "Project Timeline and Lead Times" : code === "PROJECT-ASSET-COST" ? "Asset Utilization and Prototype Costs" : code === "PROJECT-BUDGET-VARIANCE" ? "Project Budget vs. Actual" : code)}</option>)}</select></label>
         {hsiSources.filter(source => source.options.length > 1 || hsiSelections?.[source.kind]).map(source =>
           <SharedMasterSelect key={source.kind} label={source.label} value={hsiSelections?.[source.kind] || (source.options.some(option => option.value === recordId) ? recordId : "")}
             disabled={Boolean(createdDraft)} options={source.options} onChange={id => setHsiDesignSelection(previous => ({
               ...previous, [projectId]: { ...previous[projectId], [source.kind]: id },
             }))}/>)}
-        {!createdDraft && suggestedTemplates.length > 0 && <div className="space-y-1.5 text-xs">
+        {!createdDraft && !lockedLaunch && suggestedTemplates.length > 0 && <div className="space-y-1.5 text-xs">
           <p className="font-medium">Draft templates for {selectedStage}</p>
           <div className="flex flex-wrap gap-1.5">
             {suggestedTemplates.map(code => <Button key={code} type="button" size="sm" variant="outline" aria-pressed={activeDraftType === code} onClick={() => setDraftTemplate(code)}>
@@ -617,7 +654,7 @@ export function SharedDocumentVault({
         {nativeSourceRequired&&<>{!projectId&&<p role="note" className="rounded border border-amber-500/40 bg-amber-500/10 p-3 text-xs">Panel ZIP and Stencil PCB fab need a project and its current Gerber source revision. Choose Internal project or Client project first.</p>}<SharedMasterSelect label="Source Gerber revision" required value={sourceFileId} disabled={Boolean(createdDraft)||sourceFilesStatus!=="ready"} onChange={setSourceFileId} options={sourceFiles.map(f=>({value:f.id,label:f.label}))}/>{projectId&&sourceFilesStatus==="loading"&&<p role="status" className="text-xs text-muted-foreground">Checking current Gerber revisions for this project…</p>}{projectId&&sourceFilesStatus==="ready"&&!sourceFiles.length&&<p role="note" className="rounded border border-amber-500/40 bg-amber-500/10 p-3 text-xs">No current Gerber revision is linked to this project. Register a Gerber ZIP and upload its original file first. Panel ZIP and Stencil PCB fab drafts stay unavailable until then.</p>}{projectId&&sourceFilesStatus==="error"&&<p role="alert" className="text-xs text-destructive">Gerber revisions could not be checked. Retry after the document list is available.</p>}</>}
         <label className="grid gap-2 rounded-xl border border-dashed border-border bg-muted/20 p-3 text-xs font-medium text-foreground transition hover:border-primary/50 hover:bg-muted/35 dark:border-white/35 sm:p-4">Original file <span className="font-normal text-muted-foreground">Optional for a metadata-only draft</span><input aria-label="Original document file" className="block w-full cursor-pointer rounded-lg border border-border/80 bg-background px-2 py-2.5 text-xs font-normal text-muted-foreground shadow-sm file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-secondary file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-secondary-foreground hover:file:bg-secondary/80 dark:border-white/30 disabled:cursor-not-allowed disabled:opacity-60" type="file" disabled={busy||Boolean(createdDraft)} onChange={e=>{const next=e.target.files?.[0]||null;setPendingFile(next);if(next&&!title)setTitle(next.name.replace(/\.[^.]+$/,""));}}/></label>
         {pendingFile&&<p className="text-xs text-muted-foreground">Selected: {pendingFile.name} · {(pendingFile.size/1024).toFixed(1)} KB</p>}{pendingFile&&<div className="rounded border bg-muted/20 p-3 text-xs"><p className="font-semibold">Smart Upload extraction and review</p>{ingestionBusy?<p role="status">Reading supported text/table fields and calculating SHA-256…</p>:ingestionResult?<><p>{ingestionResult.summaryMessage} · {ingestionResult.status} · SHA-256 {ingestionResult.checksum}</p>{ingestionResult.warnings.map((warning,index)=><p key={index} className="text-amber-700">{warning}</p>)}{matchSummary&&<p>Canonical matches — Project: {matchSummary.projectResolution.status}{matchSummary.projectResolution.matchedReference?` (${matchSummary.projectResolution.matchedReference})`:""}; Customer: {matchSummary.customerResolution.status}; Supplier: {matchSummary.supplierResolution.status}. Matches never auto-link the document.</p>}{ingestionResult.extractedFields.length>0?<div className="mt-2 max-h-40 space-y-1 overflow-auto">{ingestionResult.extractedFields.slice(0,40).map(field=><label key={field.id} className="grid gap-1 rounded bg-background p-2"><span className="font-medium">{field.label} · {field.confidence} · {field.provenance.sourceFile}{field.provenance.row?` row ${field.provenance.row}`:""}{field.provenance.line?` line ${field.provenance.line}`:""}{field.provenance.locator?` · ${field.provenance.locator}`:""}</span><input className="rounded border bg-background p-1" value={field.value} onChange={event=>setIngestionResult(previous=>previous?{...previous,extractedFields:previous.extractedFields.map(item=>item.id===field.id?{...item,value:event.target.value}:item)}:null)}/></label>)}</div>:<p>No structured values were extracted; the original remains available for manual review.</p>}</>:<p role="alert">Extraction review is unavailable; you can keep the original as a Draft and review it manually.</p>}<p className="mt-2 text-muted-foreground">Only source-backed values are shown. Saving records a Draft and review provenance; no approval, release, PO, payment, stock update, or lifecycle change occurs.</p></div>}{!pendingFile&&!createdDraft&&<p className="text-xs text-muted-foreground">Save a metadata-only Draft now, or attach the original file in this same step. No sample file is created.</p>}{createdDraft&&<p className="text-xs text-muted-foreground">Draft {createdDraft.reference} is registered. Retry uploads this same file without making another record.</p>}{error&&<p role="alert" className="text-xs text-destructive">{error}</p>}
-        <div className="sticky bottom-0 flex justify-end gap-2 border-t border-border/70 bg-card/95 pt-3 backdrop-blur supports-[backdrop-filter]:bg-card/85"><Button type="button" variant="outline" disabled={busy} onClick={()=>{if(createdDraft){setSelected(createdDraft.id);setNotice(`${createdDraft.reference} remains a Draft; its original file still needs upload.`);}setCreate(false);setPendingFile(null);setCreatedDraft(null);}}>Cancel</Button><Button disabled={busy||ingestionBusy||(!createdDraft&&(tracePending||engineeringPending||scopeBlocksDraft))||!title.trim()||((scope==="client"||scope==="internal")&&!projectId)||(nativeSourceRequired&&!sourceFileId)}>{busy?pendingFile?"Saving document & uploading…":"Saving Draft…":createdDraft?"Retry original upload":tracePending||engineeringPending?"Loading draft sources…":pendingFile?"Save document & upload original":"Save Draft without original"}</Button></div>
+        <div className="sticky bottom-0 flex justify-end gap-2 border-t border-border/70 bg-card/95 pt-3 backdrop-blur supports-[backdrop-filter]:bg-card/85"><Button type="button" variant="outline" disabled={busy} onClick={()=>{if(createdDraft){setSelected(createdDraft.id);setNotice(`${createdDraft.reference} remains a Draft; its original file still needs upload.`);}setCreate(false);setPendingFile(null);setCreatedDraft(null);}}>Cancel</Button><Button disabled={busy||ingestionBusy||(!createdDraft&&(tracePending||engineeringPending||scopeBlocksDraft||changedLaunchBaseline))||!title.trim()||((scope==="client"||scope==="internal")&&!projectId)||(nativeSourceRequired&&!sourceFileId)}>{busy?pendingFile?"Saving document & uploading…":"Saving Draft…":createdDraft?"Retry original upload":tracePending||engineeringPending?"Loading draft sources…":pendingFile?"Save document & upload original":"Save Draft without original"}</Button></div>
       </form></DialogContent></Dialog>
   </section>;
 }

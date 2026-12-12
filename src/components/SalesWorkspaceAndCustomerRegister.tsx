@@ -1769,7 +1769,7 @@ export function SalesEnquiriesAndOpportunities({
   }) => Promise<void>;
   onAddCustomer?: ((customer: CustomerRecord) => void) | undefined;
   onCreateCustomer?: ((values: {name:string;contact:string;email:string;operationId:string}) => Promise<CustomerRecord>) | undefined;
-  onOpenSourceInputs?: ((sourceId:string)=>void) | undefined;
+  onOpenSourceInputs?: ((sourceId:string, mode?:"guided"|"sor")=>void) | undefined;
   reviewDepartments?: {code:string;name:string}[] | undefined;
   feasibilityRaci?: { revision: string; departmentCodes: string[] } | null | undefined;
 }) {
@@ -2089,7 +2089,7 @@ export function SalesEnquiriesAndOpportunities({
                         <button
                           type="button"
                           onClick={() => {
-                            if (onOpenSourceInputs) {onOpenSourceInputs(item.id);return;}
+                            if (onOpenSourceInputs) {onOpenSourceInputs(item.id,"sor");return;}
                             setSorEnquiryTarget(item);
                             setSorImporterOpen(true);
                           }}
@@ -2097,8 +2097,10 @@ export function SalesEnquiriesAndOpportunities({
                           title="Smart SOR Importer: Pre-fill Opportunity or view/update specifications from customer Statement of Requirements"
                         >
                           <Sparkles className="size-3" />
-                          <span>Smart SOR</span>
+                          <span>Import SOR</span>
                         </button>
+                        {onOpenSourceInputs && <button type="button" className="rounded-md border px-2 py-0.5 text-[10px] font-semibold hover:bg-muted"
+                          onClick={() => onOpenSourceInputs(item.id,"guided")}>Guided requirements</button>}
                       </div>
 
                       <h3 className="text-sm font-bold text-foreground">{item.title}</h3>
@@ -2189,11 +2191,11 @@ export function SalesEnquiriesAndOpportunities({
                         {item.status === "Feasibility Complete" && item.projectTrack && !item.linkedProjectCode && onStartProject && <button type="button" onClick={()=>onStartProject(item)} className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">Start project</button>}
                         {item.totalFeasibilityDepts===0 && <button type="button" onClick={()=>onSendForFeasibility(item)} className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold">Send for Feasibility</button>}
                         <button
-                          disabled={!onOpenSourceInputs && !item.linkedProjectCode} title={!onOpenSourceInputs && !item.linkedProjectCode ? "Inquiry reviews are available in Approvals. Link a project later for its lifecycle dashboard." : undefined} onClick={() => onOpenSourceInputs ? onOpenSourceInputs(item.id) : item.linkedProjectCode && onOpenFeasibilityGate(item.linkedProjectCode)}
+                          disabled={!onOpenSourceInputs && !item.linkedProjectCode} title={!onOpenSourceInputs && !item.linkedProjectCode ? "Inquiry reviews are available in Approvals. Link a project later for its lifecycle dashboard." : undefined} onClick={() => onOpenSourceInputs ? onOpenSourceInputs(item.id,"guided") : item.linkedProjectCode && onOpenFeasibilityGate(item.linkedProjectCode)}
                           className="inline-flex items-center gap-1.5 rounded-lg bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/20"
                         >
                           <Shield className="size-3.5" />
-                          {onOpenSourceInputs ? "Inputs & Feasibility" : isFeasible ? "View Baseline & Kick-off" : "Open Feasibility Gate"}
+                          {onOpenSourceInputs ? "Guided requirements" : isFeasible ? "View Baseline & Kick-off" : "Open Feasibility Gate"}
                           <ChevronRight className="size-3" />
                         </button>
                         </>

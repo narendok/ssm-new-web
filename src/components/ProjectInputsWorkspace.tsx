@@ -1,6 +1,6 @@
 import { createUuid } from "@/lib/id";
 import { compareReusableParameters } from "@/lib/reusable-assets";
-import { loadMasterRequirements } from "@/lib/hardware-requirement-trace";
+import { hardwareDraftOptions, loadMasterRequirements, traceHardwareRequirements, type LockedDraftLaunch, type RequirementsEntryMode } from "@/lib/hardware-requirement-trace";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { changedInputDrafts, readInputDraft } from "@/lib/project-input-drafts";
@@ -230,6 +230,8 @@ export function ProjectInputsWorkspace({
   membership,
   sources: sourceRecords,
   initialSourceId,
+  initialEntryMode,
+  onOpenDraft,
   initialSorFile,
   initialSorFileReference,
   onInitialSorFileConsumed,
@@ -239,6 +241,8 @@ export function ProjectInputsWorkspace({
   membership?: TestMembership | undefined;
   sources: AnalysisRecord[];
   initialSourceId?: string | undefined;
+  initialEntryMode?: RequirementsEntryMode | undefined;
+  onOpenDraft?: ((launch: LockedDraftLaunch) => void) | undefined;
   initialSorFile?: File | undefined;
   initialSorFileReference?: string | undefined;
   onOpenAnalysis?: ((id: string) => void) | undefined;
@@ -303,7 +307,8 @@ export function ProjectInputsWorkspace({
     [filter, setFilter] = useState(""),
     [section, setSection] = useState("All");
   const [sorModalOpen, setSorModalOpen] = useState(false);
-  const [originalWizardOpen, setOriginalWizardOpen] = useState(false);
+  const [originalWizardOpen, setOriginalWizardOpen] = useState(initialEntryMode === "guided");
+  const openedIntake = useRef(false);
   const [wizardConfiguration, setWizardConfiguration] = useState<Record<string, unknown>>();
   const [wizardBridge] = useState(createUuid);
   const originalWizard = useRef<HTMLIFrameElement>(null);
@@ -463,6 +468,12 @@ export function ProjectInputsWorkspace({
       ((sheet && editable && inputOwner) ||
         (!sheet && ["admin", "department_lead"].includes(effectiveMembership.role))),
   );
+  useEffect(() => {
+    if (openedIntake.current || initialEntryMode !== "sor" || !selectedFeasibilitySource || query.isPending || query.isError) return;
+    openedIntake.current = true;
+    if (canImportRequirements) setSorModalOpen(true);
+    else setNotice("The SOR importer is available to the coordinator while the requirements sheet is editable.");
+  }, [initialEntryMode,selectedFeasibilitySource,query.isPending,query.isError,canImportRequirements]);
   const postWizardContext = () => {
     const masterRequirements = Object.fromEntries((sheet?.custom_parameters ?? []).flatMap((parameter) => {
       const id = parameter.label.match(/^(INT-\d{4}) · /)?.[1];
@@ -955,7 +966,7 @@ export function ProjectInputsWorkspace({
         <div className="min-w-0 flex-[1_1_14rem]">
           <h2 className="sr-only">Requirements & Feasibility</h2>
           <SharedMasterSelect
-            label="Enquiry or project"
+            label="Enquiry, opportunity or project"
             options={sources
               .filter((s) => ["Project", "Enquiry", "Opportunity"].includes(s.type))
               .map((s) => ({ value: s.id, label: `${s.reference} · ${s.title}` }))}
@@ -1000,12 +1011,10 @@ export function ProjectInputsWorkspace({
         </Button>
         </div>
       </div>
-      {originalWizardOpen && sourceId && <iframe
-        key={sourceId} ref={originalWizard} onLoad={postWizardContext}
-        title="Original seven-step graphical requirement wizard"
-        src={`/auto-guided-requirement-wizard.html?portal=1&bridge=${encodeURIComponent(wizardBridge)}`}
-        className="block h-[78dvh] min-h-[32rem] w-full rounded-lg border border-border bg-background"
-      />}
+      {selectedFeasibilitySource && <p className="px-1 text-xs text-muted-foreground">
+        <strong>{selectedFeasibilitySource.type} · {selectedFeasibilitySource.reference}</strong> · {selectedFeasibilitySource.title}
+        {sheet?.project_record && selectedFeasibilitySource.type !== "Project" && <> · Linked project {sheet.project_record.reference}</>}
+      </p>}
       {sourceId && (
         <section className="rounded-lg border border-border/70 bg-card p-3" aria-label="Requirements to project analysis workflow">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -1020,6 +1029,20 @@ export function ProjectInputsWorkspace({
               View project progress
             </Button>
           )}
+          {baselineLocked && sheet && membership && onOpenDraft && <div className="mb-3 rounded-md border bg-muted/20 p-2.5">
+            <h4 className="text-xs font-semibold">Draft deliverables from locked requirements</h4>
+            {sheet.project_record_id ? <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              {hardwareDraftOptions.map(option=>{
+                const mapped = new Set(traceHardwareRequirements(sheet,catalogue,option.type).filter(row=>!row.missing).map(row=>row.id)).size;
+                return <Button key={option.type} variant="outline" type="button"
+                  className="h-auto min-h-11 justify-start whitespace-normal px-2.5 py-1.5 text-left"
+                  onClick={()=>onOpenDraft({type:option.type,projectId:sheet.project_record_id!,sheetId:sheet.id,revision:sheet.revision,version:sheet.version})}>
+                  <span className="grid gap-0.5"><span className="text-xs font-semibold">{option.label}</span>
+                    <span className="text-[10px] font-normal text-muted-foreground">{option.detail}{masterRequirements.isSuccess && ` · ${mapped} locked parameters mapped`}</span></span>
+                </Button>;
+              })}
+            </div> : <p className="mt-1 text-xs text-muted-foreground">Link or start its project to generate controlled deliverables from this baseline.</p>}
+          </div>}
           <ol className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
             {workflowSteps.map((step, index) => (
               <li key={step.title} className={`min-w-0 rounded-md border px-2.5 py-2 ${step.complete ? "border-emerald-500/35 bg-emerald-500/5" : "border-border/70 bg-background"}`}>
@@ -1033,6 +1056,12 @@ export function ProjectInputsWorkspace({
           </ol>
         </section>
       )}
+      {originalWizardOpen && selectedFeasibilitySource && !query.isPending && !query.isError && <iframe
+        key={sourceId} ref={originalWizard} onLoad={postWizardContext}
+        title="Original seven-step graphical requirement wizard"
+        src={`/auto-guided-requirement-wizard.html?portal=1&bridge=${encodeURIComponent(wizardBridge)}`}
+        className="block h-[78dvh] min-h-[32rem] w-full rounded-lg border border-border bg-background"
+      />}
       {query.isPending && <p className="text-xs">Loading saved inputs…</p>}
       {query.error && (
         <p role="alert" className="text-xs text-destructive">

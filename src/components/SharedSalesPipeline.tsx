@@ -15,7 +15,7 @@ import { mutateSharedTestWorkspace } from "@/lib/shared-test.functions";
 import type { SharedTestSnapshot } from "@/lib/shared-test.schema";
 
 export function SharedSalesPipeline({snapshot,onRefresh,onOpenInputs}:{
-  snapshot: SharedTestSnapshot; onRefresh:()=>Promise<unknown>; onOpenInputs?:((sourceId?:string)=>void) | undefined;
+  snapshot: SharedTestSnapshot; onRefresh:()=>Promise<unknown>; onOpenInputs?:((sourceId?:string,mode?:"guided"|"sor")=>void) | undefined;
 }) {
   const startProject=useServerFn(startLifecycleProject);
   const loadLifecycle=useServerFn(getLifecycleWorkspace);
@@ -89,7 +89,7 @@ export function SharedSalesPipeline({snapshot,onRefresh,onOpenInputs}:{
       feasibilityRaci={feasibilityRaci}
       onOpenNewEnquiry={()=>setNotice("Use Add Enquiry to create a shared Sales intake.")}
       onOpenCustomerRegister={()=>setCustomersOpen(true)}
-      onOpenFeasibilityGate={id=>onOpenInputs?.(id)} onOpenSourceInputs={id=>onOpenInputs?.(id)}
+      onOpenFeasibilityGate={id=>onOpenInputs?.(id,"guided")} onOpenSourceInputs={onOpenInputs ? (id,mode)=>onOpenInputs(id,mode ?? "guided") : undefined}
       onSendForFeasibility={startDispatch} onDecideTrack={startTrackDecision} onStartProject={source=>setProjectStart({source,reference:`HLPL-PRJ-${createUuid().slice(0,8).toUpperCase()}`,title:source.title,requestId:createUuid()})} onCreateCustomer={createCustomer}
       onSubmitIntake={async data=>{
         const {enquiryIdToConvert,expectedUpdatedAt,customerId,...rest}=data;

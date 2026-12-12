@@ -28,6 +28,7 @@ export function blockedTestRequirements(sections: readonly { title: string; rows
       const master = field.match(/^(INT-\d{4}) · /)?.[1];
       if (master && (title === "Test Parameters" || title === "Applicable locked master requirements")) {
         if (!value.trim() || value.startsWith("TBD")) blocked.set(master, "Locked requirement value is missing");
+        if (value.startsWith("BLOCKED —")) blocked.set(master, "Locked requirement values require reconciliation");
         const values = testValues.get(master) ?? new Set<string>();
         values.add(engineeringValueKey(value));
         testValues.set(master, values);

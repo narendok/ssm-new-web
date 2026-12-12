@@ -105,7 +105,7 @@ export function ProjectAnalysisOverview({
         <h1 className="text-base font-semibold">Project Analysis</h1>
         <div className="flex items-center gap-2" role="tablist" aria-label="Project workspace views">
           <Button size="sm" variant={tab === "analysis" ? "default" : "outline"} role="tab" aria-selected={tab === "analysis"} onClick={() => setTab("analysis")}>Project Analysis</Button>
-          {canViewRequirements && projectId !== "all" && <Button size="sm" variant={tab === "inputs" ? "default" : "outline"} role="tab" aria-selected={tab === "inputs"} onClick={() => setTab("inputs")}>Requirements &amp; Feasibility</Button>}
+          {canViewRequirements && (projectId !== "all" || hasRequirementSource) && <Button size="sm" variant={tab === "inputs" ? "default" : "outline"} role="tab" aria-selected={tab === "inputs"} onClick={() => setTab("inputs")}>Requirements &amp; Feasibility</Button>}
         </div>
       </header>
 

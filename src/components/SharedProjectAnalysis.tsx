@@ -11,6 +11,7 @@ import { getSharedTestWorkspace, mutateSharedTestWorkspace } from "@/lib/shared-
 import { departmentCode } from "@/lib/department-scope";
 import { useMutation } from "@tanstack/react-query";
 import { createUuid } from "@/lib/id";
+import type { LockedDraftLaunch, RequirementsEntryMode } from "@/lib/hardware-requirement-trace";
 
 export const getCoordination = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -27,6 +28,8 @@ export function SharedProjectAnalysis({
   membership,
   onOpenProject,
   initialSourceId,
+  initialEntryMode,
+  onOpenDraft,
   initialProjectId,
   initialTab,
   onShowProgress,
@@ -37,6 +40,8 @@ export function SharedProjectAnalysis({
   membership: TestMembership;
   onOpenProject?: ((project: AnalysisRecord) => void) | undefined;
   initialSourceId?: string | undefined;
+  initialEntryMode?: RequirementsEntryMode | undefined;
+  onOpenDraft?: ((launch: LockedDraftLaunch) => void) | undefined;
   initialProjectId?: string | undefined;
   onShowProgress?: ((id: string) => void) | undefined;
   initialTab?: "analysis" | "inputs" | undefined;
@@ -128,7 +133,7 @@ export function SharedProjectAnalysis({
         hasRequirementSource={Boolean(initialSourceId)}
         initialTab={initialTab}
         onShowProgress={onShowProgress}
-        renderProjectInputs={(projectId, openAnalysis, selectProject)=><ProjectInputsWorkspace key={`${projectId}:${initialSourceId || ""}`} membership={membership} sources={serverRecords} initialSourceId={projectId === "all" ? initialSourceId : projectId} initialSorFile={initialSorFile} initialSorFileReference={initialSorFileReference} onInitialSorFileConsumed={onInitialSorFileConsumed} onOpenAnalysis={openAnalysis} onSelectProject={selectProject}/>}
+        renderProjectInputs={(projectId, openAnalysis, selectProject)=><ProjectInputsWorkspace key={`${projectId}:${initialSourceId || ""}:${initialEntryMode || ""}`} membership={membership} sources={serverRecords} initialSourceId={projectId === "all" ? initialSourceId : projectId} initialEntryMode={initialEntryMode} initialSorFile={initialSorFile} initialSorFileReference={initialSorFileReference} onInitialSorFileConsumed={onInitialSorFileConsumed} onOpenAnalysis={openAnalysis} onSelectProject={selectProject} onOpenDraft={onOpenDraft}/>}
         projects={serverRecords.filter((r) => r.type === "Project" && isSelectableMasterStatus(r.status))}
         records={serverRecords}
         documents={serverDocuments}

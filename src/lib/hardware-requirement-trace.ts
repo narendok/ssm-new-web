@@ -29,6 +29,27 @@ const sections = {
 type HardwareDraft = keyof typeof sections;
 type Destination = readonly [HardwareDraft, number];
 
+export const hardwareDraftOptions = [
+  { type:"HSI", label:"Hardware–Software Interface", detail:"Pins, power sequencing and communications" },
+  { type:"BRINGUP-MATRIX", label:"Bring-Up & Test Workbook", detail:"Five tabs · procedure, setup, tests, wiring and handoff" },
+  { type:"STATION-WIRING", label:"Station & Fixture Wiring", detail:"Circuit map, loads and safety controls" },
+  { type:"UNIT-EVIDENCE", label:"Unit Test Evidence", detail:"Recorded tests, retests and dispatch evidence" },
+] as const satisfies readonly {type:HardwareDraft;label:string;detail:string}[];
+
+export type LockedDraftLaunch = {type:HardwareDraft;projectId:string;sheetId:string;revision:number;version:number};
+export type RequirementsEntryMode = "guided" | "sor";
+
+export function readRequirementsSource(search: URLSearchParams) {
+  const values = search.getAll("requirementsSource");
+  const id = values.length === 1 ? values[0] : undefined;
+  return id && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id) ? id.toLowerCase() : undefined;
+}
+
+export function matchesLockedDraftLaunch(launch: LockedDraftLaunch, baseline: Pick<InputSheet,"id"|"revision"|"version"|"project_record_id"|"status"> | undefined) {
+  return baseline?.status === "Approved" && baseline.project_record_id === launch.projectId &&
+    baseline.id === launch.sheetId && baseline.revision === launch.revision && baseline.version === launch.version;
+}
+
 const interfaceTest: readonly Destination[] = [["HSI", 0], ["BRINGUP-MATRIX", 2]];
 const protocolTest: readonly Destination[] = [["HSI", 1], ["BRINGUP-MATRIX", 2]];
 const powerTest: readonly Destination[] = [...interfaceTest, ["BRINGUP-MATRIX", 1], ["STATION-WIRING", 1]];
@@ -38,7 +59,10 @@ const validation: readonly Destination[] = [["BRINGUP-MATRIX", 2], ["UNIT-EVIDEN
 const handoff: readonly Destination[] = [["HSI", 1], ["BRINGUP-MATRIX", 4]];
 const telemetryVerification: readonly Destination[] = [...protocolTest, ["BRINGUP-MATRIX", 4]];
 const applicationOnly = "Application scope informs engineering review. A hardware test or interface destination requires an explicit technical acceptance criterion.";
-const scopeOnly = "Project context is handled by the project header, approval or planning records.";
+const intakeOnly = "Customer identity, contact and project administration are handled in intake and the controlled source index.";
+const capabilityOnly = "Capability choices define applicability. Detailed selected requirements carry engineering values and acceptance criteria.";
+const commercialOnly = "Commercial terms and dates belong in the project plan or commercial records.";
+const serviceOnly = "The service, commercial or coordination obligation stays in its operational handoff or approval records.";
 const mappingReview = "Catalogue domain needs a document mapping review.";
 const corridorScopeReview = "Confirm whether corridor deviation is evaluated by the device or by the application before selecting a hardware verification destination.";
 const exactFields: Record<string, string> = {
@@ -57,6 +81,10 @@ const exactFields: Record<string, string> = {
 };
 
 const parameterDestinations: Readonly<Record<string, readonly Destination[] | string>> = {
+  "INT-0009": [["HSI", 0]],
+  "INT-0010": [["HSI", 1]],
+  "INT-0011": [["HSI", 1]],
+  "INT-0013": [["HSI", 0], ["BRINGUP-MATRIX", 1]],
   "INT-0057": protocolTest,
   "INT-0058": protocolTest,
   "INT-0073": wiring,
@@ -70,6 +98,8 @@ const parameterDestinations: Readonly<Record<string, readonly Destination[] | st
   "INT-0123": networkWiring,
   "INT-0124": networkWiring,
   "INT-0125": handoff,
+  "INT-0361": [["BRINGUP-MATRIX", 4]],
+  "INT-0367": handoff,
   "INT-0625": telemetryVerification,
   "INT-0626": corridorScopeReview,
   "INT-0628": telemetryVerification,
@@ -85,6 +115,12 @@ const parameterDestinations: Readonly<Record<string, readonly Destination[] | st
 
 // Catalogue titles may include legacy presets. Engineering drafts use the approved value separately.
 const draftParameterLabels: Readonly<Record<string, string>> = {
+  "INT-0009": "Agreed installation context",
+  "INT-0010": "Mandatory function in design scope",
+  "INT-0011": "Optional function in design scope",
+  "INT-0013": "Required product variant",
+  "INT-0361": "Commissioning responsibility",
+  "INT-0367": "Applicable customer cybersecurity and privacy policy",
   "INT-0625": "On-device polygon geofence capacity",
   "INT-0626": "Corridor geofence deviation alert and buffer width",
   "INT-0628": "Simultaneous telemetry delivery to two servers",
@@ -100,11 +136,11 @@ const domainDestinations: Record<string, readonly Destination[] | string> = {
   "Agricultural implement and PTO controls": protocolTest,
   "Analog inputs": interfaceTest,
   "Battery and backup": powerTest,
-  "Capability selection": scopeOnly,
+  "Capability selection": capabilityOnly,
   "Cloud and applications": applicationOnly,
-  "Commercial and schedule": scopeOnly,
+  "Commercial and schedule": commercialOnly,
   "Connector preferences": wiring,
-  "Customer and project": scopeOnly,
+  "Customer and project": intakeOnly,
   "DVP planning": validation,
   "Digital inputs": interfaceTest,
   "Driveline and chassis actuation": wiring,
@@ -120,7 +156,7 @@ const domainDestinations: Record<string, readonly Destination[] | string> = {
   "Pulse and frequency": interfaceTest,
   "Reports and analytics": applicationOnly,
   "Sensors and memory": interfaceTest,
-  "Service finance and coordination": scopeOnly,
+  "Service finance and coordination": serviceOnly,
   "Smart power distribution and drivers": powerTest,
   "Supply and manufacturing": [["BRINGUP-MATRIX", 1], ["STATION-WIRING", 0], ["UNIT-EVIDENCE", 2]],
   "System behavior": protocolTest,
@@ -170,11 +206,11 @@ export function traceHardwareRequirements(sheet: InputSheet, catalogue: readonly
       field: `${entry.id} · ${draftParameterLabels[entry.id] ?? entry.name}`,
       value: value || "TBD — owner confirmation required",
       missing: !value,
-      owner: parameter.lead,
+      owner: parameter.lead || "Project Coordinator",
       unit: entry.unit,
       source: [
         `Requirements Rev ${sheet.revision} v${sheet.version}`,
-        parameter.lead && `Owner ${parameter.lead}`,
+        `Owner ${parameter.lead || "Project Coordinator"}`,
         entry.unit && `Unit ${entry.unit}`,
         entry.trigger && `Applicability ${entry.trigger}`,
         entry.std && `Catalogue standard ${entry.std}`,
@@ -207,7 +243,8 @@ export function reviewHardwareRequirementCoverage(sheet: InputSheet, catalogue: 
     const owner = parameter.lead || "Project Coordinator";
     const provenance = [
       `Requirements Rev ${sheet.revision} v${sheet.version}`, `Owner ${owner}`,
-      entry?.unit && `Unit ${entry.unit}`, entry?.trigger && `Applicability ${entry.trigger}`, saved?.source?.trim(),
+      entry?.unit && `Unit ${entry.unit}`, entry?.trigger && `Applicability ${entry.trigger}`,
+      entry?.std && `Catalogue standard ${entry.std}`, saved?.source?.trim(),
     ].filter(Boolean).join(" · ");
     const label = draftParameterLabels[id] ? `${id} · ${draftParameterLabels[id]}` : parameter.label;
     return [{ id, label, owner, disposition, blocker, provenance, routed: !excluded && sections.length > 0 }];
@@ -238,6 +275,14 @@ export function mergeHardwareRequirementFields<T extends {
   missingFields: string[];
   completionPercentage: number;
 }>(draft: T, trace: ReturnType<typeof traceHardwareRequirements>): T {
+  const rowsBySection = new Map<string, Map<string, typeof trace>>();
+  for (const row of trace) {
+    const section = rowsBySection.get(row.section) ?? new Map<string, typeof trace>();
+    section.set(row.id,[...(section.get(row.id) ?? []),row]);
+    rowsBySection.set(row.section,section);
+  }
+  const conflictedRequirements = new Set<string>();
+  const incompleteSourceIds = new Set(trace.filter(row=>row.missing).map(row=>row.id));
   const byId = new Map<string, Map<string, (typeof trace)[number]>>();
   for (const row of trace.filter(row => !row.missing)) {
     const values = byId.get(row.id) ?? new Map<string, (typeof trace)[number]>();
@@ -260,6 +305,12 @@ export function mergeHardwareRequirementFields<T extends {
       }
       const match = matches[0];
       if (!match) return row;
+      if (incompleteSourceIds.has(match.id)) {
+        missing.add(field);
+        const pending = trace.filter(candidate=>candidate.id === match.id && candidate.missing).map(candidate=>candidate.source);
+        return [field,`BLOCKED — confirm the missing locked value against «${match.value}»`,
+          [...new Set([source,`${match.id} · ${match.source}`,...pending])].filter(Boolean).join(" | ")];
+      }
       if (existing.startsWith("BLOCKED —")) {
         return [field, `${existing} · locked requirement «${match.value}» · ${match.owner} to reconcile`, `${source} · ${match.id} · ${match.source}`];
       }
@@ -274,7 +325,18 @@ export function mergeHardwareRequirementFields<T extends {
       return [field, `BLOCKED — ${match.owner} to reconcile: source «${existing}» / locked requirement «${match.value}»`,
         `${source} · ${match.id} · ${match.source}`];
     });
-    const requirementRows = trace.filter(row => row.section === section.title);
+    const requirementRows = [...(rowsBySection.get(section.title)?.values() ?? [])].flatMap(entries=>{
+      const first = entries[0];
+      if (!first) return [];
+      const populated = entries.filter(row=>!row.missing);
+      const values = new Map(populated.map(row=>[engineeringValueKey(row.value),row.value]));
+      const differing = values.size > 1;
+      const incomplete = values.size === 1 && populated.length !== entries.length;
+      const value = differing ? `BLOCKED — conflicting locked values: ${[...values.values()].map(item=>`«${item}»`).join(" / ")}`
+        : incomplete ? `BLOCKED — confirm the missing locked value against «${[...values.values()][0]}»` : first.value;
+      if (differing || incomplete) conflictedRequirements.add(first.field);
+      return [{...first, value, missing:first.missing || differing || incomplete, source:[...new Set(entries.map(row=>row.source))].filter(Boolean).join(" | ")}];
+    });
     if (section.title !== "Approved engineering sources") {
       totalFields += rows.length + requirementRows.length;
       completedFields += rows.filter(([field]) => field && !missing.has(field)).length;
@@ -287,7 +349,7 @@ export function mergeHardwareRequirementFields<T extends {
     ...draft,
     sections: result,
     completionPercentage: totalFields ? Math.round(completedFields / totalFields * 100) : 0,
-    missingFields: [...new Set([...missing, ...missingRequirements])],
+    missingFields: [...new Set([...missing, ...missingRequirements, ...conflictedRequirements])],
   };
 }
 

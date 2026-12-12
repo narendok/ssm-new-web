@@ -60,7 +60,7 @@ type SharedOperationalWorkspaceProps = {
   initialProjectScope?: string | undefined;
   recordTypeFilter?: string | null | undefined;
   onClearRecordTypeFilter?: (() => void) | undefined;
-  onOpenInputs?: ((sourceId?: string) => void) | undefined;
+  onOpenInputs?: ((sourceId?: string,mode?:"guided"|"sor") => void) | undefined;
   onOpenAnalysis?: ((projectId: string) => void) | undefined;
   onOpenVault?: ((documentId?: string, projectId?: string) => void) | undefined;
   onOpenTasks: () => void;

@@ -319,6 +319,7 @@ import { SmartUploadHub } from "@/components/SmartUploadHub";
 import type { RoleUseCaseProfile } from "@/lib/document-ingestion-profiles";
 import { normalizeUploadDepartment, roleProfileAvailableToDepartment, smartUploadChoiceAvailable, smartUploadChoiceDepartment, uploadProfileDepartment } from "@/lib/smart-upload-access";
 import { ProjectInputsWorkspace } from "@/components/ProjectInputsWorkspace";
+import { readRequirementsSource, type LockedDraftLaunch, type RequirementsEntryMode } from "@/lib/hardware-requirement-trace";
 
 type AreaId =
   | "home"
@@ -3794,11 +3795,25 @@ function Portal() {
     }
   };
   const [analysisSourceId, setAnalysisSourceId] = useState<string | undefined>();
+  const [analysisEntryMode, setAnalysisEntryMode] = useState<RequirementsEntryMode>();
   const [analysisProjectId, setAnalysisProjectId] = useState<string | undefined>();
   const [analysisInitialTab, setAnalysisInitialTab] = useState<"analysis" | "inputs">("analysis");
   const [pendingSorFile, setPendingSorFile] = useState<{ file: File; verifiedReference: string }>();
   const [vaultDocumentId, setVaultDocumentId] = useState<string | undefined>();
   const [vaultProjectId, setVaultProjectId] = useState<string | undefined>();
+  const [vaultDraftLaunch, setVaultDraftLaunch] = useState<LockedDraftLaunch>();
+  const wasInSharedRequirements = useRef(false);
+  useEffect(() => {
+    if (!testMembership || signedOut) return;
+    const current = view === "analysis" && analysisInitialTab === "inputs";
+    if (wasInSharedRequirements.current || current && analysisSourceId) {
+      const url = new URL(window.location.href);
+      if (current && analysisSourceId) url.searchParams.set("requirementsSource",analysisSourceId);
+      else url.searchParams.delete("requirementsSource");
+      if (url.href !== window.location.href) window.history.replaceState(window.history.state,"",url);
+    }
+    wasInSharedRequirements.current = current;
+  },[testMembership,signedOut,view,analysisInitialTab,analysisSourceId]);
   const wasInSharedVault = useRef(false);
   useEffect(() => {
     if (!testMembership || signedOut) {
@@ -4163,9 +4178,16 @@ function Portal() {
     setDepartmentContext(null);
     const url = new URL(window.location.href);
     const linkedDraftId = membership.isClient ? undefined : readVaultDocumentId(url.searchParams);
+    const linkedInputId = membership.isClient || linkedDraftId ? undefined : readRequirementsSource(url.searchParams);
     setVaultDocumentId(linkedDraftId);
     setVaultProjectId(undefined);
-    setView(linkedDraftId ? "vault" : url.searchParams.has("expenseId") ? "budgets" : "queue");
+    if(linkedInputId){
+      setAnalysisSourceId(linkedInputId);
+      setAnalysisProjectId(undefined);
+      setAnalysisEntryMode("guided");
+      setAnalysisInitialTab("inputs");
+    }
+    setView(linkedDraftId ? "vault" : linkedInputId ? "analysis" : url.searchParams.has("expenseId") ? "budgets" : "queue");
     setSelectedId(null);
     url.searchParams.delete("signedout");
     if (authenticatedPersona.id === "admin") url.searchParams.delete("role");
@@ -6294,8 +6316,9 @@ function Portal() {
               }}
               smartRecordUploadRequested={smartRecordUploadRequested}
               onSmartRecordUploadRequestHandled={() => setSmartRecordUploadRequested(false)}
-              onOpenInputs={(sourceId) => {
+              onOpenInputs={(sourceId, mode) => {
                 setAnalysisSourceId(sourceId);
+                setAnalysisEntryMode(mode);
                 setAnalysisProjectId(undefined);
                 setAnalysisInitialTab("inputs");
                 setView("analysis");
@@ -6624,6 +6647,14 @@ function Portal() {
               <SharedProjectAnalysis
                 membership={testMembership}
                 initialSourceId={analysisSourceId}
+                initialEntryMode={analysisSourceId ? analysisEntryMode : undefined}
+                onOpenDraft={(launch) => {
+                  setVaultDocumentId(undefined);
+                  setDocumentUploadRequested(false);
+                  setVaultProjectId(launch.projectId);
+                  setVaultDraftLaunch(launch);
+                  setView("vault");
+                }}
                 initialProjectId={analysisProjectId}
                 initialTab={analysisInitialTab}
                 onShowProgress={(id) => { setAnalysisSourceId(undefined); setAnalysisProjectId(id); setAnalysisInitialTab("analysis"); }}
@@ -6687,6 +6718,8 @@ function Portal() {
               departmentCode={departmentCode(active.short)}
               initialDocumentId={vaultDocumentId}
               initialProjectId={vaultProjectId}
+              initialDraftLaunch={vaultDraftLaunch}
+              onDraftLaunchConsumed={()=>setVaultDraftLaunch(undefined)}
               templateSettings={portal.templateSettings ?? defaultTemplateSettings()}
               onBack={() => navigate(effectiveArea)}
               openUploadOnMount={documentUploadRequested}
@@ -6696,6 +6729,9 @@ function Portal() {
               onUploadOpenConsumed={() => setDocumentUploadRequested(false)}
               onOpenRequirements={(sourceId,file,verifiedReference)=>{
                 setAnalysisSourceId(sourceId);
+                setAnalysisProjectId(undefined);
+                setAnalysisEntryMode(undefined);
+                setAnalysisInitialTab("inputs");
                 setPendingSorFile({file,verifiedReference});
                 setView("analysis");
               }}

@@ -502,8 +502,8 @@ test('hardware comparisons preserve conflicting locked values and match equivale
   assert.equal(merged.missingFields.length, 0);
   assert.match(merged.sections[0].rows[0][2], /Schematic A.*24 V.*SOR A/);
   const incomplete = mergeHardwareRequirementFields(draft, [value, { ...value, value: 'TBD', missing: true }]);
-  assert.deepEqual(incomplete.missingFields, ['INT-0047 · Voltage']);
-  assert.equal(incomplete.sections[0].rows[0][1], '24000 mV');
+  assert.deepEqual(incomplete.missingFields, ['nominalSupplyVoltage','INT-0047 · Voltage']);
+  assert.match(incomplete.sections[0].rows[0][1], /^BLOCKED.*24 V/);
   const records = ['24000 mV', '24 V'].map((nominalSupplyVoltage, index) => ({ id: String(index), reference: `SCH-${index}`, type: 'Schematic', status: 'approved', fields: { revision: '01', nominalSupplyVoltage } }));
   const sources = mergeApprovedEngineeringSources(draft, records);
   assert.equal(sources.missingFields.length, 0);
@@ -657,7 +657,7 @@ test('master catalogue coverage keeps missing locked values visible in draft pro
   assert.equal(new Set(coverage.map(row => row.id)).size, 699);
   assert.equal(coverage.length, 699);
   assert.ok(coverage.every(row => row.destinations.length || row.reason));
-  assert.equal(coverage.filter(row => row.destinations.length).length, 609);
+  assert.equal(coverage.filter(row => row.destinations.length).length, 615);
   const mappings = new Map(coverage.map(row => [row.id, row.destinations]));
   assert.deepEqual(mappings.get('INT-0121').map(row => row.section), ['Protocol and verification', 'Test Parameters']);
   assert.ok(mappings.get('INT-0123').some(row => row.template === 'STATION-WIRING'));
@@ -665,6 +665,10 @@ test('master catalogue coverage keeps missing locked values visible in draft pro
   assert.deepEqual(mappings.get('INT-0657').map(row => row.section), ['Protocol and verification', 'Test Parameters', 'Firmware and Jig Handoff']);
   assert.deepEqual(mappings.get('INT-0699').map(row => row.section), ['Protocol and verification', 'Firmware and Jig Handoff']);
   assert.deepEqual(mappings.get('INT-0228'), []);
+  assert.deepEqual(mappings.get('INT-0009').map(row=>row.section), ['Interface baseline']);
+  assert.deepEqual(mappings.get('INT-0013').map(row=>row.section), ['Interface baseline','EOL Setup']);
+  assert.deepEqual(mappings.get('INT-0367').map(row=>row.section), ['Protocol and verification','Firmware and Jig Handoff']);
+  assert.deepEqual(mappings.get('INT-0004'), []);
   const telemetry = {
     status:'Approved', project_record_id:'test-project', revision:1, version:7,
     custom_parameters:['INT-0626','INT-0657'].map(id => ({id, label:`${id} · ${catalogue.find(row => row.id === id).name}`,lead:'FW'})),
@@ -712,6 +716,21 @@ test('master catalogue coverage keeps missing locked values visible in draft pro
   const repeated = mergeHardwareRequirementFields(original, [...trace, { ...trace[0], value: '12 V' }]);
   assert.match(repeated.sections[0].rows[0][1], /BLOCKED.*24 V.*12 V/);
   assert.ok(repeated.missingFields.includes('nominalSupplyVoltage'));
+  const variants={...sheet,custom_parameters:[
+    {id:'variant-1',label:'INT-0013 · Variant',lead:'EHW'}, {id:'variant-2',label:'INT-0013 · Variant',lead:'QA'}],
+    parameter_values:{'variant-1':{finalValue:'Rev A',source:'SOR A'},'variant-2':{finalValue:'Rev B',source:'SOR B'}}};
+  for(const type of ['HSI','BRINGUP-MATRIX']){
+    const scoped = traceHardwareRequirements(variants,catalogue,type);
+    const generated=mergeHardwareRequirementFields(buildDocumentDraft(type,'TEST',undefined,undefined,type),scoped);
+    const rows=generated.sections.flatMap(section=>section.rows).filter(([field])=>field.startsWith('INT-0013'));
+    assert.equal(rows.length,1);
+    assert.match(rows[0].join(' '),/BLOCKED.*Rev A.*Rev B.*Owner EHW.*SOR A.*Owner QA.*SOR B/);
+    assert.ok(generated.missingFields.includes(rows[0][0]));
+    const same = mergeHardwareRequirementFields(buildDocumentDraft(type,'TEST',undefined,undefined,type),[scoped[0],{...scoped[1],value:'Rev A'}]);
+    assert.equal(same.sections.flatMap(section=>section.rows).find(row=>row[0]==='INT-0013 · Required product variant')[1],'Rev A');
+  }
+  const incomplete=mergeHardwareRequirementFields(original,[trace[0],{...trace[0],value:'TBD',missing:true,source:'Owner QA · SOR B'}]);
+  assert.match(incomplete.sections[0].rows[0].join(' '),/BLOCKED.*missing locked value.*24 V.*SOR B/);
 
   const fullSheet = {
     ...sheet,

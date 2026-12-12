@@ -257,3 +257,24 @@ test('Controlled SOR originals can be reprocessed into the linked Enquiry draft 
   assert.match(importerFile, /catch \(e\) \{\s*setError\(e instanceof Error \? e\.message : "Import failed\. Your input is preserved; retry when available\."\);/,
     'a source-attachment failure stays in the review dialog with the selected SOR values and file available for retry');
 });
+test('Sales intake opens the wizard and locked requirements launch only same-baseline Vault drafts', async () => {
+  const {hardwareDraftOptions,matchesLockedDraftLaunch,readRequirementsSource}=await import('../src/lib/hardware-requirement-trace.ts');
+  const id='caedca91-9f14-41b6-9dc2-f657e57fa035';
+  assert.equal(readRequirementsSource(new URLSearchParams({requirementsSource:id})),id);
+  assert.equal(readRequirementsSource(new URLSearchParams('requirementsSource=bad&requirementsSource='+id)),undefined);
+  const launch={type:'HSI',projectId:'project-1',sheetId:'sheet-1',revision:1,version:51};
+  const baseline={id:'sheet-1',project_record_id:'project-1',revision:1,version:51,status:'Approved'};
+  assert.equal(matchesLockedDraftLaunch(launch,baseline),true);
+  for(const change of [{version:52},{project_record_id:'project-2'},{status:'Draft'},{id:'sheet-2'}]){
+    assert.equal(matchesLockedDraftLaunch(launch,{...baseline,...change}),false);
+  }
+  assert.deepEqual(hardwareDraftOptions.map(option=>option.type),['HSI','BRINGUP-MATRIX','STATION-WIRING','UNIT-EVIDENCE']);
+  const read = file => require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../src',file),'utf8');
+  const sales=read('components/SalesWorkspaceAndCustomerRegister.tsx'), inputs=read('components/ProjectInputsWorkspace.tsx'), vault=read('components/SharedDocumentVault.tsx'), route=read('routes/index.tsx');
+  assert.match(sales,/onOpenSourceInputs\(item.id,"guided"\)/);
+  assert.match(sales,/onOpenSourceInputs\(item.id,"sor"\)/);
+  assert.match(inputs,/Draft deliverables from locked requirements/);
+  assert.match(inputs,/onOpenDraft\(\{type:option.type,projectId:sheet.project_record_id/);
+  assert.match(route,/initialDraftLaunch=\{vaultDraftLaunch\}/);
+  assert.match(vault,/setScope\("internal"\);\s*setProjectId\(project.id\);\s*setDraftTemplate\(option.type\)/);
+});
