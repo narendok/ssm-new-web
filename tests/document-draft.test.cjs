@@ -539,6 +539,22 @@ test('HSI power sequencing carries reviewed design values, locked wake source an
   const reviewedFirmware={...firmware,status:'approved'};
   const workbook=mergeApprovedEngineeringSources(buildDocumentDraft('Bring-Up','TEST',undefined,undefined,'BRINGUP-MATRIX'),[schematic,reviewedFirmware]);
   assert.match(workbook.sections.find(section=>section.title==='Firmware and Jig Handoff').rows.find(row=>row[0]==='watchdogServiceInterval').join(' '),/80 ms.*TEST-FW · Rev 02/);
+  const reviewedSchematic={...schematic,fields:{...schematic.fields,watchdogServiceInterval:'0.08 s'}};
+  for (const type of ['HSI','BRINGUP-MATRIX']) {
+    const draft=buildDocumentDraft(type,'TEST',undefined,undefined,type);
+    const accepted=mergeApprovedEngineeringSources(draft,[reviewedSchematic,reviewedFirmware]);
+    const serviceRow=output=>output.sections.flatMap(section=>section.rows).find(row=>row[0]==='watchdogServiceInterval');
+    // SI equivalence applies to explicit quantities. Keep prose qualified until the sources agree.
+    const fwWithUnits={...reviewedFirmware,fields:{...reviewedFirmware.fields,watchdogServiceInterval:'80 ms'}};
+    assert.ok(accepted.missingFields.includes('watchdogServiceInterval'));
+    const equivalent=mergeApprovedEngineeringSources(draft,[reviewedSchematic,fwWithUnits]);
+    assert.match(serviceRow(equivalent).join(' '),/0\.08 s.*TEST-SCH · Rev 03.*TEST-FW · Rev 02/);
+    assert.ok(!equivalent.missingFields.includes('watchdogServiceInterval'));
+    const conflictingFirmware={...fwWithUnits,fields:{...fwWithUnits.fields,watchdogServiceInterval:'120 ms'}};
+    const conflicting=annotateHardwareDraftBlockers(mergeApprovedEngineeringSources(draft,[reviewedSchematic,conflictingFirmware]));
+    assert.match(serviceRow(conflicting).join(' '),/BLOCKED.*0\.08 s.*120 ms.*TEST-SCH · Rev 03.*TEST-FW · Rev 02.*Owner EHW \/ FW/);
+    assert.ok(conflicting.missingFields.includes('watchdogServiceInterval'));
+  }
   assert.match(field('wakeSources').join(' '),/BLOCKED.*Auxiliary.*Ignition.*TEST-SCH · Rev 03.*INT-0057/);
   assert.match(field('deepSleepCurrentBudget').join(' '),/TBD.*Owner EHW \/ FW/);
   assert.ok(result.missingFields.includes('deepSleepCurrentBudget'));
