@@ -167,14 +167,15 @@ export function SharedDocumentVault({
     if (!current || !savedDraft) return;
     setError("");
     try {
-      const { buildHardwareDraftWorkbook } = await import("@/lib/hardware-draft-xlsx");
-      const bytes = buildHardwareDraftWorkbook(savedDraft, current.title);
+      const { buildHardwareDraftWorkbook, buildHsiDraftWorkbook } = await import("@/lib/hardware-draft-xlsx");
+      const hsi = savedDraft.templateType === "HSI";
+      const bytes = (hsi ? buildHsiDraftWorkbook : buildHardwareDraftWorkbook)(savedDraft, current.title);
       const url = URL.createObjectURL(new Blob([Uint8Array.from(bytes).buffer], {
         type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       }));
       const link = document.createElement("a");
       link.href = url;
-      link.download = `${(current.part || current.id).replace(/[^\w.-]/g, "_")}-bring-up-draft.xlsx`;
+      link.download = `${(current.part || current.id).replace(/[^\w.-]/g, "_")}-${hsi ? "hsi" : "bring-up"}-draft.xlsx`;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
@@ -561,7 +562,7 @@ export function SharedDocumentVault({
       <Button size="sm" variant="link" onClick={()=>setSelected("")}>Clear document link</Button>
     </div>}
     {current?<div className="space-y-4 rounded-xl border border-border bg-card p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2"><div><h2 className="font-semibold">{current.title}</h2><p className="text-xs text-muted-foreground">{current.type} · Draft · Release not recorded</p><p className="text-xs text-muted-foreground">{current.part||current.id}</p></div><div className="flex flex-wrap gap-2">{canImportSor&&<Button size="sm" variant="outline" disabled={busy||files.isPending||!latestOriginal} onClick={()=>void openSorInRequirements()}>{busy?"Reading controlled SOR…":"Extract SOR into Requirements"}</Button>}{savedDraft&&<Button size="sm" variant="outline" onClick={()=>void copyDraftLink()}>Copy draft link</Button>}{printableDraft&&<Button size="sm" variant="outline" onClick={()=>setDraftPreviewOpen(true)}>Preview draft / Save PDF</Button>}{savedDraft?.templateType==="BRINGUP-MATRIX"&&<Button size="sm" variant="outline" onClick={()=>void exportHardwareWorkbook()}>Download draft workbook</Button>}</div></div>
+      <div className="flex flex-wrap items-start justify-between gap-2"><div><h2 className="font-semibold">{current.title}</h2><p className="text-xs text-muted-foreground">{current.type} · Draft · Release not recorded</p><p className="text-xs text-muted-foreground">{current.part||current.id}</p></div><div className="flex flex-wrap gap-2">{canImportSor&&<Button size="sm" variant="outline" disabled={busy||files.isPending||!latestOriginal} onClick={()=>void openSorInRequirements()}>{busy?"Reading controlled SOR…":"Extract SOR into Requirements"}</Button>}{savedDraft&&<Button size="sm" variant="outline" onClick={()=>void copyDraftLink()}>Copy draft link</Button>}{printableDraft&&<Button size="sm" variant="outline" onClick={()=>setDraftPreviewOpen(true)}>Preview draft / Save PDF</Button>}{(savedDraft?.templateType==="HSI"||savedDraft?.templateType==="BRINGUP-MATRIX")&&<Button size="sm" variant="outline" onClick={()=>void exportHardwareWorkbook()}>Download draft workbook</Button>}</div></div>
       {baselineNotice&&<p role="status" className="rounded border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs">{baselineNotice}</p>}
       {canUpload&&current.uploadScope==="internal"&&savedDraft?.projectRecordId&&savedDraft.templateType&&isHardwareRequirementDraft(savedDraft.templateType)&&
         <Button type="button" size="sm" variant="outline" onClick={reviseHardwareDraft}>Create follow-up draft</Button>}

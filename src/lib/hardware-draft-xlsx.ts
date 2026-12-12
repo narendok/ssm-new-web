@@ -1,6 +1,7 @@
 import { strToU8, zipSync } from "fflate";
 import type { PersistedDocumentDraftSnapshot } from "./document-draft";
 import { blockedTestRequirements, bringUpProcedureColumns, bringUpProcedureSection, jigCircuitColumns, jigCircuitSection, nominalToleranceIssue, reviewedTestPlanSection, stationFixtureTables } from "./hardware-engineering-sources";
+import { analogScalingColumns, analogScalingSection, communicationColumns, communicationSection, failSafeColumns, failSafeSection, mcuPinColumns, mcuPinSection, programmingInterfaceColumns, programmingInterfaceSection } from "./hardware-engineering-sources";
 
 const sheetNames = ["Procedure", "EOL Setup", "Test Parameters", "Jig Connection Map", "Firmware and Jig Handoff"];
 const matrixHeaders = [
@@ -131,6 +132,48 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
       : name === "EOL Setup" ? [36, 56, 58, 40, 42, 64]
       : name === "Procedure" ? [32, 56, 34, 48, 48, 48, 58] : [36, 56, 58]));
   });
+  return packageWorkbook(files, sheetNames);
+}
+
+export function buildHsiDraftWorkbook(snapshot: PersistedDocumentDraftSnapshot, title: string) {
+  if (snapshot.templateType !== "HSI" || snapshot.releaseStatus !== "Unissued") {
+    throw Error("A saved unissued HSI draft is required.");
+  }
+  const baseline = snapshot.requirementBaseline;
+  const specs = [
+    { name: "MCU Pinout", section: mcuPinSection, columns: mcuPinColumns },
+    { name: "Communication", section: communicationSection, columns: communicationColumns },
+    { name: "Analog Scaling", section: analogScalingSection, columns: analogScalingColumns },
+    { name: "DFMEA Fail-Safe", section: failSafeSection, columns: failSafeColumns },
+    { name: "Programming and Debug", section: programmingInterfaceSection, columns: programmingInterfaceColumns },
+  ];
+  const rows = [
+    [title, "Draft · Unissued"],
+    ["Project", snapshot.projectReference || "Not recorded"],
+    ["Requirements baseline", baseline ? `Rev ${baseline.revision} · version ${baseline.version} · ${baseline.sheetId}` : "Not recorded"],
+    [],
+    ["Section", "Field", "Value", "Source"],
+    ...snapshot.sections.flatMap(section => section.rows.map(([field, value, source]) =>
+      [section.title, field ?? "", value ?? "", source ?? ""])),
+    ...snapshot.missingFields.map(field => ["Open review items", field, "Release review pending"]),
+  ];
+  const files: Record<string, Uint8Array> = {
+    "xl/worksheets/sheet1.xml": strToU8(sheetXml(rows, [38, 39, 58, 76])),
+  };
+  specs.forEach(({section, columns}, index) => {
+    const reviewedRows = (snapshot.sections.find(item => item.title === section)?.rows ?? [])
+      .filter(row => row.length === columns.length + 3);
+    const tableRows = reviewedRows.length
+      ? reviewedRows.map(row => [...row.slice(3), row[2] ?? ""])
+      : [["See HSI Baseline for outstanding source reviews."]];
+    files[`xl/worksheets/sheet${index + 2}.xml`] = strToU8(sheetXml(
+      [[...columns, "Reviewed source"], ...tableRows], [...columns.map(() => 26), 70],
+    ));
+  });
+  return packageWorkbook(files, ["HSI Baseline", ...specs.map(spec => spec.name)]);
+}
+
+function packageWorkbook(files: Record<string, Uint8Array>, sheetNames: readonly string[]) {
   files["xl/workbook.xml"] = strToU8(`<workbook xmlns="${namespace}" xmlns:r="${relationships}"><sheets>${sheetNames.map((name, i) => `<sheet name="${xml(name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`);
   files["xl/_rels/workbook.xml.rels"] = strToU8(`<Relationships xmlns="${packageRelationships}">${sheetNames.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${relationships}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}</Relationships>`);
   files["_rels/.rels"] = strToU8(`<Relationships xmlns="${packageRelationships}"><Relationship Id="rId1" Type="${relationships}/officeDocument" Target="xl/workbook.xml"/></Relationships>`);

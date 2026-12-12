@@ -831,6 +831,11 @@ test('saved HSI exports reviewed MCU pins as a Word table and blocks unresolved 
   const pinout = {id:'pinout-id',type:'Pinout schedule',reference:'PIN-TEST-01',status:'approved',fields:{revision:'03',mcuPinRows:'PA0|SENSE|ANALOG|N/A|None|High-Z|ADC1;PB1|ENABLE|OUTPUT|High|Pull-down|Low|GPIOB'}};
   const matrix = reviewMcuPinout([pinout]);
   assert.deepEqual(matrix.missingFields,[]);
+  const {buildHsiDraftWorkbook} = await import('../src/lib/hardware-draft-xlsx.ts');
+  const workbook = unzipSync(buildHsiDraftWorkbook({templateType:'HSI',releaseStatus:'Unissued',sections:[matrix],
+    requirementBaseline:{revision:1,version:58,sheetId:'locked-sheet'},missingFields:['Communication review']},'HSI pin matrix'));
+  assert.match(strFromU8(workbook['xl/worksheets/sheet1.xml']),/Draft · Unissued.*Rev 1 · version 58 · locked-sheet.*Communication review.*Release review pending/);
+  assert.match(strFromU8(workbook['xl/worksheets/sheet2.xml']),/Pull configuration.*Reset state.*Reviewed source.*PA0.*ADC1.*PIN-TEST-01 · Rev 03/);
   const restored = restoreDocumentDraftSnapshot({templateType:'HSI',templateVersion:'v1',releaseStatus:'Unissued',sections:[matrix],missingFields:[]});
   assert.deepEqual(restored.sections[0].rows[1].slice(3),['PB1','ENABLE','OUTPUT','High','Pull-down','Low','GPIOB']);
   const parts = unzipSync(buildDraftDocx({documentId:'HSI-01',title:'HSI pin matrix',revision:'Rev 01'},restored,{companyName:'TEST',techCenter:'',plantLocation:'',confidentialityNotice:'',complianceFooter:''}));

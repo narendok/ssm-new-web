@@ -18,6 +18,8 @@ P5 needs a reviewed commercial input revision with a selling price, variable uni
 
 ## Controlled hardware drafts
 
+Vault offers an Excel workbook from the saved HSI snapshot alongside its printable document. The workbook includes the baseline and open items plus separate tabs for MCU pinout, communications, analog scaling, DFMEA fail-safe defaults, and programming/debug. Authenticated Shared TEST export checks confirmed the Gateway reviewed CAN value and requirements version 200, and the Fleet reusable PCB reference and version 58. Browser download remains to be checked.
+
 The catalogue audit resolved every destination to a section present in its template. The 615 routed Master IDs account for 460 HSI, 764 Bring-Up, 172 Station Wiring and 139 Unit Evidence placements. A Master ID can appear in multiple sections. Of the 84 without a direct placement, 83 have an explicit scope disposition and one, INT-0626 corridor deviation, remains an ownership review item until the device or application boundary is confirmed.
 
 A fresh Shared TEST Hardware Lead read found all four saved internal, unissued draft families for Gateway Pilot (requirements version 200) and Fleet OBD Tracker PoC (version 58). All four Fleet snapshots retained the Verified reusable PCB evidence section. A separate Client Viewer session returned no rows for all eight document IDs. All eight exports were generated from the saved snapshots. The six Word documents and both five-tab Bring-Up workbooks retained the exact sheet ID, version and unissued status. All four Fleet exports also retained the verified reusable PCB original SHA-256.
