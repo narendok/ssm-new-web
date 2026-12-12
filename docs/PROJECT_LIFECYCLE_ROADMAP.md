@@ -18,6 +18,8 @@ P5 needs a reviewed commercial input revision with a selling price, variable uni
 
 ## Controlled hardware drafts
 
+The [Fleet HSI browser check](http://127.0.0.1:5181/?vaultDocument=47f488cd-a23f-4abd-90a4-9cd47b03cac3) reopened after reload on Requirements Rev 1 version 58 and downloaded the verified reusable PCB Rev 01 from the saved draft. The browser-downloaded fixture matched the SHA-256 recorded in the Hardware Lead snapshot.
+
 Vault offers an Excel workbook from the saved HSI snapshot alongside its printable document. The workbook includes the baseline and open items plus separate tabs for MCU pinout, communications, analog scaling, DFMEA fail-safe defaults, and programming/debug. Authenticated Shared TEST export checks confirmed the Gateway reviewed CAN value and requirements version 200, and the Fleet reusable PCB reference and version 58. The Gateway HSI workbook downloaded from the saved document in the localhost side browser.
 
 The catalogue audit resolved every destination to a section present in its template. The 615 routed Master IDs account for 460 HSI, 764 Bring-Up, 172 Station Wiring and 139 Unit Evidence placements. A Master ID can appear in multiple sections. Of the 84 without a direct placement, 83 have an explicit scope disposition and one, INT-0626 corridor deviation, remains an ownership review item until the device or application boundary is confirmed.
