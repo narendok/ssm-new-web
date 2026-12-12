@@ -18,6 +18,8 @@ P5 needs a reviewed commercial input revision with a selling price, variable uni
 
 ## Controlled hardware drafts
 
+The [Fleet Bring-Up workbook](http://127.0.0.1:5181/?vaultDocument=8a9a8d42-f677-4433-a978-b86b52b4b2db) was downloaded in the localhost side browser. The actual XLSX retained all five tabs, the exact requirements Rev 1 version 58 and verified reusable PCB checksum. INT-0047 retained its 24 V reference value with the proposed tolerance withheld. Actual readings, results, initials and timestamps stayed blank.
+
 The [Station Wiring preview](http://127.0.0.1:5181/?vaultDocument=5e1d2a32-aef5-4975-845c-beea77252041) reopened after a side-browser reload with requirements Rev 1 version 48, the exact approved fixture Rev 01 and its circuit, pogo, relay, load and safety evidence. The missing controlled drawing remained a Hardware and Manufacturing release review item.
 
 In the live side browser, Admin created a [Fleet HSI follow-up](http://127.0.0.1:5181/?vaultDocument=db8277a2-a2a1-4759-b66a-fc1cd86b8196) from the saved reuse comparison and added a change-impact note referencing the Auxiliary versus Tamper discrepancy. After reload, Vault retained the owner note, its pending verification status, the previous-draft link and requirements Rev 1 version 58.
