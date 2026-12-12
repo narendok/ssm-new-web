@@ -903,9 +903,7 @@ test("§14.12 & §14.14: Transactional PGlite behavioral verification of inline 
 
 
   // Walk every current catalogue entry against the real migration contract in an isolated database.
-  const ts=require("typescript"); const catalogue={exports:{}};
-  new Function("module","exports",ts.transpileModule(fs.readFileSync(path.join(root,"src/lib/record-form-catalogue.ts"),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(catalogue,catalogue.exports);
-  const {formSpecs,recordFields,recordFieldValues}=catalogue.exports;
+  const {formSpecs,recordFields,recordFieldValues}=require("../src/lib/record-form-catalogue.ts");
   const verifiedSupplier=await call(admin,"create_record",{record_type:"Supplier",title:"Catalogue verified supplier",reference:"HLPL-CAT-SUP-01",fields:{revision:"01",verification_status:"Approved"}});
   let coverage=0;
   for(const [area,spec] of Object.entries(formSpecs)) {
@@ -1175,17 +1173,8 @@ test("§14.12 & §14.14: Transactional PGlite behavioral verification of inline 
     "approval history retains the pre-change baseline, not the newly applied values"
   );
   const changeSnapshot = await changeRead(salLead, accepted.id);
-  const contractModule = { exports: {} };
-  const contractSource = fs.readFileSync(path.join(root, "src/lib/customer-change.schema.ts"), "utf8");
-  const contractJs = ts.transpileModule(contractSource, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS },
-  }).outputText;
-  new Function("require", "module", "exports", contractJs)(
-    require,
-    contractModule,
-    contractModule.exports
-  );
-  const decodedSnapshot = contractModule.exports.customerChangeSnapshotSchema.parse(changeSnapshot);
+  const {customerChangeSnapshotSchema} = require("../src/lib/customer-change.schema.ts");
+  const decodedSnapshot = customerChangeSnapshotSchema.parse(changeSnapshot);
   const savedChange = decodedSnapshot.requests.find((request) => request.id === change.id);
   assert.equal(savedChange.events.at(-1).action, "approved");
   assert.equal(savedChange.impacts.length, 2);

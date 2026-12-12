@@ -2,9 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const ts=require('typescript');
-const output=ts.transpileModule(fs.readFileSync('src/lib/record-form-catalogue.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-const m={exports:{}};new Function('module','exports',output)(m,m.exports);
-const {recordFormSpec,recordFields,recordFieldValues,hardwareStageForRecordType,hardwareAttachmentForRecordType,projectLinkModeForRecordType}=m.exports;
+const {formSpecs,recordFormSpec,recordFields,recordFieldValues,hardwareStageForRecordType,hardwareAttachmentForRecordType,projectLinkModeForRecordType}=require('../src/lib/record-form-catalogue.ts');
 for(const department of ['SAL','EHW','FW','SW','MECH','PUR','QA','EMF','MMF','FIN','SIT','HR']) {
  test(`${department}: every record type retains its fields and validates required input`,()=>{
   const spec=recordFormSpec(department);assert.ok(spec?.types.length);
@@ -51,7 +49,7 @@ test('Purchasing selects prototype or mass production once, through record type 
 });
 
 test('all catalogue entries inherit company location instead of requiring repeated entry',()=>{
- for(const spec of Object.values(m.exports.formSpecs))for(const type of spec.types){
+ for(const spec of Object.values(formSpecs))for(const type of spec.types){
   assert.equal(recordFields(spec,type).some(f=>f.master==='locations'),false, type);
   const values={};for(const field of recordFields(spec,type))if(field.required)values[field.key]=field.options?.[0] || 'TEST';
   assert.doesNotThrow(()=>recordFieldValues(spec,type,values),type);
