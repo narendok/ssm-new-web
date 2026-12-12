@@ -4,7 +4,7 @@ import { buildProjectScheduleDraft } from "@/lib/project-schedule-draft";
 import { buildProjectAssetCostDraft } from "@/lib/project-asset-cost-draft";
 import { buildProjectDeliverableDependencies } from "@/lib/project-deliverable-dependencies";
 import { buildProjectCycleAudit } from "@/lib/project-cycle-audit";
-import { buildLifecycleIntakeSections, lifecycleIntakeTemplates, recommendedLifecycleDrafts } from "@/lib/lifecycle-intake-drafts";
+import { buildLifecycleIntakeSections, lifecycleIntakeOptions, lifecycleIntakeTemplates, recommendedLifecycleDrafts } from "@/lib/lifecycle-intake-drafts";
 import { createUuid } from "@/lib/id";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { readLifecycleBaseline } from '@/lib/lifecycle-baseline';
@@ -393,6 +393,10 @@ export function SharedDocumentVault({
     : projectAudit ? { ...draftWithTolerances, sections:projectAudit.sections, missingFields:projectAudit.blockers }
     : intake ? { ...draftWithTolerances, sections:[...draftWithTolerances.sections,...intake.sections], missingFields:[...draftWithTolerances.missingFields,...intake.blockers] }
     : hardwareTemplate ? annotateHardwareDraftBlockers(hardwareDraft) : draftWithTolerances;
+  const lockedPreviewRows = lockedLaunch ? generatedDraft.sections.flatMap(section =>
+    section.rows.flatMap(([field, value]) => field && value && /^INT-\d{4} · /.test(field) &&
+      (intake ? value.startsWith("Approved · ") : trace.some(row => row.section === section.title && row.field === field && !row.missing))
+      ? [{field, value, section:section.title}] : [])) : [];
   const uploadTypeByKind:Record<string,UploadType>={"Schematic PDF":"SCH","PCB layout":"PCB","Gerber ZIP":"GER","Panel ZIP":"PANEL","Stencil PCB fab":"STENCIL","Mechanical drawing":"DRAWING","Mechanical STEP":"STEP","Prototype STL/DXF":"DXF","BOM":"BOM","Supplier quotation":"QUOTE","Supplier invoice":"INVOICE","Goods receipt / delivery evidence":"RECEIPT","Role / audit supporting document":"ROLE","Standard Operating Procedure (SOP / WI)":"SOP","Hardware Bring-Up & Smoke Test Report":"BRINGUP","Certificate":"CERT","Technical document":"FILE","Policy / procedure":"SOP","D01 common-document draft index":"FILE"};
   const uploadType=uploadTypeByKind[kind]||"FILE";
   const draftSnapshot=generatedDraft.supported||ingestionResult?{
@@ -490,7 +494,7 @@ export function SharedDocumentVault({
   useEffect(()=>{
     if(!initialDraftLaunch || query.isPending || people.isPending || projectsQuery.isPending || roleConfiguration.isPending) return;
     const project = projects.find(item=>item.id===initialDraftLaunch.projectId);
-    const option = hardwareDraftOptions.find(item=>item.type===initialDraftLaunch.type);
+    const option = [...hardwareDraftOptions, ...lifecycleIntakeOptions].find(item=>item.type===initialDraftLaunch.type);
     if (project && option && canManage) {
       openRegistration(null,"Technical document");
       setLockedLaunch(initialDraftLaunch);
@@ -596,10 +600,9 @@ export function SharedDocumentVault({
         {lockedLaunch && <section aria-label="Locked requirements used in draft" className="rounded-md border bg-muted/20 p-3 text-xs">
           <strong>{selectedDraftProject?.reference} · Requirements Rev {lockedLaunch.revision} · version {lockedLaunch.version}</strong>
           {changedLaunchBaseline ? <p role="alert">This baseline changed. Reopen the draft from Requirements &amp; Feasibility.</p>
-            : <p>{tracePending ? "Loading approved values and source evidence…" : `${new Set(trace.filter(row=>!row.missing).map(row=>row.id)).size} mapped locked parameters · ${generatedDraft.missingFields.length} open review items`}</p>}
+            : <p>{tracePending ? "Loading approved values and source evidence…" : `${new Set(lockedPreviewRows.map(row=>row.field.slice(0,8))).size} mapped locked parameters · ${generatedDraft.missingFields.length} open review items`}</p>}
           {!changedLaunchBaseline && !tracePending && <ul className="mt-2 space-y-1">
-            {generatedDraft.sections.flatMap(section=>section.rows.filter(([field])=>/^INT-\d{4} · /.test(field ?? "") &&
-              trace.some(row=>row.section===section.title&&row.field===field)).map(([field,value])=>({field,value,section:section.title}))).slice(0,4).map(row=>
+            {lockedPreviewRows.slice(0,4).map(row=>
               <li className="rounded border border-border bg-background px-2 py-1" key={`${row.section}:${row.field}`}>
                 <p><span className="font-medium">{row.field}</span> · {row.value}</p><p className="text-[10px] text-muted-foreground">{row.section}</p>
               </li>)}

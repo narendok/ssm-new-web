@@ -259,6 +259,7 @@ test('Controlled SOR originals can be reprocessed into the linked Enquiry draft 
 });
 test('Sales intake opens the wizard and locked requirements launch only same-baseline Vault drafts', async () => {
   const {hardwareDraftOptions,matchesLockedDraftLaunch,readRequirementsSource}=await import('../src/lib/hardware-requirement-trace.ts');
+  const {lifecycleIntakeOptions,lifecycleIntakeTemplates}=await import('../src/lib/lifecycle-intake-drafts.ts');
   const id='caedca91-9f14-41b6-9dc2-f657e57fa035';
   assert.equal(readRequirementsSource(new URLSearchParams({requirementsSource:id})),id);
   assert.equal(readRequirementsSource(new URLSearchParams('requirementsSource=bad&requirementsSource='+id)),undefined);
@@ -269,12 +270,20 @@ test('Sales intake opens the wizard and locked requirements launch only same-bas
     assert.equal(matchesLockedDraftLaunch(launch,{...baseline,...change}),false);
   }
   assert.deepEqual(hardwareDraftOptions.map(option=>option.type),['HSI','BRINGUP-MATRIX','STATION-WIRING','UNIT-EVIDENCE']);
+  assert.deepEqual(lifecycleIntakeOptions.map(option=>option.type),['TECH-CRS','TECH-CLR','TECH-PRS','TECH-TRG','DVP-PLAN']);
+  for (const option of lifecycleIntakeOptions) {
+    assert.equal(lifecycleIntakeTemplates.get(option.type),option.label);
+    assert.equal(matchesLockedDraftLaunch({...launch,type:option.type},baseline),true);
+    assert.equal(matchesLockedDraftLaunch({...launch,type:option.type},{...baseline,version:52}),false);
+  }
   const read = file => require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../src',file),'utf8');
   const sales=read('components/SalesWorkspaceAndCustomerRegister.tsx'), inputs=read('components/ProjectInputsWorkspace.tsx'), vault=read('components/SharedDocumentVault.tsx'), route=read('routes/index.tsx');
   assert.match(sales,/onOpenSourceInputs\(item.id,"guided"\)/);
   assert.match(sales,/onOpenSourceInputs\(item.id,"sor"\)/);
   assert.match(inputs,/Draft deliverables from locked requirements/);
   assert.match(inputs,/onOpenDraft\(\{type:option.type,projectId:sheet.project_record_id/);
+  assert.match(inputs,/lifecycleIntakeOptions\.map/);
   assert.match(route,/initialDraftLaunch=\{vaultDraftLaunch\}/);
+  assert.match(vault,/\[\.\.\.hardwareDraftOptions, \.\.\.lifecycleIntakeOptions\]\.find/);
   assert.match(vault,/setScope\("internal"\);\s*setProjectId\(project.id\);\s*setDraftTemplate\(option.type\)/);
 });

@@ -1,13 +1,16 @@
 import type { MasterRequirement } from "./hardware-requirement-trace";
 import type { InputSheet } from "./project-inputs";
 
-export const lifecycleIntakeTemplates = new Map([
-  ["TECH-CRS", "Technical Customer Requirement Specification"],
-  ["TECH-CLR", "Technical Clarification Log"],
-  ["TECH-PRS", "Technical Product Requirement Specification"],
-  ["TECH-TRG", "Functional Requirements and Target Spec"],
-  ["DVP-PLAN", "Design Verification Plan"],
-]);
+export const lifecycleIntakeOptions = [
+  { type: "TECH-CRS", label: "Technical Customer Requirement Specification", shortLabel: "Customer requirements" },
+  { type: "TECH-CLR", label: "Technical Clarification Log", shortLabel: "Clarifications" },
+  { type: "TECH-PRS", label: "Technical Product Requirement Specification", shortLabel: "Product requirements" },
+  { type: "TECH-TRG", label: "Functional Requirements and Target Spec", shortLabel: "Functional targets" },
+  { type: "DVP-PLAN", label: "Design Verification Plan", shortLabel: "Verification plan" },
+] as const;
+
+export type LifecycleIntakeDraft = typeof lifecycleIntakeOptions[number]["type"];
+export const lifecycleIntakeTemplates = new Map<string, string>(lifecycleIntakeOptions.map(({type, label}) => [type, label]));
 
 const draftStages: Readonly<Record<string, readonly string[]>> = {
   "TECH-CRS": ["G0_00", "HW_01"],

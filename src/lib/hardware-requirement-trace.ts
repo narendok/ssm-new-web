@@ -1,5 +1,6 @@
 import type { InputSheet } from "./project-inputs";
 import { engineeringValueKey } from "./engineering-value";
+import type { LifecycleIntakeDraft } from "./lifecycle-intake-drafts";
 
 export type MasterRequirement = {
   id: string;
@@ -36,7 +37,7 @@ export const hardwareDraftOptions = [
   { type:"UNIT-EVIDENCE", label:"Unit Test Evidence", detail:"Recorded tests, retests and dispatch evidence" },
 ] as const satisfies readonly {type:HardwareDraft;label:string;detail:string}[];
 
-export type LockedDraftLaunch = {type:HardwareDraft;projectId:string;sheetId:string;revision:number;version:number};
+export type LockedDraftLaunch = {type:HardwareDraft | LifecycleIntakeDraft;projectId:string;sheetId:string;revision:number;version:number};
 export type RequirementsEntryMode = "guided" | "sor";
 
 export function readRequirementsSource(search: URLSearchParams) {

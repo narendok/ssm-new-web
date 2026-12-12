@@ -1,6 +1,7 @@
 import { createUuid } from "@/lib/id";
 import { compareReusableParameters } from "@/lib/reusable-assets";
 import { hardwareDraftOptions, loadMasterRequirements, traceHardwareRequirements, type LockedDraftLaunch, type RequirementsEntryMode } from "@/lib/hardware-requirement-trace";
+import { lifecycleIntakeOptions } from "@/lib/lifecycle-intake-drafts";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { changedInputDrafts, readInputDraft } from "@/lib/project-input-drafts";
@@ -1031,7 +1032,14 @@ export function ProjectInputsWorkspace({
           )}
           {baselineLocked && sheet && membership && onOpenDraft && <div className="mb-3 rounded-md border bg-muted/20 p-2.5">
             <h4 className="text-xs font-semibold">Draft deliverables from locked requirements</h4>
-            {sheet.project_record_id ? <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {sheet.project_record_id ? <><div className="mt-2 flex flex-wrap gap-1.5" aria-label="Requirements and verification drafts">
+              {lifecycleIntakeOptions.map(option => (
+                <Button key={option.type} variant="outline" size="sm" type="button" title={option.label}
+                  onClick={()=>onOpenDraft({type:option.type,projectId:sheet.project_record_id!,sheetId:sheet.id,revision:sheet.revision,version:sheet.version})}>
+                  {option.shortLabel}
+                </Button>
+              ))}
+            </div><div className="mt-2 grid gap-2 sm:grid-cols-2">
               {hardwareDraftOptions.map(option=>{
                 const mapped = new Set(traceHardwareRequirements(sheet,catalogue,option.type).filter(row=>!row.missing).map(row=>row.id)).size;
                 return <Button key={option.type} variant="outline" type="button"
@@ -1041,7 +1049,7 @@ export function ProjectInputsWorkspace({
                     <span className="text-[10px] font-normal text-muted-foreground">{option.detail}{masterRequirements.isSuccess && ` · ${mapped} locked parameters mapped`}</span></span>
                 </Button>;
               })}
-            </div> : <p className="mt-1 text-xs text-muted-foreground">Link or start its project to generate controlled deliverables from this baseline.</p>}
+            </div></> : <p className="mt-1 text-xs text-muted-foreground">Link or start its project to generate controlled deliverables from this baseline.</p>}
           </div>}
           <ol className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
             {workflowSteps.map((step, index) => (
