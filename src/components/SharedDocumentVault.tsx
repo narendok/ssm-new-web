@@ -15,7 +15,7 @@ import { getSharedTestWorkspace } from "@/lib/shared-test.functions";
 import { getCoordination } from "./SharedProjectAnalysis";
 import { getSharedVaultDocuments, registerSharedDocument } from "@/lib/shared-vault.functions";
 import { getSharedDepartmentRoleConfiguration } from "@/lib/department-roles.functions";
-import { attachmentRevisionOptions,latestApprovedVaultBaseline,savedDraftBaselineNotice,setVaultDocumentParam,vaultDisplayDocuments,vaultRelatedRecords, type VaultDisplayDocument } from "@/lib/shared-vault";
+import { attachmentRevisionOptions,latestApprovedVaultBaseline,savedDraftBaselineNotice,setVaultDocumentParam,vaultDraftBrandingSchema,vaultDisplayDocuments,vaultRelatedRecords, type VaultDisplayDocument } from "@/lib/shared-vault";
 import { beginControlledDocumentUpload,completeControlledDocumentUpload,getControlledDocumentDownload,listControlledDocumentFiles,listEngineeringOriginals } from "@/lib/controlled-documents.functions";
 import { verifyControlledFileBytes } from "@/lib/controlled-file-integrity";
 import type { TestMembership } from "@/lib/test-auth.functions";
