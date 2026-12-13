@@ -1704,3 +1704,32 @@ test('Bring-Up EOL Setup shows locked variant and engineering applicability with
   assert.equal(Object.keys(populated).filter(key=>/^xl\/worksheets\/sheet\d+\.xml$/.test(key)).length,5);
   assert.match(strFromU8(workbook([])['xl/worksheets/sheet2.xml']),/Variant not recorded in this saved draft.*Owner EHW/);
 });
+
+test('HSI keeps mode requirements in the power section without deriving timing from a scope choice', async () => {
+  const { traceHardwareRequirements, mergeHardwareRequirementFields } = await import('../src/lib/hardware-requirement-trace.ts');
+  const { buildDraftDocx } = await import('../src/lib/document-draft-docx.ts');
+  const { unzipSync, strFromU8 } = require('fflate');
+  const catalogue = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../public/design-previews/master-700-parameters.html'), 'utf8').match(/const DATA = (\[[^\r\n]+\]);/)[1]);
+  const values = {'INT-0050':'Standby', 'INT-0051':'60 mA', 'INT-0052':'1 A', 'INT-0053':'20 ms', 'INT-0054':'24 V', 'INT-0055':'25 °C', 'INT-0056':'Communication active', 'INT-0609':'Power-good supervisor required'};
+  const sheet = {status:'Approved', project_record_id:'fixture', revision:2, version:17,
+    custom_parameters:Object.keys(values).map(id=>({id,label:`${id} · ${catalogue.find(row=>row.id===id).name}`,lead:'EHW'})),
+    parameter_values:Object.fromEntries(Object.entries(values).map(([id,finalValue])=>[id,{finalValue,required:true,source:'Synthetic source Rev 03'}])),
+  };
+  const draft = mergeHardwareRequirementFields(buildDocumentDraft('TEST HSI','TEST',undefined,undefined,'HSI'),traceHardwareRequirements(sheet,catalogue,'HSI'));
+  const power = draft.sections.find(section=>section.title==='Power sequencing and current budgets');
+  for (const [id,value] of Object.entries(values)) {
+    const hits = draft.sections.flatMap(section=>section.rows).filter(([field])=>field.startsWith(`${id} · `));
+    assert.equal(hits.length,1);
+    assert.ok(power.rows.includes(hits[0]));
+    assert.equal(hits[0][1],value);
+    assert.ok(hits[0][2].includes(`Requirements Rev 2 v17 · Owner EHW · Unit ${catalogue.find(row=>row.id===id).unit}`));
+    assert.match(hits[0][2],/Synthetic source Rev 03/);
+  }
+  assert.match(power.rows.find(([field])=>field==='powerGoodTiming')[1],/^TBD/);
+  const doc = buildDraftDocx({title:'TEST HSI',project:'TEST',stage:'Planning',revision:'Rev 01',documentId:'TEST-POWER'},draft,
+    {companyName:'TEST',logoBadge:'',confidentialityNotice:'Internal',complianceFooter:''});
+  const xml = strFromU8(unzipSync(doc)['word/document.xml']);
+  for (const id of Object.keys(values)) assert.ok(xml.includes(id));
+  assert.match(xml,/Power Good Timing<\/w:t>[^]*?TBD — owner confirmation required/);
+});
+
