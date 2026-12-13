@@ -93,22 +93,26 @@ export function splitCorridorEvaluation(value: string) {
   return {scope, detail:scope ? value.slice(scope.length + 2).trimStart() : value};
 }
 
-export function hasIncompleteCorridorEvaluation(sheet: InputSheet) {
-  return sheet.custom_parameters.some(parameter => {
-    if (!parameter.label.startsWith(`${corridorMasterId} · `)) return false;
+function requiredCorridorEvaluations(sheet: InputSheet) {
+  return sheet.custom_parameters.flatMap(parameter => {
+    if (!parameter.label.startsWith(corridorMasterId + " · ")) return [];
     const row = sheet.parameter_values[parameter.id];
-    if (row?.required === false) return false;
-    const { scope, detail } = splitCorridorEvaluation(row?.finalValue ?? "");
-    return !scope || !detail.trim();
+    return row?.required === false ? [] : [splitCorridorEvaluation(row?.finalValue ?? "")];
   });
 }
 
-function lockedCorridorEvaluation(sheet: InputSheet) {
-  const values = sheet.custom_parameters.filter(parameter=>parameter.label.startsWith(`${corridorMasterId} · `) &&
-    sheet.parameter_values[parameter.id]?.required !== false).map(parameter=>
-      splitCorridorEvaluation(sheet.parameter_values[parameter.id]?.finalValue ?? ""));
+function agreedCorridorEvaluator(values: ReturnType<typeof requiredCorridorEvaluations>) {
   const scope = values[0]?.scope;
-  return scope && values.every(row=>row.scope === scope && row.detail.trim()) ? scope : undefined;
+  return scope && values.every(row => row.scope === scope && row.detail.trim()) ? scope : undefined;
+}
+
+export function hasIncompleteCorridorEvaluation(sheet: InputSheet) {
+  const values = requiredCorridorEvaluations(sheet);
+  return values.length > 0 && !agreedCorridorEvaluator(values);
+}
+
+function lockedCorridorEvaluation(sheet: InputSheet) {
+  return agreedCorridorEvaluator(requiredCorridorEvaluations(sheet));
 }
 const exactFields: Record<string, string> = {
   nominalSupplyVoltage: "INT-0047",

@@ -1724,7 +1724,7 @@ export function ProjectInputsWorkspace({
               >
                 {busy ? "Locking baseline…" : "Approve & lock baseline"}
               </Button>
-              {corridorIncomplete && <p className="text-[10px] text-muted-foreground">Choose a corridor evaluator and agree the behavior for INT-0626.</p>}
+              {corridorIncomplete && <p className="text-[10px] text-muted-foreground">Choose one consistent corridor evaluator and agree the behavior for INT-0626.</p>}
               {(!requirementsComplete || !feasibilityComplete || !clientSignoffComplete) && <p className="text-[10px] text-muted-foreground">Locking stays disabled until required values are agreed, assigned reviews are confirmed, and (for Client scope) sign-off evidence is recorded. The server checks these gates again.</p>}
               {sheet.input_owner_id === effectiveMembership.membershipId && <p className="text-[10px] text-muted-foreground">A different Admin must approve this baseline; the input coordinator cannot approve their own sheet.</p>}
             </div>

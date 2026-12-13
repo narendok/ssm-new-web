@@ -9,17 +9,20 @@ BEGIN
     RETURN NEW;
   END IF;
 
-  IF EXISTS (
-    SELECT 1
-    FROM jsonb_array_elements(NEW.custom_parameters) AS parameter(item)
-    CROSS JOIN LATERAL (
-      SELECT NEW.parameter_values -> (parameter.item ->> 'id') AS value
-    ) AS selected
-    WHERE parameter.item ->> 'label' LIKE 'INT-0626 · %'
-      AND coalesce((selected.value ->> 'required')::boolean, true)
-      AND coalesce(selected.value ->> 'finalValue', '') !~ '^(Device firmware|Fleet application) [|] [[:space:]]*[^[:space:]]'
+  IF (
+    SELECT coalesce(bool_or(value !~ '^(Device firmware|Fleet application) [|] [[:space:]]*[^[:space:]]'), false)
+      OR count(DISTINCT split_part(value, ' | ', 1)) > 1
+    FROM (
+      SELECT coalesce(selected.value ->> 'finalValue', '') AS value
+      FROM jsonb_array_elements(NEW.custom_parameters) AS parameter(item)
+      CROSS JOIN LATERAL (
+        SELECT NEW.parameter_values -> (parameter.item ->> 'id') AS value
+      ) AS selected
+      WHERE parameter.item ->> 'label' LIKE 'INT-0626 · %'
+        AND coalesce((selected.value ->> 'required')::boolean, true)
+    ) AS required_corridor
   ) THEN
-    RAISE EXCEPTION 'INPUT_CORRIDOR_EVALUATOR_REQUIRED: Choose a corridor evaluator and agree the behavior for INT-0626.';
+    RAISE EXCEPTION 'INPUT_CORRIDOR_EVALUATOR_REQUIRED: Choose one consistent corridor evaluator and agree the behavior for INT-0626.';
   END IF;
 
   RETURN NEW;
