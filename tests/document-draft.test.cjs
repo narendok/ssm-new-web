@@ -1666,3 +1666,23 @@ test('Bring-Up merges equivalent locked test rows and preserves both source refe
   assert.match(conflict,/Reference only —/);
   assert.doesNotMatch(conflict,/>23.8 to 24.2 V</);
 });
+
+test('Bring-Up EOL Setup shows locked variant and engineering applicability without adding a worksheet', async () => {
+  const {buildHardwareDraftWorkbook}=await import('../src/lib/hardware-draft-xlsx.ts');
+  const {unzipSync,strFromU8}=require('fflate');
+  const base={templateType:'BRINGUP-MATRIX',releaseStatus:'Unissued'};
+  const workbook=sections=>unzipSync(buildHardwareDraftWorkbook({...base,sections},'Shared TEST'));
+  const populated=workbook([
+    {title:'EOL Setup',rows:[['INT-0013 · Required product variant','V2','Requirements Rev 1 v73 · Owner EHW']]},
+    {title:'Engineering source applicability',rows:[
+      ['Product variant applicability · Fixture A','V2','Fixture A · Rev 02'],
+      ['Product variant applicability · Fixture B','BLOCKED — source variant mismatch','Fixture B · Rev 01 · Owner EHW / EMF'],
+    ]},
+  ]);
+  const setup=strFromU8(populated['xl/worksheets/sheet2.xml']);
+  assert.match(setup,/Variant Applicability.*INT-0013.*V2.*Requirements Rev 1 v73.*Fixture A · Rev 02.*BLOCKED.*Fixture B · Rev 01/);
+  assert.equal((setup.match(/INT-0013/g)||[]).length,1);
+  assert.doesNotMatch(strFromU8(populated['xl/worksheets/sheet5.xml']),/Fixture A · Rev 02/);
+  assert.equal(Object.keys(populated).filter(key=>/^xl\/worksheets\/sheet\d+\.xml$/.test(key)).length,5);
+  assert.match(strFromU8(workbook([])['xl/worksheets/sheet2.xml']),/Variant not recorded in this saved draft.*Owner EHW/);
+});

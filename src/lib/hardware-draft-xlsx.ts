@@ -50,6 +50,21 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
     [],
   ];
   const sections = new Map(snapshot.sections.map(({ title, rows }) => [title, rows]));
+  const setupRows = sections.get("EOL Setup") ?? [];
+  const isVariantRequirement = ([label]: string[]) => /^INT-0013(?: · |$)/.test(label ?? "");
+  const variantRequirements = setupRows.filter(isVariantRequirement);
+  const sourceApplicability = sections.get("Engineering source applicability") ?? [];
+  const variantApplicability = [
+    ["Variant Applicability"],
+    ["Field", "Draft value", "Source"],
+    ...(variantRequirements.length ? variantRequirements : [[
+      "INT-0013 · Required product variant",
+      "Variant not recorded in this saved draft",
+      "Owner EHW · Confirm applicability before using variant-specific sources",
+    ]]),
+    ...sourceApplicability,
+    [],
+  ];
   const plannedVerification = sections.get(verificationScopeSection) ?? [];
   const circuitReview = sections.get(jigCircuitSection) ?? [];
   const circuitRows = circuitReview.filter(row => row.length === jigCircuitColumns.length + 3).map(row => [...row.slice(3), row[2] ?? ""]);
@@ -105,7 +120,8 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
     const qualification = name === "EOL Setup" ? sections.get(stationQualificationSection) ?? [] : [];
     const challengeRows = qualification.filter(row => row.length === stationQualificationColumns.length + 3);
     const templateRows = (sections.get(name) ?? [])
-      .filter(([field]) => name !== "Test Parameters" || !/^INT-\d{4} · /.test(field ?? ""))
+      .filter(row => name === "EOL Setup" ? !isVariantRequirement(row) :
+        name !== "Test Parameters" || !/^INT-\d{4} · /.test(row[0] ?? ""))
       .map(([field, value, provenance]) => [field ?? "", value ?? "", provenance ?? ""]);
     const matrix = traced.map(([label, value, provenance]) => {
       const [id = "", ...parts] = (label ?? "").split(" · ");
@@ -134,7 +150,8 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
     const rows = name === "Test Parameters"
       ? [...meta, ["Test specification", "Draft value", "Source"], ...templateRows, [], testHeaders, ...matrix,
          ...(reviewedPlan?.some(row=>row.length === 3) ? [[], ...reviewedPlan.filter(row=>row.length === 3)] : [])]
-      : [...meta, ["Field", "Draft value", "Source"], ...(name === "Procedure" ? procedureControls : []),
+      : [...meta, ...(name === "EOL Setup" ? variantApplicability : []),
+        ["Field", "Draft value", "Source"], ...(name === "Procedure" ? procedureControls : []),
         ...templateRows, ...(name === "Jig Connection Map" && circuitReview.length ? [[],
           ...circuitReview.filter(row => row.length === 3),
           [...jigCircuitColumns,"Reviewed fixture revision"], ...circuitRows,
@@ -158,7 +175,6 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
             ...(sections.get("Unresolved requirement mappings") ?? []),
             ...(sections.get("Other selected requirement dispositions") ?? []),
             ...(sections.get("Approved engineering sources") ?? []),
-            ...(sections.get("Engineering source applicability") ?? []),
             ...(sections.get("Wired interface source comparisons") ?? []),
             ...(sections.get("Withheld test tolerances") ?? []),
             ...[...nominalIssues].flatMap(([id, issue]) => (tolerances.get(id) ?? []).map(([, limits, source]) =>
