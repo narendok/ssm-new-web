@@ -917,6 +917,47 @@ test('wired source differences preserve both values and suppress usable workbook
   assert.match(handoff,/TEST-PINOUT-1 · Rev 02.*500 kbit\/s/);
 });
 
+test('locked DVP planning values and applicability remain separate from test execution and unit results', async () => {
+  const { hardwareReuseEvidence, mergeHardwareRequirementFields, traceHardwareRequirements, verificationScopeSection } = await import('../src/lib/hardware-requirement-trace.ts');
+  const { buildHardwareDraftWorkbook } = await import('../src/lib/hardware-draft-xlsx.ts');
+  const { reviewTestExecutionPlan } = await import('../src/lib/hardware-engineering-sources.ts');
+  const { buildDraftDocx } = await import('../src/lib/document-draft-docx.ts');
+  const { unzipSync, strFromU8 } = require('fflate');
+  const html = fs.readFileSync(path.resolve(__dirname, '../public/design-previews/master-700-parameters.html'), 'utf8');
+  const catalogue = JSON.parse(html.match(/const DATA = (\[[^\r\n]+\]);/)[1]);
+  const values = { 'INT-0301': '42 min', 'INT-0307': 'Planning target pending QA test plan', 'INT-0318': 'Synthetic ESD setup value', 'INT-0379': 'No — not in the prototype validation scope', 'INT-0666': 'Customer-selected load dump profile' };
+  const sheet = { id:'sheet', project_record_id:'project', status:'Approved', revision:2, version:18,
+    custom_parameters:Object.keys(values).map(id => ({id,label:`${id} · ${catalogue.find(row=>row.id===id).name}`,lead:'QA'})),
+    parameter_values:Object.fromEntries(Object.entries(values).map(([id,finalValue])=>[id,{finalValue,source:'Synthetic brief Rev 01'}])),
+  };
+  const build = type => {
+    const trace = traceHardwareRequirements(sheet,catalogue,type);
+    const draft = mergeHardwareRequirementFields(buildDocumentDraft('Synthetic verification','TEST',undefined,undefined,type),trace);
+    return {trace,draft};
+  };
+  const {trace,draft} = build('BRINGUP-MATRIX');
+  assert.deepEqual(trace.filter(row=>row.section==='Test Parameters').map(row=>row.id),['INT-0666']);
+  assert.deepEqual(reviewTestExecutionPlan([],sheet,trace).rows.map(row=>row[0]),['INT-0666']);
+  const reuse=hardwareReuseEvidence(trace,[{id:'pcb',fileId:'verified-file',title:'Synthetic PCB',revision:'02',checksum:'a'.repeat(64),assessment:'existing',parameters:{}}]);
+  assert.ok(reuse.rows.some(row=>row[0].startsWith('INT-0666')));
+  assert.ok(!reuse.rows.some(row=>/^INT-(0301|0307|0318|0379)\b/.test(row[0])));
+  const planning = draft.sections.find(section=>section.title===verificationScopeSection);
+  assert.equal(planning.rows.length,4);
+  assert.match(planning.rows[0][2],/Requirements Rev 2 v18 · Owner QA.*Synthetic brief Rev 01/);
+  const workbook = unzipSync(buildHardwareDraftWorkbook({...draft,templateType:'BRINGUP-MATRIX',releaseStatus:'Unissued'},'Synthetic verification'));
+  const procedure = strFromU8(workbook['xl/worksheets/sheet1.xml']);
+  assert.match(procedure,/Planned verification scope and applicability.*INT-0301.*42 min.*INT-0379.*No — not in the prototype validation scope/);
+  const tests = strFromU8(workbook['xl/worksheets/sheet3.xml']);
+  assert.match(tests,/Customer-selected load dump profile.*INT-0666/);
+  assert.doesNotMatch(tests,/INT-030[17]|INT-0318|INT-0379|42 min/);
+  const evidence = build('UNIT-EVIDENCE').draft;
+  const restored = restoreDocumentDraftSnapshot({...evidence.snapshot,sections:evidence.sections,missingFields:evidence.missingFields});
+  const word = strFromU8(unzipSync(buildDraftDocx({documentId:'TEST',title:'Synthetic evidence',revision:'01'},restored,
+    {companyName:'TEST',techCenter:'',plantLocation:'',confidentialityNotice:'',complianceFooter:''}))['word/document.xml']);
+  assert.match(word,/Planned verification scope and applicability.*INT-0301.*42 min.*Synthetic brief Rev 01/);
+  assert.doesNotMatch(word,/Recorded PASS|Calculated PASS/);
+});
+
 test('master catalogue coverage keeps missing locked values visible in draft progress', async () => {
   const { hardwareCoverageSections, hardwareRequirementCoverage, reviewHardwareRequirementCoverage, traceHardwareRequirements, mergeHardwareRequirementFields } = await import('../src/lib/hardware-requirement-trace.ts');
   const catalogueHtml = fs.readFileSync(path.resolve(__dirname, '../public/design-previews/master-700-parameters.html'), 'utf8');
@@ -987,8 +1028,14 @@ test('master catalogue coverage keeps missing locked values visible in draft pro
   } };
   assert.ok(!traceHardwareRequirements(excludedApi, catalogue, 'HSI').some(row => row.id === 'INT-0219'));
   assert.match(reviewHardwareRequirementCoverage(excludedApi, catalogue, 'HSI')[0].disposition, /Fleet App integration outside approved scope/);
+  const planningSample = {
+    status:'Approved', project_record_id:'test-project', revision:1, version:1,
+    custom_parameters: [{ id:'scope', label:'INT-0301 · Test duration', lead:'QA' }],
+    parameter_values: { scope:{ finalValue:'42 min' } },
+  };
   const supportedSections = new Map(['HSI', 'BRINGUP-MATRIX', 'STATION-WIRING', 'UNIT-EVIDENCE'].map(type => [
-    type, new Set(buildDocumentDraft(type, 'TEST', undefined, undefined, type).sections.map(section => section.title)),
+    type, new Set(mergeHardwareRequirementFields(buildDocumentDraft(type, 'TEST', undefined, undefined, type),
+      traceHardwareRequirements(planningSample, catalogue, type)).sections.map(section => section.title)),
   ]));
   assert.ok(coverage.every(row => row.destinations.every(destination => supportedSections.get(destination.template)?.has(destination.section))));
 

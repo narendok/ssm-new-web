@@ -1,5 +1,6 @@
 import { strToU8, zipSync } from "fflate";
 import type { PersistedDocumentDraftSnapshot } from "./document-draft";
+import { verificationScopeSection } from "./hardware-requirement-trace";
 import { blockedTestRequirements, bringUpProcedureColumns, bringUpProcedureSection, jigCircuitColumns, jigCircuitSection, nominalToleranceIssue, reviewedFunctionalCriteriaSection, reviewedTestPlanSection, stationFixtureTables, stationQualificationColumns, stationQualificationSection } from "./hardware-engineering-sources";
 import { analogScalingColumns, analogScalingSection, communicationColumns, communicationSection, connectorPinColumns, connectorPinSection, failSafeColumns, failSafeSection, mcuPinColumns, mcuPinSection, programmingInterfaceColumns, programmingInterfaceSection } from "./hardware-engineering-sources";
 
@@ -46,6 +47,7 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
     [],
   ];
   const sections = new Map(snapshot.sections.map(({ title, rows }) => [title, rows]));
+  const plannedVerification = sections.get(verificationScopeSection) ?? [];
   const circuitReview = sections.get(jigCircuitSection) ?? [];
   const circuitRows = circuitReview.filter(row => row.length === jigCircuitColumns.length + 3).map(row => [...row.slice(3), row[2] ?? ""]);
   const procedureReview = sections.get(bringUpProcedureSection) ?? [];
@@ -126,6 +128,8 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
           ...qualification.filter(row=>row.length === 3), [...stationQualificationColumns,"Reviewed qualification"],
           ...challengeRows.map(row=>[...row.slice(3),row[2] ?? ""])] : []), ...(name === "Procedure" ? [
           ...(procedureRows.length ? [[], [...bringUpProcedureColumns,"Reviewed procedure revision"], ...procedureRows] : procedureReview),
+          ...(plannedVerification.length ? [[],[verificationScopeSection],
+            ["Master requirement", "Locked planning value", "Source"], ...plannedVerification] : []),
           ...(snapshot.missingFields ?? []).map(field => ["Outstanding review item", field, "Saved draft review register"]),
         ] : []), ...(name === "Firmware and Jig Handoff"
         ? [

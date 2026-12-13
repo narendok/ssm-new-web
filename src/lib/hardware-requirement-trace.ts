@@ -21,11 +21,13 @@ export async function loadMasterRequirements(): Promise<MasterRequirement[]> {
   return JSON.parse(catalogue) as MasterRequirement[];
 }
 
+export const verificationScopeSection = "Planned verification scope and applicability";
+
 const sections = {
   HSI: ["Interface baseline", "Protocol and verification"],
-  "BRINGUP-MATRIX": ["Procedure", "EOL Setup", "Test Parameters", "Jig Connection Map", "Firmware and Jig Handoff"],
+  "BRINGUP-MATRIX": ["Procedure", "EOL Setup", "Test Parameters", "Jig Connection Map", "Firmware and Jig Handoff", verificationScopeSection],
   "STATION-WIRING": ["Station and fixture interconnect", "Instrumentation and protection"],
-  "UNIT-EVIDENCE": ["Unit test record", "NCR and retest", "Dispatch sign-off"],
+  "UNIT-EVIDENCE": ["Unit test record", "NCR and retest", "Dispatch sign-off", verificationScopeSection],
 } as const;
 type HardwareDraft = keyof typeof sections;
 type Destination = readonly [HardwareDraft, number];
@@ -57,6 +59,7 @@ const powerTest: readonly Destination[] = [...interfaceTest, ["BRINGUP-MATRIX", 
 const wiring: readonly Destination[] = [...interfaceTest, ["BRINGUP-MATRIX", 3], ["STATION-WIRING", 0]];
 const networkWiring: readonly Destination[] = [...protocolTest, ["BRINGUP-MATRIX", 3], ["STATION-WIRING", 0]];
 const validation: readonly Destination[] = [["BRINGUP-MATRIX", 2], ["UNIT-EVIDENCE", 0]];
+const verificationScope: readonly Destination[] = [["BRINGUP-MATRIX", 5], ["UNIT-EVIDENCE", 3]];
 const handoff: readonly Destination[] = [["HSI", 1], ["BRINGUP-MATRIX", 4]];
 const telemetryVerification: readonly Destination[] = [...protocolTest, ["BRINGUP-MATRIX", 4]];
 const applicationOnly = "Application scope informs engineering review. A hardware test or interface destination requires an explicit technical acceptance criterion.";
@@ -116,6 +119,8 @@ const parameterDestinations: Readonly<Record<string, readonly Destination[] | st
   "INT-0657": telemetryVerification,
   "INT-0658": telemetryVerification,
   "INT-0697": handoff,
+  "INT-0316": [...verificationScope, ["HSI",1]],
+  "INT-0698": verificationScope,
   "INT-0699": handoff,
   "INT-0700": handoff,
 };
@@ -173,8 +178,8 @@ const domainDestinations: Record<string, readonly Destination[] | string> = {
   "Smart power distribution and drivers": powerTest,
   "Supply and manufacturing": [["BRINGUP-MATRIX", 1], ["STATION-WIRING", 0], ["UNIT-EVIDENCE", 2]],
   "System behavior": protocolTest,
-  "Test applicability": validation,
-  "Test-specific details": validation,
+  "Test applicability": verificationScope,
+  "Test-specific details": verificationScope,
   "Vehicle electrical architecture": powerTest,
   "Vehicle lighting and signaling": interfaceTest,
   "Vehicle motor and wiper actuation": wiring,
@@ -191,7 +196,8 @@ export function isHardwareRequirementDraft(type: string): type is HardwareDraft 
 
 export function hardwareRequirementCoverage(catalogue: readonly MasterRequirement[]) {
   return catalogue.map((entry) => {
-    const rule = parameterDestinations[entry.id] ?? domainDestinations[entry.cat];
+    const rule = parameterDestinations[entry.id] ?? (entry.cat === "DVP planning" && entry.id >= "INT-0292" && entry.id <= "INT-0315"
+      ? verificationScope : domainDestinations[entry.cat]);
     return {
       id: entry.id,
       destinations: Array.isArray(rule) ? (rule as readonly Destination[]).map(([template, index]) =>
@@ -309,7 +315,10 @@ export function mergeHardwareRequirementFields<T extends {
   const missing = new Set(draft.missingFields);
   let totalFields = 0;
   let completedFields = 0;
-  const result = draft.sections.map(section => {
+  const templateSections = rowsBySection.has(verificationScopeSection) && !draft.sections.some(section => section.title === verificationScopeSection)
+    ? [...draft.sections, { title: verificationScopeSection, rows: [] }]
+    : draft.sections;
+  const result = templateSections.map(section => {
     const rows = section.rows.map((row) => {
       const [field = "", existing = "", source = ""] = row;
       const matches = [...(byId.get(exactFields[field] ?? "")?.values() ?? [])];
@@ -383,7 +392,7 @@ export function hardwareReuseEvidence(
   unverified: readonly { id: string; title: string; fileId: string; revision?: string | undefined; assessment: string }[] = [],
 ) {
   const required = new Map<string, (typeof trace)[number][]>();
-  for (const row of trace.filter(row => !row.missing)) {
+  for (const row of trace.filter(row => !row.missing && row.section !== verificationScopeSection)) {
     const candidates = required.get(row.id) ?? [];
     if (!candidates.some(candidate => candidate.value === row.value && candidate.source === row.source)) candidates.push(row);
     required.set(row.id, candidates);
