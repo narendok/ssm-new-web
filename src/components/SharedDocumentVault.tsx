@@ -123,6 +123,7 @@ export function SharedDocumentVault({
   const [pendingFile,setPendingFile]=useState<File|null>(null),[file,setFile]=useState<File|null>(null),[revision,setRevision]=useState("01"),[createdDraft,setCreatedDraft]=useState<{id:string;reference:string}|null>(null);
   const [ingestionResult,setIngestionResult]=useState<IngestionExtractionResult|null>(null),[matchSummary,setMatchSummary]=useState<CanonicalMatchSummary|null>(null),[ingestionBusy,setIngestionBusy]=useState(false);
   const [busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
+  const [sourceDownloadError,setSourceDownloadError]=useState<{documentId:string;fileId:string;message:string}|null>(null);
   const registrationRequest=useRef<string|null>(null),fileInput=useRef<HTMLInputElement>(null),uploadLock=useRef(false);
   const records=projectsQuery.data?.records||[],projects=records.filter(r=>r.type==="Project"&&isSelectableMasterStatus(r.status)),documents=vaultDisplayDocuments(query.data||[],records);
   const configuredDepartments=roleConfiguration.data?.departments||people.data?.departments.map(d=>({id:d.id,code:d.code,name:d.name,active:true,leadMemberId:null}))||[];
@@ -165,11 +166,18 @@ export function SharedDocumentVault({
   async function downloadOriginal(fileId:string,draftDocumentId?:string) {
     setBusy(true);
     setError("");
+    setSourceDownloadError(null);
     try {
       const result=await download({data:{fileId,...(draftDocumentId?{draftDocumentId}:{})}});
       window.location.assign(result.url);
     } catch (error) {
-      setError(error instanceof Error?error.message:"Download denied.");
+      const message = error instanceof Error ? error.message : "Download unavailable.";
+      if (draftDocumentId) {
+        setSourceDownloadError({documentId:draftDocumentId,fileId,
+          message:message.includes("FILE_ACCESS_DENIED") ? "Your role can view this draft but needs access to the source document to download the original." : message});
+      } else {
+        setError(message);
+      }
     } finally {
       setBusy(false);
     }
@@ -657,6 +665,8 @@ export function SharedDocumentVault({
               Download {original.fileName || original.label}
             </Button>
             <span className="text-muted-foreground">{original.fileName && <>{original.label} · </>}Rev {original.revision}</span>
+            {sourceDownloadError?.documentId===current.id&&sourceDownloadError.fileId===original.fileId&&
+              <span role="alert" className="basis-full text-destructive">{sourceDownloadError.message}</span>}
           </li>)}
         </ul>
       </details>}
