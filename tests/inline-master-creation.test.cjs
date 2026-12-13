@@ -949,6 +949,21 @@ test("§14.12 & §14.14: Transactional PGlite behavioral verification of inline 
   sheet=await sheetCall(qaLead,"respond",{sheetId:sheet.id,expectedVersion:sheet.version,parameterId:"system_voltage",department:"QA",status:"Feasible",remarks:"Condition resolved with recorded evidence"});
   await assert.rejects(sheetCall(admin,"approve",{sheetId:sheet.id,expectedVersion:sheet.version}),/INPUT_REVIEW_PENDING/);
   sheet=await sheetCall(qaLead,"review_response",{sheetId:sheet.id,expectedVersion:sheet.version,parameterId:"system_voltage",department:"QA"});
+  await db.exec(fs.readFileSync(path.join(root,"supabase/migrations/20261214000000_guard_corridor_requirement_approval.sql"),"utf8"));
+  sheet=await sheetCall(salLead,"add_parameter",{sheetId:sheet.id,expectedVersion:sheet.version,label:"INT-0626 · Corridor deviation",reviewers:"QA"});
+  const corridorId=sheet.custom_parameters.find(parameter=>parameter.label.startsWith("INT-0626")).id;
+  for(const finalValue of ["Fleet application |", "Fleet application | Synthetic dashboard behavior"]){
+    sheet=await sheetCall(salLead,"input",{sheetId:sheet.id,expectedVersion:sheet.version,parameterId:corridorId,input:"Synthetic corridor scope",finalValue,required:true});
+    for(const [user,department] of [[salLead,"SAL"],[qaLead,"QA"]]){
+      sheet=await sheetCall(user,"respond",{sheetId:sheet.id,expectedVersion:sheet.version,parameterId:corridorId,department,status:"Feasible",remarks:"Synthetic review"});
+      sheet=await sheetCall(user,"review_response",{sheetId:sheet.id,expectedVersion:sheet.version,parameterId:corridorId,department});
+    }
+    if(finalValue.endsWith("|")){
+      await assert.rejects(sheetCall(admin,"approve",{sheetId:sheet.id,expectedVersion:sheet.version}),/INPUT_CORRIDOR_EVALUATOR_REQUIRED/);
+      const saved=(await db.query("SELECT status,version FROM project_input_sheets WHERE id=$1",[sheet.id])).rows[0];
+      assert.deepEqual(saved,{status:"Draft", version:sheet.version});
+    }
+  }
   sheet=await sheetCall(admin,"approve",{sheetId:sheet.id,expectedVersion:sheet.version});assert.equal(sheet.status,"Approved");
   await assert.rejects(sheetCall(salLead,"input",{sheetId:sheet.id,expectedVersion:sheet.version,parameterId:"system_voltage",input:"24 V"}),/INPUT_BASELINE_LOCKED/);
   const baseline=(await db.query("SELECT details FROM project_input_events WHERE sheet_id=$1 AND action='approve'",[sheet.id])).rows[0].details;
@@ -959,7 +974,7 @@ test("§14.12 & §14.14: Transactional PGlite behavioral verification of inline 
   const linkedSheet=readable.sheets.find(s=>s.id===sheet.id);assert.equal(linkedSheet.source_record.id,project);assert.equal(linkedSheet.source_record.reference,"HLPL-RFT-01");assert.equal(linkedSheet.source_record.title,"Rugged Fleet Tracker Mass Production");assert.equal(linkedSheet.project_record.id,project,"linked display summaries retain canonical project IDs");
 
   sheet=await sheetCall(hwLead,"add_parameter",{sheetId:sheet.id,expectedVersion:sheet.version,label:"Extra sensor isolation",hint:"Confirm isolation voltage and evidence",reviewers:"QA"});
-  const custom=sheet.custom_parameters[0];assert.equal(custom.lead,"EHW");assert.deepEqual(custom.reviewers,["QA"]);
+  const custom=sheet.custom_parameters.find(parameter=>parameter.label==="Extra sensor isolation");assert.equal(custom.lead,"EHW");assert.deepEqual(custom.reviewers,["QA"]);
   await assert.rejects(sheetCall(purLead,"respond",{sheetId:sheet.id,expectedVersion:sheet.version,parameterId:custom.id,department:"PUR",status:"Feasible",remarks:"Unauthorized"}),/INPUT_DEPARTMENT_NOT_ASSIGNED/);
   await assert.rejects(sheetCall(salLead,"assign_owner",{sheetId:sheet.id,expectedVersion:sheet.version,ownerId:mids[hwLead]}),/INPUT_OWNER_ASSIGNMENT_DENIED/);
   const client=uuid(990);await db.query("INSERT INTO auth.users VALUES($1,'client.input@example.test')",[client]);await db.query("INSERT INTO organization_members(organization_id,user_id,role,display_name) VALUES($1,$2,'viewer','Client')",[org,client]);
