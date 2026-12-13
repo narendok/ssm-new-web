@@ -872,8 +872,15 @@ test('saved HSI exports reviewed MCU pins as a Word table and blocks unresolved 
   assert.match(strFromU8(workbook['xl/worksheets/sheet2.xml']),/Review item.*Disposition.*Review connector.*BLOCKED — unresolved source.*Owner EHW \/ FW/);
   const restored = restoreDocumentDraftSnapshot({templateType:'HSI',templateVersion:'v1',releaseStatus:'Unissued',sections:[matrix],missingFields:[]});
   assert.deepEqual(restored.sections[0].rows[1].slice(3),['PB1','ENABLE','OUTPUT','High','Pull-down','Low','GPIOB']);
-  const parts = unzipSync(buildDraftDocx({documentId:'HSI-01',title:'HSI pin matrix',revision:'Rev 01'},restored,{companyName:'TEST',techCenter:'',plantLocation:'',confidentialityNotice:'',complianceFooter:''}));
+  const parts = unzipSync(buildDraftDocx({documentId:'HSI-01',title:'HSI pin matrix',revision:'Rev 01',
+    reviewedBy:{name:'Synthetic Reviewer',role:'Hardware',status:'Completed',date:'2026-12-12'}},restored,
+    {companyName:'TEST',techCenter:'',plantLocation:'',confidentialityNotice:'',complianceFooter:''}));
   const body = strFromU8(parts['word/document.xml']);
+  const footer = strFromU8(parts['word/footer.xml']);
+  assert.match(body,/Historical review decisions.*Synthetic Reviewer · Hardware · Completed · 2026-12-12/);
+  assert.doesNotMatch(body,/Sign: __|Review and sign-off/);
+  assert.match(footer,/Prepared By.*Sign:.*Date:.*Reviewed By.*Sign:.*Date:.*Controlled By.*Sign:.*Date:.*w:instr="PAGE"/);
+  assert.match(strFromU8(parts['word/styles.xml']),/Arial.*Heading1.*w:outlineLvl/);
   assert.match(body,/PIN-TEST-01 · Rev 03.*<w:tbl>.*<w:tblHeader\/>.*Pull configuration.*Reset state.*PA0.*ADC1.*PB1.*GPIOB/);
   for(const records of [[{...pinout,status:'draft'}],[pinout,{...pinout,id:'another'}],[{...pinout,fields:{...pinout.fields,mcuPinRows:'PA0|SENSE|ANALOG||None|High-Z|ADC1'}}]]){
     const blocked = reviewMcuPinout(records);

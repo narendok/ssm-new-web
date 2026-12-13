@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { supportsDraftDocx, type buildDocumentDraft, type DraftSource, type PersistedDocumentDraftSnapshot } from "@/lib/document-draft";
 import { NativeAttachmentCard } from "./NativeAttachmentCard";
+import { isHardwareRequirementDraft } from "@/lib/hardware-requirement-trace";
 
 export type PrintableDocumentProps = {
   documentId: string;
@@ -85,6 +86,9 @@ export function DocumentStandardViewer({
 
   const formattedDate = document.date || new Date().toISOString().slice(0, 10);
   const baseline = draft.snapshot.requirementBaseline;
+  const hardware = isHardwareRequirementDraft(draft.type ?? "");
+  const signers = [["Prepared By",document.preparedBy],["Reviewed By",document.reviewedBy],["Controlled By",document.approvedBy]] as const;
+  const historicalDecisions = signers.filter(([,person]) => person && person.status !== "Pending");
   const baselineLabel = baseline ? `Rev ${baseline.revision} · version ${baseline.version} · Sheet ${baseline.sheetId}` : undefined;
 
   const copyMarkdown = () => {
@@ -452,7 +456,13 @@ export function DocumentStandardViewer({
             </div>
 
             {/* TIER 4: ROLE-BASED SIGN-OFF LEDGER */}
-            <section className="mt-8 border-t-2 border-foreground/40 pt-4 space-y-3">
+            {hardware && historicalDecisions.length > 0 && <section className="mt-8 space-y-2">
+              <h3 className="font-semibold">Historical review decisions</h3>
+              {historicalDecisions.map(([label, person]) => <p className="text-xs" key={label}>
+                {label} · {person?.name} · {person?.role} · {person?.status} · {person?.date}
+              </p>)}
+            </section>}
+            {!hardware && <section className="mt-8 border-t-2 border-foreground/40 pt-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-bold text-foreground uppercase tracking-wide font-mono flex items-center gap-1.5">
                   <ShieldCheck className="size-4 text-primary" />
@@ -530,10 +540,17 @@ export function DocumentStandardViewer({
                   </tbody>
                 </table>
               </div>
-            </section>
+            </section>}
 
             {/* Document Footer */}
             <footer className="mt-8 border-t-2 border-foreground/40 pt-4 text-center text-[9px] leading-relaxed text-muted-foreground">
+              {hardware && <div className="mb-3 grid grid-cols-3 gap-3 break-inside-avoid text-left text-xs text-foreground" aria-label="Draft sign-off">
+                {signers.map(([label]) => <div key={label} className="min-w-0 space-y-1 border border-border p-2">
+                  <p className="font-semibold">{label}</p>
+                  <p className="flex items-baseline gap-1">Sign <span className="flex-1 border-b border-foreground" /></p>
+                  <p className="flex items-baseline gap-1">Date <span className="flex-1 border-b border-foreground" /></p>
+                </div>)}
+              </div>}
               <p className="font-semibold">{settings.confidentialityNotice}</p>
               <p className="mt-1">{settings.complianceFooter}</p>
               <p className="mt-2 text-steel font-mono">
