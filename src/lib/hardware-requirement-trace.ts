@@ -105,6 +105,8 @@ const parameterDestinations: Readonly<Record<string, readonly Destination[] | st
   "INT-0010": [["HSI", 1]],
   "INT-0011": [["HSI", 1]],
   "INT-0013": [["HSI", 0], ["BRINGUP-MATRIX", 1], ["STATION-WIRING", 0], ["UNIT-EVIDENCE", 0]],
+  // Nominal supply belongs in planning context, never in recorded results.
+  "INT-0047": [...powerTest, ["UNIT-EVIDENCE", 3]],
   "INT-0057": protocolTest,
   "INT-0058": protocolTest,
   "INT-0073": wiring,
