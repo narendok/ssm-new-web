@@ -29,16 +29,36 @@ function xml(value: string) {
     .replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }
 
-function sheetXml(rows: string[][], widths: number[], filterRange?: string) {
+type WorkbookControl = {
+  title: string;
+  company?: string;
+  documentId?: string;
+  revision?: string;
+  date?: string;
+};
+
+function sheetXml(rows: string[][], widths: number[], control: WorkbookControl, filterRange?: string) {
   const filterHeader = Number(filterRange?.match(/^A(\d+)/)?.[1] ?? 0);
   const columns = widths.map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`).join("");
   const data = rows.map((row, index) => `<row r="${index + 1}">${row.map((value, col) =>
     `<c r="${String.fromCharCode(65 + col)}${index + 1}" s="${index + 1 === filterHeader || index === 0 ? 2 : 1}" t="inlineStr"><is><t xml:space="preserve">${xml(col === 0 ? hardwareDraftParameterLabel(value) : value)}</t></is></c>`,
   ).join("")}</row>`).join("");
-  return `<worksheet xmlns="${namespace}"><cols>${columns}</cols><sheetData>${data}</sheetData>${filterRange ? `<autoFilter ref="${filterRange}"/>` : ""}</worksheet>`;
+  const printText = (value: string, limit: number) => {
+    const escaped = value.replace(/\s+/g, " ").replaceAll("&", "&&");
+    const fits = escaped.slice(0, limit);
+    return /(?:^|[^&])(?:&&)*&$/.test(fits) ? fits.slice(0, -1) : fits;
+  };
+  const header = `&C&"Arial,Bold"&9${printText(control.title, 70)}\n&"Arial,Regular"${[
+    printText(control.company ?? "", 30), printText(control.documentId ?? "", 95), printText(control.revision ?? "", 15),
+  ].filter(Boolean).join(" · ")}`;
+  const footer = `&L&"Arial,Regular"&9Draft · Unissued${control.date ? ` · ${printText(control.date, 70)}` : ""}&RPage &P of &N`;
+  return `<worksheet xmlns="${namespace}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><cols>${columns}</cols><sheetData>${data}</sheetData>${filterRange ? `<autoFilter ref="${filterRange}"/>` : ""}
+    <pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>
+    <pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>
+    <headerFooter scaleWithDoc="0"><oddHeader>${xml(header)}</oddHeader><oddFooter>${xml(footer)}</oddFooter></headerFooter></worksheet>`;
 }
 
-export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnapshot, title: string) {
+export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnapshot, title: string, control: Omit<WorkbookControl, "title"> = {}) {
   if (snapshot.templateType !== "BRINGUP-MATRIX" || snapshot.releaseStatus !== "Unissued") {
     throw Error("A saved unissued Bring-Up & Test draft is required.");
   }
@@ -194,12 +214,12 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
       ? [22, 24, 44, 28, 28, 24, 42, 40, 35, 20, 14, 36, 16, 23, 64, ...(showFunctional ? [56,58] : [])]
       : name === "Jig Connection Map" ? [33, 40, 45, 26, 20, 20, 18, 20, 64]
       : name === "EOL Setup" ? [36, 56, 58, 40, 42, 64]
-      : name === "Procedure" ? [32, 56, 34, 48, 48, 48, 58] : [36, 56, 58], filterRange));
+      : name === "Procedure" ? [32, 56, 34, 48, 48, 48, 58] : [36, 56, 58], { ...control, title }, filterRange));
   });
   return packageWorkbook(files, sheetNames);
 }
 
-export function buildHsiDraftWorkbook(snapshot: PersistedDocumentDraftSnapshot, title: string) {
+export function buildHsiDraftWorkbook(snapshot: PersistedDocumentDraftSnapshot, title: string, control: Omit<WorkbookControl, "title"> = {}) {
   if (snapshot.templateType !== "HSI" || snapshot.releaseStatus !== "Unissued") {
     throw Error("A saved unissued HSI draft is required.");
   }
@@ -224,7 +244,7 @@ export function buildHsiDraftWorkbook(snapshot: PersistedDocumentDraftSnapshot, 
     ...snapshot.missingFields.map(field => ["Open review items", field, "Release review pending"]),
   ];
   const files: Record<string, Uint8Array> = {
-    "xl/worksheets/sheet1.xml": strToU8(sheetXml(rows, [38, 39, 58, 76])),
+    "xl/worksheets/sheet1.xml": strToU8(sheetXml(rows, [38, 39, 58, 76], { ...control, title })),
   };
   specs.forEach(({section, columns}, index) => {
     const snapshotRows = snapshot.sections.find(item => item.title === section)?.rows ?? [];
@@ -236,7 +256,7 @@ export function buildHsiDraftWorkbook(snapshot: PersistedDocumentDraftSnapshot, 
     files[`xl/worksheets/sheet${index + 2}.xml`] = strToU8(sheetXml(
       [[...columns, "Reviewed source"], ...tableRows,
         ...(reviewItems.length ? [[], ["Review item", "Disposition", "Source"], ...reviewItems] : [])],
-      [...columns.map(() => 26), 70],
+      [...columns.map(() => 26), 70], { ...control, title },
     ));
   });
   return packageWorkbook(files, ["HSI Baseline", ...specs.map(spec => spec.name)]);

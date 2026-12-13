@@ -188,7 +188,11 @@ export function SharedDocumentVault({
     try {
       const { buildHardwareDraftWorkbook, buildHsiDraftWorkbook } = await import("@/lib/hardware-draft-xlsx");
       const hsi = savedDraft.templateType === "HSI";
-      const bytes = (hsi ? buildHsiDraftWorkbook : buildHardwareDraftWorkbook)(savedDraft, current.title);
+      const bytes = (hsi ? buildHsiDraftWorkbook : buildHardwareDraftWorkbook)(savedDraft, current.title, {
+        company: templateSettings.companyName,
+        ...(printableDocument ? { documentId: printableDocument.documentId, revision: printableDocument.revision,
+          ...(printableDocument.date ? { date: printableDocument.date } : {}) } : {}),
+      });
       const url = URL.createObjectURL(new Blob([Uint8Array.from(bytes).buffer], {
         type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       }));
