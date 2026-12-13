@@ -642,6 +642,31 @@ test('hardware setup and handoff read approved records, and calibration must cov
   assert.match(row(mergeApprovedEngineeringSources(station,[fixture,calibration],'2026-12-31'),'calibrationEvidence')[2],/Valid from 2026-12-11 UTC.*TEST-SCOPE-01/);
 });
 
+test('Vault station drafts require the current visible approval decision', async () => {
+  const { bindStationReviewDecisions, mergeApprovedEngineeringSources } = await import('../src/lib/hardware-engineering-sources.ts');
+  const fixture = {id:'fixture',reference:'FIX-01',type:'Fixture wiring',status:'approved',fields:{revision:'01',fixtureInstrumentIds:'METER-01'}};
+  const cal = {id:'cal',reference:'CAL-01',type:'Station calibration review',status:'approved',area:'QA',fields:{
+    revision:'02',fixtureReference:fixture.id,fixtureRevision:'01',calibrationValidFrom:'2026-12-11',calibrationValidThrough:'2026-12-20',
+    calibrationEvidence:'QA calibration reference',calibrationInstrumentIds:'METER-01',stationReviewDecision:'Untrusted record field',
+  }};
+  const qual = {...cal,id:'q',type:'Station qualification review'};
+  const approved = {id:'approval-current',record_id:'cal',evidence_revision:'02',outcome:'approved',decided_at:'2026-12-12T02:00:00Z'};
+  const earlier = {...approved,evidence_revision:'01'};
+  const refused = {...approved,id:'refused',outcome:'rejected',decided_at:'2026-12-12T03:00:00Z'};
+  const [confirmed,unconfirmed] = bindStationReviewDecisions([cal,qual],[approved]);
+  assert.match(confirmed.fields.stationReviewDecision,/Approval approval-current/);
+  assert.equal(unconfirmed.status,'in_review');
+  for (const decisions of [[earlier],[approved,refused],[{...approved,decided_at:null}],[{...approved,record_id:'other'}]]) {
+    const records = bindStationReviewDecisions([fixture,cal],decisions);
+    const doc = mergeApprovedEngineeringSources(buildDocumentDraft('Fixture','TEST',undefined,undefined,'STATION-WIRING'),records,'2026-12-13');
+    const row = doc.sections.flatMap(section=>section.rows).find(([field])=>field==='calibrationEvidence');
+    assert.match(row[1],/^BLOCKED/);
+    assert.match(row[2],/No visible current approval for CAL-01 · Rev 02 · Record cal/);
+    assert.doesNotMatch(JSON.stringify(doc), /Untrusted record field/);
+  }
+  assert.equal(bindStationReviewDecisions([{...cal,status:'draft'}],[approved])[0].status,'draft');
+});
+
 test('station qualification exports the approved setup and preserves failed challenge evidence as a blocker', async () => {
   const { mergeApprovedEngineeringSources } = await import('../src/lib/hardware-engineering-sources.ts');
   const { buildDraftDocx } = await import('../src/lib/document-draft-docx.ts');

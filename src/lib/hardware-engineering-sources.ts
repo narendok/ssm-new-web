@@ -164,6 +164,37 @@ function sourceKind(type: string): keyof typeof engineeringOriginalTypes | "cali
   return undefined;
 }
 
+export function bindStationReviewDecisions(
+  records: readonly AnalysisRecord[],
+  decisions: readonly { id:string; record_id:string|null; evidence_revision:string|null; outcome:string; decided_at:string|null }[],
+) {
+  const byRecord = new Map<string, (typeof decisions)[number][]>();
+  for (const decision of decisions) {
+    if (!decision.record_id || !decision.decided_at || !Number.isFinite(Date.parse(decision.decided_at))) continue;
+    const matches = byRecord.get(decision.record_id) ?? [];
+    matches.push(decision);
+    byRecord.set(decision.record_id,matches);
+  }
+  return records.map(record=>{
+    const kind = sourceKind(record.type);
+    if (kind !== "calibration" && kind !== "qualification") return record;
+    const fields = {...record.fields};
+    delete fields["stationReviewDecision"];
+    delete fields["stationReviewIssue"];
+    if (!["approved","released","frozen"].includes(record.status.trim().toLowerCase())) return {...record,fields};
+    const revision = fields["revision"]?.trim();
+    const exact = (byRecord.get(record.id) ?? []).filter(decision=>revision && decision.evidence_revision === revision);
+    const latest = Math.max(...exact.map(decision=>Date.parse(decision.decided_at!)));
+    const current = exact.filter(decision=>Date.parse(decision.decided_at!) === latest);
+    if (current.length && current.every(decision=>decision.outcome === "approved")) {
+      fields["stationReviewDecision"] = current.map(decision=>`Approval ${decision.id} · ${decision.decided_at}`).sort().join(" | ");
+      return {...record,fields};
+    }
+    fields["stationReviewIssue"] = `No visible current approval for ${record.reference} · Rev ${revision || "not recorded"} · Record ${record.id}`;
+    return {...record,status:"in_review",fields};
+  });
+}
+
 function approvedSources(records: readonly AnalysisRecord[]) {
   return records.flatMap((record) => {
     const kind = sourceKind(record.type);
@@ -588,10 +619,13 @@ export function mergeApprovedEngineeringSources<T extends {
   const total = draft.sections.reduce((count, section) => count + section.rows.length, 0);
   const describe = (source: typeof sources[number]) => {
     const date = (source.record.fields["issueDate"] || source.record.fields["documentDate"] || source.record.fields["firmwareBuildDate"])?.trim();
-    return `${source.record.reference} · Rev ${source.revision} · ${source.record.status}${date ? ` · Source date ${date}` : ""} · Record ${source.record.id}`;
+    const decision = source.kind === "calibration" || source.kind === "qualification" ? source.record.fields["stationReviewDecision"] : undefined;
+    return `${source.record.reference} · Rev ${source.revision} · ${source.record.status}${date ? ` · Source date ${date}` : ""} · Record ${source.record.id}${decision ? ` · ${decision}` : ""}`;
   };
   const fixtures = sources.filter(source => source.kind === "fixture");
   const calibrationReviews = sources.filter(source => source.kind === "calibration");
+  const stationReviewIssues = (kind: "calibration"|"qualification") => relatedRecords.flatMap(record =>
+    sourceKind(record.type) === kind && record.fields["stationReviewIssue"] ? [record.fields["stationReviewIssue"]] : []);
   const calibrationSources = new Map<string, string>();
   const instrumentIds = (value?: string) => [...new Set((value ?? "").split(/[;,\n]/).map(id=>id.trim()).filter(Boolean))];
   const validDay = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) &&
@@ -617,7 +651,7 @@ export function mergeApprovedEngineeringSources<T extends {
     const candidates = sources.filter(source => source.kind === "qualification" && fixture &&
       [fixture.record.id,fixture.record.reference].includes(source.record.fields["fixtureReference"]?.trim() ?? "") &&
       source.record.fields["fixtureRevision"]?.trim() === fixture.revision);
-    const evidence = [fixture && describe(fixture), ...candidates.map(describe)].filter(Boolean).join(" · ");
+    const evidence = [fixture && describe(fixture), ...candidates.map(describe), ...stationReviewIssues("qualification")].filter(Boolean).join(" · ");
     const block = (reason: string, details: string[][] = [], source = evidence) => ({
       value: `BLOCKED — ${reason}`, source: [source, "Owner QA / EMF · Release review pending"].filter(Boolean).join(" · "), details, blocked:true,
     });
@@ -714,7 +748,7 @@ export function mergeApprovedEngineeringSources<T extends {
           : !requiredInstruments.length ? "Record instrument IDs on one approved fixture revision"
           : "Confirm one approved QA calibration review covers all fixture instruments on the draft date";
         return [field, `BLOCKED — ${reason}`, [
-          ...fixtures.map(describe), ...calibrationReviews.map(describe),
+          ...fixtures.map(describe), ...calibrationReviews.map(describe), ...stationReviewIssues("calibration"),
           requiredInstruments.length ? `Required instruments ${requiredInstruments.join(", ")}` : "",
           `Draft date ${asOf} UTC`, "Owner QA / EMF · Release review pending",
         ].filter(Boolean).join(" · ")];

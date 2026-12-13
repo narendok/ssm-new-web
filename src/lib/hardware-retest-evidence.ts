@@ -427,7 +427,8 @@ export function reviewUnitExecutionContext(runs: readonly AnalysisRecord[], reco
     const readingDays = readings.map(row=>row[6] && hasZonedTimestamp(row[6]) ? new Date(row[6]).toISOString().slice(0,10) : "");
     const covered = new Set((calibrationFields?.["calibrationInstrumentIds"] ?? "").split(/[;,\n]/).map(value=>value.trim()).filter(Boolean));
     const calibrationEvidence = [fixture ? cite(fixture) : [f["testedFixture"],f["testedFixtureRevision"]].filter(Boolean).join(" · Rev "),
-      calibration ? cite(calibration) : [f["testedCalibration"],f["testedCalibrationRevision"]].filter(Boolean).join(" · Rev "),testDay && `Run date ${testDay} UTC`,
+      calibration ? [cite(calibration),calibration.fields["stationReviewDecision"]].filter(Boolean).join(" · ")
+        : [f["testedCalibration"],f["testedCalibrationRevision"]].filter(Boolean).join(" · Rev "),testDay && `Run date ${testDay} UTC`,
       from && through && `Calibration window ${from} to ${through} UTC`,instruments.size ? `Instruments ${[...instruments].join(", ")}` : ""].filter(Boolean);
     if (fixture && calibration && calibration.area?.toUpperCase() === "QA" && calibrationFields &&
       [fixture.id,fixture.reference].includes(calibrationFields["fixtureReference"]?.trim() ?? "") &&
