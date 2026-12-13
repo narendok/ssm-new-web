@@ -1,3 +1,4 @@
+import { readPublishedDocumentBranding } from "./document-branding.functions";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -69,8 +70,13 @@ export const registerSharedDocument=createServerFn({method:"POST"}).middleware([
       previous.data.draftSnapshot.templateType!==next?.["templateType"])
       throw Error("The prior draft must be an unissued document of the same project, department and template.");
   }
+  const profile = next?.["requirementBaseline"] && isHardwareRequirementDraft(template)
+    ? (await readPublishedDocumentBranding(context.supabase)).profile : null;
+  const payload = profile && next
+    ? { ...data.payload, draftSnapshot: { ...next, branding: profile.settings, brandingVersion: profile.version } }
+    : data.payload;
   const rpc=context.supabase as unknown as {rpc(name:string,args:Record<string,Json>):Promise<{data:Json;error:{message:string}|null}>};
-  const result=await rpc.rpc("register_controlled_document",{p_payload:data.payload as Json,p_request_id:data.requestId});
+  const result=await rpc.rpc("register_controlled_document",{p_payload:payload as Json,p_request_id:data.requestId});
   if(result.error)throw new Error(result.error.message);
   return z.object({id:z.string().uuid(),reference:z.string(),status:z.literal("Draft")}).parse(result.data);
 });

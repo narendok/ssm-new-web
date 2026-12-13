@@ -1,3 +1,4 @@
+import { getPublishedDocumentBranding, publishDocumentBranding } from "@/lib/document-branding.functions";
 import { maxDocumentLogoBytes, parseDocumentLogo } from "@/lib/document-logo";
 import { createUuid } from "@/lib/id";
 import { configuredTicketGroups } from "@/lib/department-ticket-groups";
@@ -14102,16 +14103,19 @@ function AdminCommandCenter({
       ) : tab === "demo" ? (
         <DemoDataPanel loaded={portal.demoLoaded} onLoad={onLoadDemo} />
       ) : tab === "templates" ? (
-        <TemplateSettingsEditor
-          settings={portal.templateSettings ?? defaultTemplateSettings()}
-          onChange={(templateSettings) => onUpdate((state) => ({ ...state, templateSettings }))}
-          onSave={() =>
-            onLog(
-              "Document template settings saved",
-              "Header, footer, locations and numbering updated",
-            )
-          }
-        />
+        sharedMembership?.role === "admin" ? (
+          <OrganizationBrandingEditor
+            membership={sharedMembership}
+            settings={portal.templateSettings ?? defaultTemplateSettings()}
+            onChange={(templateSettings) => onUpdate(state => ({ ...state, templateSettings }))}
+          />
+        ) : (
+          <TemplateSettingsEditor
+            settings={portal.templateSettings ?? defaultTemplateSettings()}
+            onChange={(templateSettings) => onUpdate(state => ({ ...state, templateSettings }))}
+            onSave={() => onLog("Document template settings saved", "Header, footer, locations and numbering updated")}
+          />
+        )
       ) : tab === "company" ? (
         <div className="space-y-5">
           <p className="text-sm text-muted-foreground">
@@ -17470,14 +17474,91 @@ function TemplateSettingsPanel({
   );
 }
 
+function OrganizationBrandingEditor({
+  membership, settings, onChange,
+}: {
+  membership: TestMembership;
+  settings: TemplateSettings;
+  onChange: (settings: TemplateSettings) => void;
+}) {
+  const load = useServerFn(getPublishedDocumentBranding);
+  const publish = useServerFn(publishDocumentBranding);
+  const profile = useQuery({
+    queryKey: ["organization-document-branding", membership.organizationId, membership.membershipId],
+    queryFn: () => load(),
+  });
+  const [edit, setEdit] = useState<{ settings: TemplateSettings; expectedVersion: number }>();
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const current = profile.data?.profile;
+
+  if (profile.isPending) return <p role="status">Loading organization branding…</p>;
+  if (profile.isError) return <p role="alert">Organization branding could not be loaded.</p>;
+  if (!profile.data.available) {
+    return <div className="space-y-4">
+      <p role="status">Shared branding is unavailable on this database. These settings apply in this browser.</p>
+      <TemplateSettingsEditor settings={settings} onChange={onChange} onSave={() => setFeedback("Browser settings saved.")} />
+      {feedback && <p role="status">{feedback}</p>}
+    </div>;
+  }
+
+  const value = edit?.settings ?? { ...settings, ...current?.settings };
+  async function save() {
+    if (saving) return;
+    setSaving(true);
+    setFeedback("");
+    try {
+      const published = await publish({
+        data: { expectedVersion: edit?.expectedVersion ?? current?.version ?? 0, settings: { ...value, logoImage: value.logoImage ?? "" } },
+      });
+      await profile.refetch();
+      setEdit(undefined);
+      setFeedback("Published organization branding Rev " + published.version + ".");
+    } catch (error) {
+      setFeedback(error instanceof Error && error.message.includes("STALE_DOCUMENT_BRANDING")
+        ? "Another administrator published a revision. Reload the approved settings before publishing again."
+        : "Branding could not be published. Check the company name and logo.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <div className="space-y-4">
+    <div className="flex flex-wrap items-center gap-3">
+      <p className="text-xs text-muted-foreground">
+        {current ? "Published organization branding Rev " + current.version : "Organization branding has not been published."}
+      </p>
+      <button type="button" className="text-xs underline" disabled={saving} onClick={() => {
+        setEdit(undefined);
+        setFeedback("");
+        void profile.refetch();
+      }}>Reload approved settings</button>
+    </div>
+    <TemplateSettingsEditor
+      settings={value}
+      onChange={next => setEdit(previous => ({ settings: next, expectedVersion: previous?.expectedVersion ?? current?.version ?? 0 }))}
+      onSave={() => void save()}
+      saveLabel={saving ? "Publishing…" : "Approve and publish branding"}
+      saveDisabled={saving || !value.companyName.trim()}
+      scopeNotice="New hardware drafts retain the approved organization branding revision used at registration."
+    />
+    {feedback && <p role="status">{feedback}</p>}
+  </div>;
+}
 function TemplateSettingsEditor({
   settings,
   onChange,
   onSave,
+  saveLabel = "Save template settings",
+  saveDisabled = false,
+  scopeNotice = "Changes update template previews in this browser.",
 }: {
   settings: TemplateSettings;
   onChange: (settings: TemplateSettings) => void;
   onSave: () => void;
+  saveLabel?: string;
+  saveDisabled?: boolean;
+  scopeNotice?: string;
 }) {
   const [logoError, setLogoError] = useState("");
   async function uploadLogo(file: File | undefined) {

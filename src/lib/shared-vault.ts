@@ -35,7 +35,7 @@ export const vaultDraftBrandingSchema = z.object({
   confidentialityNotice: z.string().max(500),
   complianceFooter: z.string().max(500),
 });
-export type VaultDraftSnapshot=PersistedDocumentDraftSnapshot & {branding?:z.infer<typeof vaultDraftBrandingSchema>;ingestionReview?:{status:string;checksum:string;fileName:string;warnings:string[];fields:{key:string;label:string;value:string;confidence:string;provenance:{sourceFile:string;row?:number;column?:string;line?:number;locator?:string}}[];lineItems:{rowNumber:number;mpn:string;description:string;quantity:number;unitRate:string;total:string;provenance:{sourceFile:string;row?:number;column?:string;line?:number;locator?:string}}[];matches:{project:string;customer:string;supplier:string}}};
+export type VaultDraftSnapshot=PersistedDocumentDraftSnapshot & {branding?:z.infer<typeof vaultDraftBrandingSchema>;brandingVersion?:number;ingestionReview?:{status:string;checksum:string;fileName:string;warnings:string[];fields:{key:string;label:string;value:string;confidence:string;provenance:{sourceFile:string;row?:number;column?:string;line?:number;locator?:string}}[];lineItems:{rowNumber:number;mpn:string;description:string;quantity:number;unitRate:string;total:string;provenance:{sourceFile:string;row?:number;column?:string;line?:number;locator?:string}}[];matches:{project:string;customer:string;supplier:string}}};
 export type VaultDisplayDocument={id:string;title:string;type:string;url:string;cloudDocumentId:string;departmentId?:string|undefined;projectId?:string|undefined;linkedRecordRefs:string[];part:string;revision?:string|undefined;lifecycle:"Draft";classification:string;uploadScope:"common"|"internal"|"client"|"department";autoDraftSnapshot?:VaultDraftSnapshot|undefined};
 const text=(value:unknown)=>typeof value==="string"?value:"";
 const vaultDocumentParam = "vaultDocument";
@@ -129,6 +129,7 @@ export function parseVaultDraftSnapshot(value:unknown):VaultDraftSnapshot|undefi
     sections:sections.map(section=>({title:(section as Record<string,unknown>)["title"] as string,rows:(section as Record<string,unknown>)["rows"] as string[][]})),
     ...(baseline?{requirementBaseline:baseline as NonNullable<PersistedDocumentDraftSnapshot["requirementBaseline"]>}:{}),
     ...(branding.success?{branding:branding.data}:{}),
+    ...(branding.success && typeof snapshot["brandingVersion"] === "number" ? {brandingVersion:snapshot["brandingVersion"]} : {}),
     ...(bomSource?{bomSource:bomSource as NonNullable<PersistedDocumentDraftSnapshot["bomSource"]>}:{}),
     ...(snapshot["priorDraft"] && typeof snapshot["priorDraft"] === "object" &&
       typeof (snapshot["priorDraft"] as Record<string,unknown>)["documentId"] === "string" &&
