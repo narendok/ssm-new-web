@@ -414,6 +414,7 @@ function SharedOperationalWorkspaceContent({
   });
   const catalogue = useQuery({queryKey:["master-requirement-catalogue"],queryFn:loadMasterRequirements,enabled:usesTestSpec,staleTime:Infinity});
   const evidenceBaseline = evidenceProject ? latestApprovedVaultBaseline(evidenceInputs.data?.sheets ?? [], evidenceProject.id) : undefined;
+  const awaitingEvidenceBaseline = Boolean(evidenceProject) && evidenceInputs.isFetching;
   const testRequirements = usesTestSpec && evidenceBaseline && catalogue.data
     ? new Map(traceHardwareRequirements(evidenceBaseline,catalogue.data,"BRINGUP-MATRIX").filter(row=>row.section === "Test Parameters" && !row.missing).map(row=>[row.id,row])) : undefined;
   const testRequirement = testRequirements?.get(values["masterId"] ?? "");
@@ -1349,7 +1350,12 @@ function SharedOperationalWorkspaceContent({
               if (!form) return;
               let evidenceBinding: Record<string,string> = {};
               if (creatingDispatch || editingDispatch || usesTestSpec || pinsMeasurementBaseline) {
-                if (!evidenceBaseline || evidenceInputs.isFetching || evidenceInputs.isError) {
+                if (awaitingEvidenceBaseline) return;
+                if (evidenceInputs.isError) {
+                  setError("Could not load the approved requirements baseline. Try again.");
+                  return;
+                }
+                if (!evidenceBaseline) {
                   setError("An approved requirements baseline is required for this record.");
                   return;
                 }
@@ -1614,7 +1620,7 @@ function SharedOperationalWorkspaceContent({
               <Button type="button" variant="outline" disabled={busy} onClick={() => { if (persistedRecord && recordFile) setNotice(`${persistedRecord.reference} remains a Draft; its original file was not completed.`); setForm(null); }}>
                 Cancel
               </Button>
-              <Button disabled={busy || (recordSmartUpload&&!recordFile) || (Boolean(persistedRecord) && !recordFile&&!reuseRevisionId)}>{busy ? recordFile ? "Saving record & private file…" : "Saving record…" : persistedRecord ? "Retry original file" : reuseRevisionId?'Save record & link revision':recordFile ? "Save record & upload original" : recordSmartUpload?"Choose a source file":"Save record"}</Button>
+              <Button disabled={busy || awaitingEvidenceBaseline || (recordSmartUpload&&!recordFile) || (Boolean(persistedRecord) && !recordFile&&!reuseRevisionId)}>{busy ? recordFile ? "Saving record & private file…" : "Saving record…" : awaitingEvidenceBaseline ? "Loading approved requirements…" : persistedRecord ? "Retry original file" : reuseRevisionId?'Save record & link revision':recordFile ? "Save record & upload original" : recordSmartUpload?"Choose a source file":"Save record"}</Button>
             </div>
           </form>
         </DialogContent>
