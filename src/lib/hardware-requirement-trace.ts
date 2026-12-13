@@ -24,7 +24,7 @@ export async function loadMasterRequirements(): Promise<MasterRequirement[]> {
 export const verificationScopeSection = "Planned verification scope and applicability";
 
 const sections = {
-  HSI: ["Interface baseline", "Protocol and verification", "Microcontroller and storage"],
+  HSI: ["Interface baseline", "Protocol and verification", "Microcontroller and storage", "Power sequencing and current budgets"],
   "BRINGUP-MATRIX": ["Procedure", "EOL Setup", "Test Parameters", "Jig Connection Map", "Firmware and Jig Handoff", verificationScopeSection],
   "STATION-WIRING": ["Station and fixture interconnect", "Instrumentation and protection"],
   "UNIT-EVIDENCE": ["Unit test record", "NCR and retest", "Dispatch sign-off", verificationScopeSection],
@@ -72,6 +72,7 @@ export function matchesLockedDraftLaunch(launch: LockedDraftLaunch, baseline: Pi
 const interfaceTest: readonly Destination[] = [["HSI", 0], ["BRINGUP-MATRIX", 2]];
 const protocolTest: readonly Destination[] = [["HSI", 1], ["BRINGUP-MATRIX", 2]];
 const powerTest: readonly Destination[] = [...interfaceTest, ["BRINGUP-MATRIX", 1], ["STATION-WIRING", 1]];
+const modeCurrentTest: readonly Destination[] = [["HSI", 3], ["BRINGUP-MATRIX", 2], ["BRINGUP-MATRIX", 1], ["STATION-WIRING", 1]];
 const wiring: readonly Destination[] = [...interfaceTest, ["BRINGUP-MATRIX", 3], ["STATION-WIRING", 0]];
 const networkWiring: readonly Destination[] = [...protocolTest, ["BRINGUP-MATRIX", 3], ["STATION-WIRING", 0]];
 const validation: readonly Destination[] = [["BRINGUP-MATRIX", 2], ["UNIT-EVIDENCE", 0]];
@@ -131,8 +132,16 @@ const parameterDestinations: Readonly<Record<string, readonly Destination[] | st
   "INT-0013": [["HSI", 0], ["BRINGUP-MATRIX", 1], ["STATION-WIRING", 0], ["UNIT-EVIDENCE", 0]],
   // Nominal supply is planning context. Execution still requires a reviewed method and recorded readings.
   "INT-0047": [...powerTest, ["UNIT-EVIDENCE", 3]],
-  "INT-0057": protocolTest,
-  "INT-0058": protocolTest,
+  "INT-0050": modeCurrentTest,
+  "INT-0051": modeCurrentTest,
+  "INT-0052": modeCurrentTest,
+  "INT-0053": modeCurrentTest,
+  "INT-0054": modeCurrentTest,
+  "INT-0055": modeCurrentTest,
+  "INT-0056": modeCurrentTest,
+  "INT-0057": [["HSI", 3], ["BRINGUP-MATRIX", 2]],
+  "INT-0058": [["HSI", 3], ["BRINGUP-MATRIX", 2]],
+  "INT-0609": modeCurrentTest,
   "INT-0073": wiring,
   "INT-0116": networkWiring,
   "INT-0117": networkWiring,
