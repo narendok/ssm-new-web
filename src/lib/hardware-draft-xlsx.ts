@@ -36,7 +36,8 @@ type WorkbookControl = {
   logoImage?: string | undefined;
   documentId?: string;
   revision?: string;
-  date?: string;
+  classification?: string | undefined;
+  registration?: { name: string; date: string } | undefined;
 };
 
 function sheetXml(rows: string[][], widths: number[], control: WorkbookControl, filterRange?: string, printAcrossPages = false) {
@@ -54,7 +55,11 @@ function sheetXml(rows: string[][], widths: number[], control: WorkbookControl, 
   const header = `${hasLogo ? "&L&G" : ""}&C&"Arial,Bold"&9${printText(control.title, 70)}\n&"Arial,Regular"${[
     printText(control.company ?? "", 30), printText(control.documentId ?? "", 95), printText(control.revision ?? "", 15),
   ].filter(Boolean).join(" · ")}`;
-  const footer = `&L&"Arial,Regular"&9Draft · Unissued${control.date ? ` · ${printText(control.date, 70)}` : ""}&RPage &P of &N`;
+  const classification = control.classification ? `\n${printText(control.classification, 72)}` : "";
+  const registration = control.registration
+    ? `&C&"Arial,Regular"&9Registered by ${printText(control.registration.name, 44)}\n${printText(control.registration.date, 22)}`
+    : "";
+  const footer = `&L&"Arial,Regular"&9Draft · Unissued${classification}${registration}&R&"Arial,Regular"&9Page &P of &N`;
   return `<worksheet xmlns="${namespace}" xmlns:r="${relationships}"><sheetPr><pageSetUpPr fitToPage="${printAcrossPages ? 0 : 1}"/></sheetPr><cols>${columns}</cols><sheetData>${data}</sheetData>${filterRange ? `<autoFilter ref="${filterRange}"/>` : ""}
     <pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>
     <pageSetup paperSize="9" orientation="landscape" ${printAcrossPages ? `scale="85"` : `fitToWidth="1" fitToHeight="0"`}/>

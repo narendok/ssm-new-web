@@ -192,8 +192,9 @@ export function SharedDocumentVault({
       const bytes = (hsi ? buildHsiDraftWorkbook : buildHardwareDraftWorkbook)(savedDraft, current.title, {
         company: draftBranding.companyName,
         logoImage: draftBranding.logoImage,
+        classification: savedDraft.classification,
         ...(printableDocument ? { documentId: printableDocument.documentId, revision: printableDocument.revision,
-          ...(printableDocument.date ? { date: printableDocument.date } : {}) } : {}),
+          ...(printableDocument.preparedBy ? { registration: { name: printableDocument.preparedBy.name, date: printableDocument.preparedBy.date } } : {}) } : {}),
       });
       const url = URL.createObjectURL(new Blob([Uint8Array.from(bytes).buffer], {
         type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
