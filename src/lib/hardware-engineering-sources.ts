@@ -942,6 +942,10 @@ const verificationOwners: Readonly<Record<string, string>> = {
   shippingConfiguration: "EMF / QA", overrideRemovalEvidence: "EMF / QA",
 };
 
+export function hardwareVerificationOwner(field: string) {
+  return Object.hasOwn(verificationOwners, field) ? verificationOwners[field] : "EHW";
+}
+
 export function annotateHardwareDraftBlockers<T extends {
   sections: { title: string; rows: string[][] }[];
   missingFields: string[];
@@ -954,7 +958,7 @@ export function annotateHardwareDraftBlockers<T extends {
       rows: section.rows.map(row => {
         const [field = "", value = "", source = ""] = row;
         if (!blockers.has(field) || /^INT-\d{4} · /.test(field) || source.startsWith(ownerPrefix) || source.endsWith(" · Release review pending")) return row;
-        const owner = verificationOwners[field] ?? "EHW";
+        const owner = hardwareVerificationOwner(field);
         return [field, value, `${source || "No source provided"} · Owner ${owner} · Release review pending`];
       }),
     })),

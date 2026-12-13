@@ -1,6 +1,6 @@
 import type { PersistedDocumentDraftSnapshot } from "./document-draft";
 import { engineeringValueKey } from "./engineering-value";
-import { stationFixtureTables } from "./hardware-engineering-sources";
+import { hardwareVerificationOwner, stationFixtureTables } from "./hardware-engineering-sources";
 
 const unitReviewOwners: Readonly<Record<string, string>> = {
   serialNumber: "Manufacturing", pcbSerialNumber: "Manufacturing", operator: "Manufacturing",
@@ -26,7 +26,9 @@ const stationReviewOwners: Readonly<Record<string, string>> = {
 
 export function hardwareReviewItem(type: string | undefined, field: string) {
   const owners = type === "UNIT-EVIDENCE" ? unitReviewOwners : type === "STATION-WIRING" ? stationReviewOwners : undefined;
-  const owner = owners?.[field];
+  const owner = type === "HSI" && /^[a-z][A-Za-z0-9]*$/.test(field)
+    ? hardwareVerificationOwner(field)
+    : owners?.[field];
   if (typeof owner !== "string") return field;
   const label = field.replace(/([a-z])([A-Z])/g, (_, first: string, next: string) => `${first} ${next.toLowerCase()}`)
     .replace(/^./, first => first.toUpperCase())
