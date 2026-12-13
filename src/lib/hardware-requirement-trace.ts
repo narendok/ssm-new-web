@@ -85,6 +85,20 @@ const commercialOnly = "Commercial terms and dates belong in the project plan or
 const serviceOnly = "The service, commercial or coordination obligation stays in its operational handoff or approval records.";
 const mappingReview = "Catalogue domain needs a document mapping review.";
 const corridorScopeReview = "Confirm whether corridor deviation is evaluated by the device or by the application before selecting a hardware verification destination.";
+const corridorMasterId = "INT-0626";
+export const corridorEvaluationOptions = ["Device firmware", "Fleet application"] as const;
+export function splitCorridorEvaluation(value: string) {
+  const scope = corridorEvaluationOptions.find(option=>value.startsWith(`${option} | `));
+  return {scope, detail:scope ? value.slice(scope.length + 3) : value};
+}
+
+function lockedCorridorEvaluation(sheet: InputSheet) {
+  const values = sheet.custom_parameters.filter(parameter=>parameter.label.startsWith(`${corridorMasterId} · `) &&
+    sheet.parameter_values[parameter.id]?.required !== false).map(parameter=>
+      splitCorridorEvaluation(sheet.parameter_values[parameter.id]?.finalValue ?? ""));
+  const scope = values[0]?.scope;
+  return scope && values.every(row=>row.scope === scope && row.detail.trim()) ? scope : undefined;
+}
 const exactFields: Record<string, string> = {
   nominalSupplyVoltage: "INT-0047",
   minimumOperatingVoltage: "INT-0048",
@@ -105,7 +119,7 @@ const parameterDestinations: Readonly<Record<string, readonly Destination[] | st
   "INT-0010": [["HSI", 1]],
   "INT-0011": [["HSI", 1]],
   "INT-0013": [["HSI", 0], ["BRINGUP-MATRIX", 1], ["STATION-WIRING", 0], ["UNIT-EVIDENCE", 0]],
-  // Nominal supply belongs in planning context, never in recorded results.
+  // Nominal supply is planning context. Execution still requires a reviewed method and recorded readings.
   "INT-0047": [...powerTest, ["UNIT-EVIDENCE", 3]],
   "INT-0057": protocolTest,
   "INT-0058": protocolTest,
@@ -123,6 +137,17 @@ const parameterDestinations: Readonly<Record<string, readonly Destination[] | st
   "INT-0178": [["HSI",2], ["BRINGUP-MATRIX",2]],
   "INT-0179": [["HSI",2], ["BRINGUP-MATRIX",2]],
   "INT-0180": [["HSI",2], ["BRINGUP-MATRIX",2]],
+  "INT-0186": [["HSI",0], ...validation],
+  "INT-0187": [...protocolTest, ["UNIT-EVIDENCE",0]],
+  "INT-0188": [...protocolTest, ["UNIT-EVIDENCE",0]],
+  "INT-0189": [...protocolTest, ["UNIT-EVIDENCE",0]],
+  "INT-0190": [...protocolTest, ["UNIT-EVIDENCE",0]],
+  "INT-0191": [...protocolTest, ["UNIT-EVIDENCE",0]],
+  "INT-0192": [...protocolTest, ["UNIT-EVIDENCE",0]],
+  "INT-0289": [...validation, ["HSI",1]],
+  "INT-0290": [...validation, ["HSI",1]],
+  "INT-0316": [...verificationScope, ["HSI",1]],
+  "INT-0694": [...powerTest, ["HSI",1]],
   "INT-0219": handoff,
   "INT-0220": handoff,
   "INT-0221": handoff,
@@ -139,9 +164,8 @@ const parameterDestinations: Readonly<Record<string, readonly Destination[] | st
   "INT-0646": telemetryVerification,
   "INT-0657": telemetryVerification,
   "INT-0658": telemetryVerification,
-  "INT-0697": handoff,
-  "INT-0316": [...verificationScope, ["HSI",1]],
   "INT-0698": verificationScope,
+  "INT-0697": handoff,
   "INT-0699": handoff,
   "INT-0700": handoff,
 };
@@ -227,10 +251,14 @@ export function isHardwareRequirementDraft(type: string): type is HardwareDraft 
   return Object.hasOwn(sections, type);
 }
 
-export function hardwareRequirementCoverage(catalogue: readonly MasterRequirement[]) {
+export function hardwareRequirementCoverage(catalogue: readonly MasterRequirement[], sheet?: InputSheet) {
+  const corridorEvaluation = sheet?.status === "Approved" ? lockedCorridorEvaluation(sheet) : undefined;
   return catalogue.map((entry) => {
-    const rule = parameterDestinations[entry.id] ?? (entry.cat === "DVP planning" && entry.id >= "INT-0292" && entry.id <= "INT-0315"
-      ? verificationScope : domainDestinations[entry.cat]);
+    const rule = entry.id === corridorMasterId && corridorEvaluation
+      ? corridorEvaluation === "Device firmware" ? [...telemetryVerification, ["UNIT-EVIDENCE",0] as const]
+        : "Fleet application evaluates the corridor alert. Keep the locked behaviour in application verification."
+      : parameterDestinations[entry.id] ?? (entry.cat === "DVP planning" && entry.id >= "INT-0292" && entry.id <= "INT-0315"
+        ? verificationScope : domainDestinations[entry.cat]);
     return {
       id: entry.id,
       destinations: Array.isArray(rule) ? (rule as readonly Destination[]).map(([template, index]) =>
@@ -243,7 +271,7 @@ export function hardwareRequirementCoverage(catalogue: readonly MasterRequiremen
 export function traceHardwareRequirements(sheet: InputSheet, catalogue: readonly MasterRequirement[], type: HardwareDraft) {
   if (sheet.status !== "Approved" || !sheet.project_record_id) return [];
   const master = new Map(catalogue.map((entry) => [entry.id, entry]));
-  const coverage = new Map(hardwareRequirementCoverage(catalogue).map((row) => [row.id, row.destinations]));
+  const coverage = new Map(hardwareRequirementCoverage(catalogue,sheet).map((row) => [row.id, row.destinations]));
   return sheet.custom_parameters.flatMap((parameter) => {
     const id = parameter.label.match(/^(INT-\d{4}) · /)?.[1];
     const entry = id ? master.get(id) : undefined;
@@ -275,7 +303,7 @@ export function traceHardwareRequirements(sheet: InputSheet, catalogue: readonly
 export function reviewHardwareRequirementCoverage(sheet: InputSheet, catalogue: readonly MasterRequirement[], type: HardwareDraft) {
   if (sheet.status !== "Approved" || !sheet.project_record_id) return [];
   const master = new Map(catalogue.map(entry => [entry.id, entry]));
-  const coverage = new Map(hardwareRequirementCoverage(catalogue).map(row => [row.id, row]));
+  const coverage = new Map(hardwareRequirementCoverage(catalogue,sheet).map(row => [row.id, row]));
   return sheet.custom_parameters.map(parameter => {
     const masterId = parameter.label.match(/^(INT-\d{4}) · /)?.[1];
     const id = masterId ?? parameter.id;
@@ -286,10 +314,11 @@ export function reviewHardwareRequirementCoverage(sheet: InputSheet, catalogue: 
     const excluded = saved?.required === false;
     const reason = saved?.exclusionReason?.trim();
     const lockedValue = saved?.finalValue?.trim();
-    const showScopeValue = mapping?.reason === capabilityOnly || mapping?.reason === applicationOnly;
+    const showScopeValue = id === corridorMasterId || mapping?.reason === capabilityOnly ||
+      mapping?.reason === applicationOnly;
     const disposition = excluded ? reason ? `Not applicable · ${reason}` : "Excluded without a recorded applicability reason"
-      : sections.length ? `${sections.join(", ")}${saved?.finalValue?.trim() ? "" : " · Missing locked value"}`
-      : !masterId ? (saved?.finalValue?.trim() ? `Locked project value: ${saved.finalValue.trim()}` : "Missing locked project value")
+      : sections.length ? `${sections.join(", ")}${lockedValue ? "" : " · Missing locked value"}`
+      : !masterId ? (lockedValue ? `Locked project value: ${lockedValue}` : "Missing locked project value")
       : !mapping ? "Master ID missing from the loaded catalogue"
       : mapping.reason ? `${mapping.reason}${showScopeValue && lockedValue ? ` · Locked scope: ${lockedValue}` : ""}`
       : `Used by ${mapping.destinations.map(({template, section}) => `${template} / ${section}`).join("; ")}`;
@@ -304,7 +333,9 @@ export function reviewHardwareRequirementCoverage(sheet: InputSheet, catalogue: 
       entry?.std && `Catalogue standard ${entry.std}`, saved?.source?.trim(),
     ].filter(Boolean).join(" · ");
     const label = !masterId ? `${parameter.label} · Project requirement ${id}`
-      : draftParameterLabels[masterId] ? `${masterId} · ${draftParameterLabels[masterId]}` : parameter.label;
+      : hardwareDraftParameterLabel(draftParameterLabels[masterId]
+        ? `${masterId} · ${draftParameterLabels[masterId]}`
+        : parameter.label);
     return { id, label, owner, disposition, blocker, provenance, routed: !excluded && sections.length > 0 };
   });
 }
