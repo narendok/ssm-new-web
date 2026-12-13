@@ -4,7 +4,7 @@ import { supportsDraftDocx, type buildDocumentDraft, type PersistedDocumentDraft
 import { analogScalingColumns, analogScalingSection, communicationColumns, communicationSection, connectorPinColumns, connectorPinSection, failSafeColumns, failSafeSection, fixtureRequirementColumns, fixtureRequirementSection, jigCircuitColumns, jigCircuitSection, mcuPinColumns, mcuPinSection, programmingInterfaceColumns, programmingInterfaceSection, stationFixtureTables, stationQualificationColumns, stationQualificationSection } from "./hardware-engineering-sources";
 import { dispatchRestorationColumns, dispatchRestorationSection, unitMeasurementColumns, unitMeasurementSection } from "./hardware-retest-evidence";
 import { hardwareDraftParameterLabel, isHardwareRequirementDraft } from "./hardware-requirement-trace";
-import { hardwareDraftSummary } from "./hardware-draft-summary";
+import { hardwareDraftSummary, hardwareReviewItem } from "./hardware-draft-summary";
 
 const word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -168,7 +168,7 @@ export function buildDraftDocx(
     }),
     ...(draft.missingFields.length ? [
       heading("Outstanding review items"),
-      ...draft.missingFields.map(field => paragraph(field)),
+      ...draft.missingFields.map(field => paragraph(hardwareReviewItem(draft.type, field))),
     ] : []),
     ...(decisions.length ? [heading(hardware ? "Historical review decisions" : "Review and sign-off"),
       ...decisions.map(([label,person]) => paragraph(`${label}: ${person ? `${person.name} · ${person.role} · ${person.status} · ${person.date}` : "Pending"}`))] : []),

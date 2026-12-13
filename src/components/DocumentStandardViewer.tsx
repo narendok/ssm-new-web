@@ -19,7 +19,7 @@ import {
 import { supportsDraftDocx, type buildDocumentDraft, type DraftSource, type PersistedDocumentDraftSnapshot } from "@/lib/document-draft";
 import { NativeAttachmentCard } from "./NativeAttachmentCard";
 import { hardwareDraftParameterLabel, isHardwareRequirementDraft } from "@/lib/hardware-requirement-trace";
-import { hardwareDraftSummary } from "@/lib/hardware-draft-summary";
+import { hardwareDraftSummary, hardwareReviewItem } from "@/lib/hardware-draft-summary";
 
 export type PrintableDocumentProps = {
   documentId: string;
@@ -117,7 +117,7 @@ export function DocumentStandardViewer({
           "",
         ].join("\n")
       ),
-      ...(draft.missingFields.length ? ["### Outstanding review items", ...draft.missingFields.map(field => `- ${cell(field)}`), ""] : []),
+      ...(draft.missingFields.length ? ["### Outstanding review items", ...draft.missingFields.map(field => `- ${cell(hardwareReviewItem(draft.type, field))}`), ""] : []),
       "### Review & Sign-off Ledger",
       `| Role | Name | Status | Date |`,
       `| :--- | :--- | :--- | :--- |`,
@@ -350,7 +350,7 @@ export function DocumentStandardViewer({
               <section aria-label="Outstanding review items" className="mt-5 rounded-lg border border-warning/40 p-3 text-xs">
                 <h3 className="font-semibold text-foreground">Outstanding review items</h3>
                 <ul className="mt-2 list-disc space-y-1 pl-4 text-muted-foreground">
-                  {draft.missingFields.map((field, index) => <li key={`${index}-${field}`} className="break-words">{field}</li>)}
+                  {draft.missingFields.map((field, index) => <li key={`${index}-${field}`} className="break-words">{hardwareReviewItem(draft.type, field)}</li>)}
                 </ul>
               </section>
             )}

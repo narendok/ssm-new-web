@@ -2,6 +2,25 @@ import type { PersistedDocumentDraftSnapshot } from "./document-draft";
 import { engineeringValueKey } from "./engineering-value";
 import { stationFixtureTables } from "./hardware-engineering-sources";
 
+const unitReviewOwners: Readonly<Record<string, string>> = {
+  serialNumber: "Manufacturing", pcbSerialNumber: "Manufacturing", operator: "Manufacturing",
+  testDate: "Manufacturing", testRunReference: "Manufacturing", recordedResults: "Manufacturing / QA",
+  testEvidence: "Manufacturing / QA", rawTestLogs: "Manufacturing", waveformEvidence: "Manufacturing",
+  originalFailedRun: "QA", ncrReference: "QA", rootCause: "QA / Engineering",
+  retestRun: "Manufacturing / QA", reviewEvidence: "QA", shippingConfiguration: "Manufacturing / QA",
+  overrideRemovalEvidence: "Manufacturing / QA", disposition: "QA", dispatchReference: "QA",
+  approvalEvidence: "QA", unitEvidenceReviewNotes: "QA",
+};
+
+export function hardwareReviewItem(type: string | undefined, field: string) {
+  const owner = type === "UNIT-EVIDENCE" && unitReviewOwners[field];
+  if (!owner || typeof owner !== "string") return field;
+  const label = field.replace(/([a-z])([A-Z])/g, (_, first: string, next: string) => `${first} ${next.toLowerCase()}`)
+    .replace(/^./, first => first.toUpperCase())
+    .replace(/^Pcb\b/, "PCB").replace(/^Ncr\b/, "NCR");
+  return `${label} · Review with ${owner}`;
+}
+
 function hsiInterfaceSummary(sections: PersistedDocumentDraftSnapshot["sections"]) {
   const rows = sections.find(section => section.title === "Interface baseline")?.rows ?? [];
   const locked = (id: string, alias: string) => {
