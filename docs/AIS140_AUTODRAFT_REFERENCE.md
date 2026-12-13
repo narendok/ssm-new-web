@@ -2,6 +2,20 @@
 
 The AIS-140 TCU document set is a reference example for hardware, firmware, test, manufacturing and customer-facing deliverables. The Fleet App documents supply a separate example of an existing software product. For each new project, determine applicability from its approved scope, selected requirements, product configuration and reuse decisions. Carry forward source references and revisions with every generated value.
 
+## Tracker scope and acceptance example
+
+Use AIS-140 as the **Hardware + firmware** reference track. Treat the government server as an external interface with its own protocol, owner and acceptance evidence. SixSense Fleet App is a separately controlled product. For a project that will use it, cite the approved app or interface revision and capture the integration requirements and tests. A Fleet App feature change brings its own software requirements and verification into scope. Record projects without Fleet App integration explicitly so the draft review can distinguish excluded deliverables from missing records.
+
+| Acceptance check | Reference observed | What the editable draft should retain |
+| --- | --- | --- |
+| HSI | Separate BOT, TOP and external vehicle connector sections, certification traceability and historical sign-off | Board and connector identity alongside each sourced pin or signal, the applicable variant, evidence revision and review history. An unresolved certification configuration keeps an open review item. |
+| Bring-Up workbook | Procedure, EOL Setup, Test Parameters, Jig Connection Map and Firmware and Jig Handoff, plus a Variant Applicability reference tab | Keep the portal's five operational tabs. Show the locked variant in workbook setup and applicable sources in the related tabs. Distinguish an approved limit, an unfilled measurement and an unsupported variant. |
+| Station and fixture package | EOL facility setup workbook, functional-testing SOP and separate connector workbooks or worksheet configurations | Cite the applicable station, wiring, fixture and connector revisions and keep their identities separate. Include setup, interlocks, instrument and calibration links, and stop/reaction instructions when approved. |
+| Unit test evidence | EOL functional-testing SOP and device bring-up procedure with equipment, stop conditions and run record | Keep DUT identity, test specification and execution revisions, limits and recorded actuals distinct. Cite original log and waveform independently. Preserve original failures, linked retests and the separate dispatch decision. |
+| Fleet App integration | Existing PRD, Software Requirement Sheet, B2B Functional Documentation, and Testing & Verification documents | On a reuse project, cite applicable Fleet App requirement and test revisions and capture tracker-to-app integration acceptance criteria. Generate software change documentation when the approved scope includes a change. |
+
+This comparison used the current audit-ready Word and Excel files. The archived versions, presentation, images and companion datasheet file were outside this comparison. Values in the AIS-140 files are project-specific evidence. Draft generation for another product uses that product's approved baseline and sources.
+
 ## Reference set and portal coverage
 
 | Reference material | Expected draft content | Current portal starting point | Further work to verify or implement |
