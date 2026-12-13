@@ -27,4 +27,6 @@ The AIS-140 TCU document set is a reference example for hardware, firmware, test
 
 ## Verification needed
 
+The approved product variant (`INT-0013`) is now routed to the HSI interface baseline, Bring-Up EOL Setup, Station Wiring interconnect and Unit Evidence test record. The existing draft conflict check keeps competing locked variant values and their sources visible for review. This identifies the applicable product variant in each draft. Selecting variant-specific BOM, pinout, fixture and firmware source rows still requires separate verification.
+
 Use the AIS-140 tracker as a source-backed acceptance example. Compare generated files against the supplied editable documents by section, table and column, including variant applicability, document control, lifecycle handoffs and editable formats. Exercise both a reused Fleet App integration and a project without that integration. Validate role-based access, source and revision links, draft edits, reload, export and release blockers in Shared TEST. The supplied files establish reference content; the individual comparisons and end-to-end checks above remain to be completed.

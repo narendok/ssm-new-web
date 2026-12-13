@@ -687,7 +687,7 @@ test('master catalogue coverage keeps missing locked values visible in draft pro
   assert.deepEqual(mappings.get('INT-0699').map(row => row.section), ['Protocol and verification', 'Firmware and Jig Handoff']);
   assert.deepEqual(mappings.get('INT-0228'), []);
   assert.deepEqual(mappings.get('INT-0009').map(row=>row.section), ['Interface baseline']);
-  assert.deepEqual(mappings.get('INT-0013').map(row=>row.section), ['Interface baseline','EOL Setup']);
+  assert.deepEqual(mappings.get('INT-0013').map(row=>row.section), ['Interface baseline','EOL Setup','Station and fixture interconnect','Unit test record']);
   assert.deepEqual(mappings.get('INT-0367').map(row=>row.section), ['Protocol and verification','Firmware and Jig Handoff']);
   assert.deepEqual(mappings.get('INT-0004'), []);
   const telemetry = {
@@ -750,7 +750,7 @@ test('master catalogue coverage keeps missing locked values visible in draft pro
   const variants={...sheet,custom_parameters:[
     {id:'variant-1',label:'INT-0013 · Variant',lead:'EHW'}, {id:'variant-2',label:'INT-0013 · Variant',lead:'QA'}],
     parameter_values:{'variant-1':{finalValue:'Rev A',source:'SOR A'},'variant-2':{finalValue:'Rev B',source:'SOR B'}}};
-  for(const type of ['HSI','BRINGUP-MATRIX']){
+  for(const type of ['HSI','BRINGUP-MATRIX','STATION-WIRING','UNIT-EVIDENCE']){
     const scoped = traceHardwareRequirements(variants,catalogue,type);
     const generated=mergeHardwareRequirementFields(buildDocumentDraft(type,'TEST',undefined,undefined,type),scoped);
     const rows=generated.sections.flatMap(section=>section.rows).filter(([field])=>field.startsWith('INT-0013'));
