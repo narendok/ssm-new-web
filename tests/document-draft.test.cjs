@@ -244,6 +244,51 @@ test('approved fixture circuit rows reach the Jig Connection Map as separate col
   }
 });
 
+test('Bring-Up uses a reviewed functional criterion without inventing limits or observed results', async () => {
+  const {bindControlledReviewDecisions,reviewTestExecutionPlan,reviewedFunctionalCriteriaSection,approvedTestTolerances}=await import('../src/lib/hardware-engineering-sources.ts');
+  const {buildHardwareDraftWorkbook}=await import('../src/lib/hardware-draft-xlsx.ts');
+  const {unzipSync,strFromU8}=require('fflate');
+  const baseline={id:'sheet',version:45};
+  const trace=[{id:'INT-0626',section:'Test Parameters',value:'Device firmware | Synthetic corridor',owner:'FW',source:'Requirements Rev 1 v45',unit:'Text / Choice'}];
+  const record={id:'spec',reference:'SPEC-TEST',type:'Test specification',status:'approved',fields:{
+    revision:'02',masterId:'INT-0626',requirementSheetId:'sheet',requirementVersion:'45',testId:'ALERT-01',testStage:'Functional checks',
+    netTestPoint:'Synthetic event log',testCondition:'Replay synthetic inside and outside route fixtures',testAcceptanceKind:'Functional observation',
+    testFunctionalCriterion:'Outside-route fixture creates one event; inside-route fixture creates none.',
+  }};
+  const decision={id:'approval',record_id:'spec',outcome:'approved',evidence_revision:'02',decided_at:'2026-12-13T12:00:00Z'};
+  const [reviewed]=bindControlledReviewDecisions([record],[decision]);
+  const plan=reviewTestExecutionPlan([reviewed],baseline,trace);
+  assert.deepEqual(plan.missingFields,[]);
+  assert.deepEqual(plan.functionalRows,[['INT-0626',record.fields.testFunctionalCriterion,'SPEC-TEST · Rev 02 · Record spec · Approval approval · 2026-12-13T12:00:00Z','spec','SPEC-TEST','02']]);
+  assert.deepEqual(approvedTestTolerances([record],baseline,trace).rows,[]);
+  const snapshot={templateType:'BRINGUP-MATRIX',templateVersion:'2026-12-13.5',releaseStatus:'Unissued',sections:[
+    {title:'Test Parameters',rows:[['INT-0626 · Corridor',trace[0].value,trace[0].source]]},
+    {title:plan.title,rows:plan.rows},{title:reviewedFunctionalCriteriaSection,rows:plan.functionalRows},
+  ]};
+  const x=s=>strFromU8(unzipSync(buildHardwareDraftWorkbook(s,'Synthetic'))['xl/worksheets/sheet3.xml']);
+  const sheet=x(snapshot);
+  assert.match(sheet,/Functional pass criterion.*ALERT-01.*Not applicable · functional observation.*Outside-route fixture creates one event.*SPEC-TEST · Rev 02/);
+  assert.match(sheet,/autoFilter ref="A\d+:Q\d+"/);
+  for(const column of ['J','K','L','M','N'])assert.match(sheet,new RegExp(`r="${column}8" t="inlineStr"><is><t xml:space="preserve"></t>`));
+  for(const bad of [{...record,status:'draft'},{...record,fields:{...record.fields,testFunctionalCriterion:'As expected'}},
+     {...record,fields:{...record.fields,minimumTolerance:'0'}},{...record,fields:{...record.fields,requirementVersion:'44'}}]) {
+    const rejected=reviewTestExecutionPlan([bad],baseline,trace);
+    assert.ok(rejected.missingFields.length);
+    assert.deepEqual(rejected.functionalRows,[]);
+  }
+  const collision = x({...snapshot,sections:[...snapshot.sections,{title:'Reviewed test tolerances',rows:[['INT-0626','0 to 1 E','OTHER','E','condition','spec']]}]});
+  assert.match(collision,/Reference only — review conflicting functional criteria or tolerance evidence/);
+  assert.doesNotMatch(collision,/Outside-route fixture creates one event/);
+  const revised={...record,fields:{...record.fields,revision:'03'}};
+  const stale=bindControlledReviewDecisions([revised],[decision]);
+  const held=reviewTestExecutionPlan(stale,baseline,trace);
+  assert.deepEqual(held.functionalRows,[]);
+  assert.match(held.rows[0][2],/SPEC-TEST · Rev 03 · Record spec/);
+  assert.match(held.missingFields[0],/approve the current test specification revision/);
+  const heldSheet=x({...snapshot,sections:[snapshot.sections[0],{title:held.title,rows:held.rows}]});
+  assert.doesNotMatch(heldSheet,/Outside-route fixture creates one event/);
+});
+
 test('fixture maps and safety controls remain bound to the same approved fixture in Word and the five-tab workbook', async () => {
   const { reviewJigCircuits, reviewStationFixtureTables, scopeFixtureRecords } = await import('../src/lib/hardware-engineering-sources.ts');
   const { recordFormSpec, recordFieldValues } = await import('../src/lib/record-form-catalogue.ts');
@@ -379,6 +424,50 @@ test('dispatch uses the terminal approved retest and retains each failure in the
   assert.equal(build(last.id,[retest('FORK','RETEST-1','PASS')]).verifiedFields.has('approvalEvidence'),false);
   assert.equal(build(last.id,[retest('OTHER-UNIT','RETEST-3','PASS','TEST-99')]).verifiedFields.has('approvalEvidence'),false);
   assert.equal(build(last.id,[record('UNLINKED','Inspection',{serialNumber:'TEST-42',result:'FAIL'})]).verifiedFields.has('approvalEvidence'),false);
+  const swapped = {...second,fields:{...second.fields,pcbSerialNumber:'PCB-REPLACEMENT'}};
+  const swappedHistory = buildHardwareRetestHistory([ncr,original,first,swapped,last,dispatch(last.id)],baseline);
+  assert.equal(swappedHistory.verifiedFields.has('approvalEvidence'),false);
+  assert.match(swappedHistory.rows.find(([label,value])=>label.startsWith('Unresolved retest link')&&value.startsWith('RETEST-2'))[1],
+    /Original PCB PCB-42 · Retest PCB PCB-REPLACEMENT/);
+  assert.ok(swappedHistory.evidenceRuns.some(run=>run.id===swapped.id));
+  const functionalOriginal = {...original,fields:{...original.fields,
+    unitMeasurementRows:'SYNTH-01|INT-0626|No alert||FAIL|Log|2026-12-13T06:00:00Z|LOG|SPEC|01'}};
+  const unknownBoard = {...first,fields:{...first.fields,pcbSerialNumber:''}};
+  assert.ok(buildHardwareRetestHistory([ncr,functionalOriginal,unknownBoard],baseline).missingFields.some(f=>/separately approved retest link/.test(f)));
+});
+
+test('dispatch draft retains QA history and withholds sign-off for unverified final functional evidence', async () => {
+  const {applyReviewedDispatchEvidence,buildHardwareRetestHistory,reviewUnitMeasurements}=await import('../src/lib/hardware-retest-evidence.ts');
+  const baseline={id:'sheet',version:45};
+  const run={id:'final-run',reference:'RUN-01',type:'Unit test record',status:'approved',fields:{
+    revision:'01',serialNumber:'U-01',pcbSerialNumber:'PCB-01',result:'PASS',requirementSheetId:'sheet',requirementVersion:'45',
+    unitMeasurementRows:'TEST-1|INT-0626|Alert observed||PASS|Synthetic log|2026-12-13T09:00:00Z|LOG-1|SPEC-1|01',
+  }};
+  const dispatch={id:'dispatch',reference:'SHIP-01',type:'Dispatch sign-off',status:'approved',area:'QA',fields:{
+    revision:'01',serialNumber:'U-01',pcbSerialNumber:'PCB-01',finalTestRun:run.id,finalTestRunRevision:'01',
+    requirementSheetId:'sheet',requirementVersion:'45',shippingConfiguration:'Synthetic shipping configuration',
+    overrideRemovalEvidence:'Restoration checklist A',approvalEvidence:'QA sign-off A',restorationVerified:'yes',
+    dispatchRestorationRows:shippingRestorationExample,
+  }};
+  const history=buildHardwareRetestHistory([run,dispatch],baseline);
+  assert.equal(history.dispatchFinalRunId,run.id);
+  const source='SPEC-1 · Rev 01 · Record spec-id';
+  const plan=[['INT-0626','Observe alert',source,'TEST-1','Functional checks','Event log','Replay route','spec-id']];
+  const criteria=[['INT-0626','Outside route produces an alert',source,'spec-id','SPEC-1','01']];
+  const verified=[{recordId:run.id,documentType:'Unit test evidence',revision:'01',verified:true,name:'run.txt',
+    fileId:'file-01',documentId:'doc-01',checksum:'a'.repeat(64)}];
+  const gate=(result,files)=>applyReviewedDispatchEvidence(history,reviewUnitMeasurements([result],baseline,plan,files,undefined,criteria));
+  assert.equal(gate(run,verified).verifiedFields.get('approvalEvidence')[0].value,'QA sign-off A');
+  const stale={...run,fields:{...run.fields,unitMeasurementRows:run.fields.unitMeasurementRows.replace(/01$/,'02')}};
+  const incomplete={...run,fields:{...run.fields,unitMeasurementRows:run.fields.unitMeasurementRows.replace('|PASS|','|NT|')}};
+  for(const blocked of [gate(run,[]),gate(stale,verified),gate(incomplete,verified)]) {
+    assert.equal(blocked.verifiedFields.has('approvalEvidence'),false);
+    assert.match(blocked.rows.find(([label])=>label.startsWith('Dispatch sign-off · '))[1],/^BLOCKED.*Recorded QA sign-off: SHIP-01.*PASS/);
+    assert.ok(blocked.missingFields.some(field=>field.startsWith('Dispatch sign-off')));
+    assert.equal(history.verifiedFields.get('approvalEvidence')[0].value,'QA sign-off A');
+  }
+  assert.match(gate(run,[]).rows.find(([label])=>label.startsWith('Dispatch sign-off · '))[2],/verify the exact run evidence original.*Owner QA \/ EMF/);
+  assert.match(gate(stale,verified).rows.find(([label])=>label.startsWith('Dispatch sign-off · '))[2],/functional test-specification reference and revision/);
 });
 
 test('Unit Evidence exports the QA dispatch checklist and blocks unclear restoration or a changed final test revision', async () => {
@@ -421,20 +510,29 @@ test('Unit Evidence exports the QA dispatch checklist and blocks unclear restora
   assert.match(buildHardwareRetestHistory([run,unsigned,previous], {id:'sheet-2',version:8}, unsigned.id).rows.at(-1)[1], /awaiting QA approval/);
 });
 
-test('Unit Evidence keeps recorded failures separate and verifies readings against the exact plan and stored run original', async () => {
-  const { reviewUnitMeasurements, isApprovedPassingUnitTest } = await import('../src/lib/hardware-retest-evidence.ts');
+test('Unit Evidence keeps recorded readings and blocks dispatch when they contradict exact approved tolerances', async () => {
+  const { applyReviewedDispatchEvidence, reviewUnitMeasurements, isApprovedPassingUnitTest } = await import('../src/lib/hardware-retest-evidence.ts');
+  const { approvedTestTolerances, reviewTestExecutionPlan } = await import('../src/lib/hardware-engineering-sources.ts');
   const { buildDraftDocx } = await import('../src/lib/document-draft-docx.ts');
   const { unzipSync, strFromU8 } = require('fflate');
   const baseline={id:'sheet',version:6};
-  const plan=[['INT-0047','Summary','SPEC · Rev 02','TEST-1','Rail check','TP9','Reviewed condition','spec']];
+  const trace=[{id:'INT-0047',section:'Test Parameters',value:'24 V',source:'Requirements Rev 1 v6',unit:'V'}];
+  const spec={id:'spec',type:'Test specification',reference:'SPEC',status:'approved',fields:{
+    revision:'02',masterId:'INT-0047',requirementSheetId:'sheet',requirementVersion:'6',testId:'TEST-1',testStage:'Functional checks',
+    netTestPoint:'TP9',testCondition:'Reviewed condition',testAcceptanceKind:'Numerical tolerance',minimumTolerance:'23.9',maximumTolerance:'24.1',toleranceUnit:'V',
+  }};
+  const plan=reviewTestExecutionPlan([spec],baseline,trace).rows;
+  const limits=approvedTestTolerances([spec],baseline,trace).acceptedLimits;
   const run=(id,revision,result,actual)=>({id,reference:id,type:'Unit test record',status:'approved',fields:{
     revision,result,serialNumber:'U-1',pcbSerialNumber:'PCB-1',requirementSheetId:'sheet',requirementVersion:'6',
-    unitMeasurementRows:`TEST-1|INT-0047|${actual}|V|${result}|METER-01|2026-12-12T08:00:00Z|LOG-R${revision}`,
+    unitMeasurementRows:`TEST-1|INT-0047|${actual}|V|${result}|METER-01|2026-12-12T08:00:00Z|LOG-R${revision}|SPEC|02`,
   }});
   const failed=run('RUN-FAIL','01','FAIL','11.2'), retest=run('RUN-PASS','02','PASS','24.1');
   const original=item=>({recordId:item.id,documentId:'doc-'+item.id,fileId:'file-'+item.id,documentType:'Unit test evidence',
     revision:item.fields.revision,checksum:'b'.repeat(64),name:'log.txt',verified:true});
-  const review=reviewUnitMeasurements([failed,retest],baseline,plan,[original(failed),original(retest)]);
+  const evaluate=(runs,locked=baseline,reviewedPlan=plan,files=runs.map(original),tolerances=limits)=>
+    reviewUnitMeasurements(runs,locked,reviewedPlan,files,new Map([['INT-0047','V']]),[],tolerances);
+  const review=evaluate([failed,retest]);
   assert.deepEqual(review.missingFields,[]);
   assert.match(review.sections[0].rows[0].join(' '),/11\.2.*FAIL.*SPEC · Rev 02.*file-RUN-FAIL|11\.2.*FAIL.*file-RUN-FAIL.*SPEC · Rev 02/);
   assert.match(review.sections[1].rows[0].join(' '),/24\.1.*PASS/);
@@ -443,19 +541,64 @@ test('Unit Evidence keeps recorded failures separate and verifies readings again
     {companyName:'TEST',techCenter:'',plantLocation:'',confidentialityNotice:'',complianceFooter:''}))['word/document.xml']);
   assert.equal((xml.match(/<w:tbl>/g)??[]).length,2);
   assert.match(xml,/RUN-FAIL.*11\.2.*FAIL.*file-RUN-FAIL.*RUN-PASS.*24\.1.*PASS.*file-RUN-PASS/);
-  const stale=reviewUnitMeasurements([failed],{...baseline,version:7},plan,[{...original(failed),revision:'02'}]);
+  const stale=evaluate([failed],{...baseline,version:7},plan,[{...original(failed),revision:'02'}]);
   assert.match(stale.missingFields[0],/current approved requirements baseline.*verify the exact run evidence original/);
   assert.match(stale.sections[0].rows[0][1],/Recorded FAIL · 11\.2/);
   const contradictory={...failed,fields:{...failed.fields,result:'PASS'}};
   assert.equal(isApprovedPassingUnitTest(contradictory),false);
-  assert.match(reviewUnitMeasurements([contradictory],baseline,plan,[original(failed)]).missingFields[0],/reconcile failed reading/);
-  const unresolved=reviewUnitMeasurements([retest],baseline,[],[original(retest)]);
+  assert.match(evaluate([contradictory]).missingFields[0],/reconcile failed reading/);
+  const unresolved=evaluate([retest],baseline,[]);
   assert.match(unresolved.missingFields[0],/exact reviewed test specification/);
-  const units=new Map([['INT-0047','V']]);
   const wrongUnit={...retest,fields:{...retest.fields,unitMeasurementRows:retest.fields.unitMeasurementRows.replace('|V|','|mA|')}};
-  assert.match(reviewUnitMeasurements([wrongUnit],baseline,plan,[original(retest)],units).missingFields[0],/recorded unit mA with locked unit V/);
+  assert.match(evaluate([wrongUnit]).missingFields[0],/recorded unit mA with locked unit V/);
   const scaled={...retest,fields:{...retest.fields,unitMeasurementRows:retest.fields.unitMeasurementRows.replace('24.1|V|','24100|mV|')}};
-  assert.deepEqual(reviewUnitMeasurements([scaled],baseline,plan,[original(retest)],units).missingFields,[]);
+  assert.deepEqual(evaluate([scaled]).missingFields,[]);
+  const outside={...scaled,fields:{...scaled.fields,unitMeasurementRows:scaled.fields.unitMeasurementRows.replace('24100|','24100.00000000001|')}};
+  const held=evaluate([outside]);
+  assert.match(held.sections[0].rows[0][1],/Recorded PASS.*Approved tolerance: 23.9 to 24.1 V · Calculated FAIL/);
+  assert.match(held.dispatchBlockers.get(retest.id)[0],/reconcile recorded PASS with FAIL/);
+  const history={dispatchFinalRunId:retest.id,verifiedFields:new Map([['approvalEvidence',[]]]),missingFields:[],rows:[['Dispatch sign-off · TEST','Reviewed sign-off','QA']]};
+  assert.match(applyReviewedDispatchEvidence(history,held).rows[0][1],/^BLOCKED.*Recorded QA sign-off/);
+  assert.equal(applyReviewedDispatchEvidence(history,evaluate([scaled])),history);
+  const staleSpec={...retest,fields:{...retest.fields,unitMeasurementRows:retest.fields.unitMeasurementRows.replace(/02$/,'01')}};
+  const legacy={...retest,fields:{...retest.fields,unitMeasurementRows:retest.fields.unitMeasurementRows.replace(/\|SPEC\|02$/,'')}};
+  for(const item of [staleSpec,legacy]){
+    const unbound=evaluate([item]);
+    assert.match(unbound.sections[0].rows[0][1],/Recorded PASS.*recorded numerical test-specification reference and revision/);
+    assert.doesNotMatch(unbound.sections[0].rows[0][1],/Calculated/);
+  }
+  assert.match(evaluate([retest],baseline,plan,[original(retest)],[]).dispatchBlockers.get(retest.id)[0],/approved tolerance/);
+});
+
+test('Unit Evidence preserves a functional result and only links the exact specification revision used', async () => {
+  const {reviewUnitMeasurements}=await import('../src/lib/hardware-retest-evidence.ts');
+  const {buildDraftDocx}=await import('../src/lib/document-draft-docx.ts');
+  const {unzipSync,strFromU8}=require('fflate');
+  const run={id:'failed',reference:'FAIL-01',type:'Unit test record',status:'approved',fields:{
+    revision:'01',result:'FAIL',serialNumber:'U-01',pcbSerialNumber:'PCB-01',requirementSheetId:'sheet',requirementVersion:'45',
+    unitMeasurementRows:'SYNTH-01|INT-0626|No alert recorded; device stayed online||FAIL|Synthetic event log|2026-12-13T06:00:00Z|LOG-01|SPEC-01|02',
+  }};
+  const baseline={id:'sheet',version:45};
+  const source='SPEC-01 · Rev 02 · Record exact-spec';
+  const plan=[['INT-0626','Check alert',source,'SYNTH-01','Functional checks','Event log','Replay route','exact-spec']];
+  const criteria=[['INT-0626','Outside-route fixture creates an alert',source,'exact-spec','SPEC-01','02']];
+  const originals=[{recordId:run.id,documentType:'Unit test evidence',revision:'01',verified:true,name:'run.txt',
+    fileId:'file-01',documentId:'doc-01',checksum:'a'.repeat(64)}];
+  const evaluate=(record,criterion=criteria)=>reviewUnitMeasurements([record],baseline,plan,originals,undefined,criterion);
+  const result=evaluate(run);
+  assert.deepEqual(result.missingFields,[]);
+  assert.match(result.sections[0].rows[0][1],/Recorded FAIL.*No alert recorded.*Approved pass criterion: Outside-route/);
+  assert.match(result.sections[0].rows[0][7],/No alert recorded; device stayed online/);
+  assert.equal(result.sections[0].rows[0][8],'');
+  const draft=restoreDocumentDraftSnapshot({templateType:'UNIT-EVIDENCE',templateVersion:'2026-12-13.2',releaseStatus:'Unissued',sections:result.sections,missingFields:[]});
+  const word=strFromU8(unzipSync(buildDraftDocx({documentId:'TEST',title:'Functional evidence',revision:'01'},draft,
+    {companyName:'TEST',techCenter:'',plantLocation:'',confidentialityNotice:'',complianceFooter:''}))['word/document.xml']);
+  assert.match(word,/No alert recorded.*FAIL.*Recorded specification SPEC-01 · Rev 02.*Approved pass criterion: Outside-route/);
+  const stale=evaluate({...run,fields:{...run.fields,unitMeasurementRows:run.fields.unitMeasurementRows.replace(/02$/,'01')}});
+  assert.match(stale.missingFields.join(' '),/functional test-specification reference and revision/);
+  assert.match(stale.sections[0].rows[0][1],/Recorded FAIL.*Recorded specification SPEC-01 · Rev 01/);
+  assert.doesNotMatch(stale.sections[0].rows[0].join(' '),/Approved pass criterion/);
+  assert.match(evaluate(run,[]).missingFields.join(' '),/match the recorded functional/);
 });
 
 test('Unit Evidence preserves EOL identity and the exact approved station revision without inferring an execution profile', async () => {
@@ -643,28 +786,28 @@ test('hardware setup and handoff read approved records, and calibration must cov
 });
 
 test('Vault station drafts require the current visible approval decision', async () => {
-  const { bindStationReviewDecisions, mergeApprovedEngineeringSources } = await import('../src/lib/hardware-engineering-sources.ts');
+  const { bindControlledReviewDecisions, mergeApprovedEngineeringSources } = await import('../src/lib/hardware-engineering-sources.ts');
   const fixture = {id:'fixture',reference:'FIX-01',type:'Fixture wiring',status:'approved',fields:{revision:'01',fixtureInstrumentIds:'METER-01'}};
   const cal = {id:'cal',reference:'CAL-01',type:'Station calibration review',status:'approved',area:'QA',fields:{
     revision:'02',fixtureReference:fixture.id,fixtureRevision:'01',calibrationValidFrom:'2026-12-11',calibrationValidThrough:'2026-12-20',
-    calibrationEvidence:'QA calibration reference',calibrationInstrumentIds:'METER-01',stationReviewDecision:'Untrusted record field',
+    calibrationEvidence:'QA calibration reference',calibrationInstrumentIds:'METER-01',controlledReviewDecision:'Untrusted record field',
   }};
   const qual = {...cal,id:'q',type:'Station qualification review'};
   const approved = {id:'approval-current',record_id:'cal',evidence_revision:'02',outcome:'approved',decided_at:'2026-12-12T02:00:00Z'};
   const earlier = {...approved,evidence_revision:'01'};
   const refused = {...approved,id:'refused',outcome:'rejected',decided_at:'2026-12-12T03:00:00Z'};
-  const [confirmed,unconfirmed] = bindStationReviewDecisions([cal,qual],[approved]);
-  assert.match(confirmed.fields.stationReviewDecision,/Approval approval-current/);
+  const [confirmed,unconfirmed] = bindControlledReviewDecisions([cal,qual],[approved]);
+  assert.match(confirmed.fields.controlledReviewDecision,/Approval approval-current/);
   assert.equal(unconfirmed.status,'in_review');
   for (const decisions of [[earlier],[approved,refused],[{...approved,decided_at:null}],[{...approved,record_id:'other'}]]) {
-    const records = bindStationReviewDecisions([fixture,cal],decisions);
+    const records = bindControlledReviewDecisions([fixture,cal],decisions);
     const doc = mergeApprovedEngineeringSources(buildDocumentDraft('Fixture','TEST',undefined,undefined,'STATION-WIRING'),records,'2026-12-13');
     const row = doc.sections.flatMap(section=>section.rows).find(([field])=>field==='calibrationEvidence');
     assert.match(row[1],/^BLOCKED/);
     assert.match(row[2],/No visible current approval for CAL-01 · Rev 02 · Record cal/);
     assert.doesNotMatch(JSON.stringify(doc), /Untrusted record field/);
   }
-  assert.equal(bindStationReviewDecisions([{...cal,status:'draft'}],[approved])[0].status,'draft');
+  assert.equal(bindControlledReviewDecisions([{...cal,status:'draft'}],[approved])[0].status,'draft');
 });
 
 test('station qualification exports the approved setup and preserves failed challenge evidence as a blocker', async () => {

@@ -1,13 +1,15 @@
 import type { AnalysisRecord } from "./project-analysis-data";
 import type { InputSheet } from "./project-inputs";
 import { engineeringOriginalTypes, firmwareReleaseTypes, isUnitTestEvidenceRecord, type EngineeringOriginal } from "./engineering-originals";
-import { engineeringValueKey } from "./engineering-value";
+import { compareEngineeringReadings, engineeringValueKey } from "./engineering-value";
+import type { ReviewedFunctionalCriterion, ReviewedNumericalLimit } from "./hardware-engineering-sources";
 
 const allowedResults = new Set(["PASS", "FAIL", "BLOCKED", "NT", "NA"]);
 const approvedStatuses = new Set(["approved", "released", "frozen"]);
 
 function recordedUnitMeasurementCells(raw: string | undefined) {
-  return (raw ?? "").split(/;|\r?\n/).filter(line=>line.trim()).map(line=>line.split("|").map(value=>value.trim()));
+  return (raw ?? "").split(/\r?\n|;(?=\s*[\w.-]+\s*\|\s*INT-\d{4}\s*\|)/i)
+    .filter(line=>line.trim()).map(line=>line.split("|").map(value=>value.trim()));
 }
 
 function hasRecordedUnitFailure(fields: Record<string,unknown>) {
@@ -86,6 +88,7 @@ export function buildHardwareRetestHistory(relatedRecords: readonly AnalysisReco
   const verifiedFields = new Map<string, { value: string; source: string }[]>();
   const evidenceRuns = new Map<string, AnalysisRecord>();
   let restoration: ReturnType<typeof reviewDispatchRestoration> | undefined;
+  let dispatchFinalRunId: string | undefined;
   const addressedFailures = new Set<string>();
   const supersededRetests = new Set<string>();
   const terminalRetestsBySerial = new Map<string, Set<string>>();
@@ -147,15 +150,22 @@ export function buildHardwareRetestHistory(relatedRecords: readonly AnalysisReco
     });
     const legacy = resolve(ncr.fields["retestRun"]);
     if (!original || result(original) !== "FAIL" || !serial) return { ordered: [], unresolved: attempts };
+    const originalPcb = original.fields["pcbSerialNumber"]?.trim();
+    const samePcb = (run: AnalysisRecord) => {
+      const pcb = run.fields["pcbSerialNumber"]?.trim();
+      const hasRevisionBoundMeasurements = [original,run].some(item=>recordedUnitMeasurementCells(item.fields["unitMeasurementRows"]).some(row=>row.length === 10));
+      return originalPcb && pcb ? originalPcb === pcb : !hasRevisionBoundMeasurements;
+    };
     if (!attempts.length) {
       const declaredLink = legacy && ["ncrReference","originalFailedRun","previousTestRun"].some(field => legacy.fields[field]?.trim());
-      return { ordered:legacy && !declaredLink ? [legacy] : [], unresolved:legacy && declaredLink ? [legacy] : [] };
+      const linked = legacy && !declaredLink && samePcb(legacy);
+      return { ordered:linked ? [legacy] : [], unresolved:legacy && !linked ? [legacy] : [] };
     }
     const byPrevious = new Map<string, AnalysisRecord[]>();
     for (const run of attempts) {
       const previous = resolve(run.fields["previousTestRun"]);
       if (run.id === original.id || resolve(run.fields["originalFailedRun"])?.id !== original.id ||
-        run.fields["serialNumber"]?.trim() !== serial || !previous || !result(run)) continue;
+        run.fields["serialNumber"]?.trim() !== serial || !samePcb(run) || !previous || !result(run)) continue;
       byPrevious.set(previous.id, [...(byPrevious.get(previous.id) ?? []), run]);
     }
     const seen = new Set([original.id]);
@@ -201,7 +211,12 @@ export function buildHardwareRetestHistory(relatedRecords: readonly AnalysisReco
       }
     }
     for (const run of sequence.unresolved) {
-      rows.push([`Unresolved retest link · ${ncr.reference}`, `${run.reference} · ${result(run) ?? "Result unresolved"} · Confirm run sequence`, `${cite(run)} · Owner QA · Release review pending`]);
+      if (serial && run.fields["serialNumber"]?.trim() === serial) evidenceRuns.set(run.id, run);
+      const originalBoard = original?.fields["pcbSerialNumber"]?.trim();
+      const retestBoard = run.fields["pcbSerialNumber"]?.trim();
+      const boardEvidence = serial && run.fields["serialNumber"]?.trim() === serial && (originalBoard || retestBoard)
+        ? ` · Original PCB ${originalBoard || "not recorded"} · Retest PCB ${retestBoard || "not recorded"}` : "";
+      rows.push([`Unresolved retest link · ${ncr.reference}`, `${run.reference} · ${result(run) ?? "Result unresolved"} · Confirm run order and PCB identity${boardEvidence}`, `${cite(run)} · Owner QA · Release review pending`]);
     }
     if (original && result(original) === "FAIL" && retest && original.id !== retest.id &&
       serial && serial === retest.fields["serialNumber"]?.trim() && retestResult && rootCause && !sequence.unresolved.length) {
@@ -220,7 +235,7 @@ export function buildHardwareRetestHistory(relatedRecords: readonly AnalysisReco
       if (retestResult !== "PASS" || hasRecordedUnitFailure(retest.fields)) missingFields.push(`${ncr.reference} · passing retest or reviewed disposition`);
     } else {
       missingFields.push(`${ncr.reference} · separately approved retest link`);
-      rows.push([`Linked retest · ${ncr.reference}`, "BLOCKED — confirm run order, unit serial, result and NCR root cause", `${cite(ncr)} · Owner QA · Release review pending`]);
+      rows.push([`Linked retest · ${ncr.reference}`, "BLOCKED — confirm run order, unit and PCB identity, result and NCR root cause", `${cite(ncr)} · Owner QA · Release review pending`]);
     }
   }
   if (dispatchRecords.length === 1) {
@@ -255,6 +270,7 @@ export function buildHardwareRetestHistory(relatedRecords: readonly AnalysisReco
       capture("overrideRemovalEvidence", removal, dispatch);
       capture("approvalEvidence", signOff, dispatch);
       capture("disposition", "QA verified shipping restoration", dispatch);
+      dispatchFinalRunId = finalRun.id;
       evidenceRuns.set(finalRun.id, finalRun);
       if (!selectedRun) {
         verifiedFields.delete("serialNumber");
@@ -272,7 +288,7 @@ export function buildHardwareRetestHistory(relatedRecords: readonly AnalysisReco
     missingFields.push("Dispatch sign-off · confirm current approved requirements baseline");
     rows.push(...unitDispatch.map(dispatch => ["Dispatch sign-off baseline", "BLOCKED — the reviewed dispatch record references a different requirements baseline", `${cite(dispatch)} · Owner QA · Release review pending`]));
   }
-  return { title: "NCR evidence and retest history", rows, missingFields, verifiedFields, evidenceRuns: [...evidenceRuns.values()], restoration };
+  return { title: "NCR evidence and retest history", rows, missingFields, verifiedFields, evidenceRuns: [...evidenceRuns.values()], restoration, dispatchFinalRunId };
 }
 
 export function reviewUnitTestOriginals(runs: readonly AnalysisRecord[], originals: readonly EngineeringOriginal[]) {
@@ -422,12 +438,12 @@ export function reviewUnitExecutionContext(runs: readonly AnalysisRecord[], reco
     const testDay = hasZonedTimestamp(testTime)
       ? new Date(testTime).toISOString().slice(0,10) : "";
     const from = calibrationFields?.["calibrationValidFrom"]?.trim() ?? "", through = calibrationFields?.["calibrationValidThrough"]?.trim() ?? "";
-    const readings = recordedUnitMeasurementCells(f["unitMeasurementRows"]);
+    const readings = recordedUnitMeasurementCells(f["unitMeasurementRows"]).filter(row=>row.length !== 10 || row[3]);
     const instruments = new Set(readings.map(row=>row[5]).filter(Boolean));
     const readingDays = readings.map(row=>row[6] && hasZonedTimestamp(row[6]) ? new Date(row[6]).toISOString().slice(0,10) : "");
     const covered = new Set((calibrationFields?.["calibrationInstrumentIds"] ?? "").split(/[;,\n]/).map(value=>value.trim()).filter(Boolean));
     const calibrationEvidence = [fixture ? cite(fixture) : [f["testedFixture"],f["testedFixtureRevision"]].filter(Boolean).join(" · Rev "),
-      calibration ? [cite(calibration),calibration.fields["stationReviewDecision"]].filter(Boolean).join(" · ")
+      calibration ? [cite(calibration),calibration.fields["controlledReviewDecision"]].filter(Boolean).join(" · ")
         : [f["testedCalibration"],f["testedCalibrationRevision"]].filter(Boolean).join(" · Rev "),testDay && `Run date ${testDay} UTC`,
       from && through && `Calibration window ${from} to ${through} UTC`,instruments.size ? `Instruments ${[...instruments].join(", ")}` : ""].filter(Boolean);
     if (fixture && calibration && calibration.area?.toUpperCase() === "QA" && calibrationFields &&
@@ -448,19 +464,30 @@ export function reviewUnitMeasurements(
   approvedPlanRows: readonly string[][],
   originals: readonly EngineeringOriginal[],
   lockedUnits?: ReadonlyMap<string,string>,
+  functionalCriteria: readonly ReviewedFunctionalCriterion[] = [],
+  numericalLimits: readonly ReviewedNumericalLimit[] = [],
 ) {
   const planByMaster = new Map(approvedPlanRows.filter(row=>row.length === 8).map(row=>[row[0],row]));
+  const planIssues = new Map(approvedPlanRows.filter(row=>row[1]?.startsWith("BLOCKED — ")).map(row=>[row[0],row]));
+  const functionalByMaster = new Map(functionalCriteria.map(row=>[row[0],row]));
+  const limitsByMaster = new Map(numericalLimits.map(limit=>[limit.masterId,limit]));
   const sections: {title:string;rows:string[][]}[] = [];
   const missingFields: string[] = [];
+  const dispatchBlockers = new Map<string,string[]>();
   for (const run of runs) {
     const fields = run.fields, revision = fields["revision"]?.trim();
     const cite = `${run.reference} · Rev ${revision} · Record ${run.id}`;
     const rows: string[][] = [];
     const title = `${unitMeasurementSection} · ${run.reference}`;
     const report = (reason:string, item:string) => missingFields.push(`${run.reference} · ${item} · ${reason}`);
+    const holdDispatch = (test: string, reasons: string[]) => {
+      const held = dispatchBlockers.get(run.id) ?? [];
+      dispatchBlockers.set(run.id,[...held,`${test} · ${reasons.join("; ")}`]);
+    };
     const raw = fields["unitMeasurementRows"]?.trim();
     if (!raw) {
       report("capture the instrument records or applicable evidence disposition", "measurements");
+      holdDispatch("Measurements",["capture the final run’s itemized readings and observations"]);
       sections.push({title,rows:[["Instrument measurements","TBD — no itemized readings captured",`${cite} · Owner EMF / QA · Release review pending`]]});
       continue;
     }
@@ -473,13 +500,17 @@ export function reviewUnitMeasurements(
     const testCounts = new Map<string,number>();
     for (const [testId] of lines) if (testId) testCounts.set(testId.toUpperCase(),(testCounts.get(testId.toUpperCase()) ?? 0)+1);
     for (const [index, cells] of lines.entries()) {
-      const [testId,master,actual,measurementUnit,result,instrument,timestamp,evidence] = cells;
+      const [testId,master,actual,measurementUnit,result,instrument,timestamp,evidence,usedSpec,usedRevision] = cells;
       const hasValue = (value: string | undefined) => Boolean(value && !/^(?:TBD|unknown|pending|N\/A)(?:\s*:|$)/i.test(value));
       const validTime = timestamp && hasZonedTimestamp(timestamp);
-      if (cells.length !== 8 || !testId || !master || !/^INT-\d{4}$/.test(master) || !result || !allowedResults.has(result) ||
-        ((result === "PASS" || result === "FAIL") && ![actual,measurementUnit,instrument].every(hasValue)) || !validTime || !hasValue(evidence)) {
+      const functional = master ? functionalByMaster.get(master) : undefined;
+      const capturesFunctional = Boolean(functional || cells.length === 10 && !measurementUnit);
+      const observed = result === "PASS" || result === "FAIL";
+      if ((cells.length !== 8 && cells.length !== 10) || !testId || !master || !/^INT-\d{4}$/.test(master) || !result || !allowedResults.has(result) ||
+        (observed && ![actual,instrument].every(hasValue)) || (observed && !capturesFunctional && !hasValue(measurementUnit)) || !validTime || !hasValue(evidence)) {
         const item = `row ${index+1}`;
         report("confirm the recorded measurement format and evidence",item);
+        holdDispatch(testId || item,["confirm the recorded measurement or observation and evidence"]);
         rows.push([item,`BLOCKED — incomplete instrument row: ${cells.join(" | ")}`,`${cite} · Owner EMF / QA · Release review pending`]);
         continue;
       }
@@ -490,30 +521,71 @@ export function reviewUnitMeasurements(
       };
       const dimension = expectedUnit && knownDimension(expectedUnit);
       const unitDiffers = Boolean(measurementUnit && dimension && knownDimension(measurementUnit) !== dimension);
+      const plan = planByMaster.get(master);
+      const planIssue = planIssues.get(master);
+      const exactFunctional = capturesFunctional && functional && plan?.[3] === testId && plan[7] === functional[3] &&
+        (usedSpec === functional[3] || usedSpec === functional[4]) && usedRevision === functional[5];
+      const limit = capturesFunctional ? undefined : limitsByMaster.get(master);
+      const boundLimit = baselineMatches && limit && plan?.[3] === testId && plan[7] === limit.recordId && plan[6] === limit.condition &&
+        (usedSpec === limit.recordId || usedSpec === limit.reference) && usedRevision === limit.revision ? limit : undefined;
+      const low = boundLimit && observed ? compareEngineeringReadings(actual ?? "",measurementUnit ?? "",boundLimit.min,boundLimit.unit) : undefined;
+      const high = boundLimit && observed ? compareEngineeringReadings(actual ?? "",measurementUnit ?? "",boundLimit.max,boundLimit.unit) : undefined;
+      const derivedResult = low !== undefined && high !== undefined ? low >= 0 && high <= 0 ? "PASS" : "FAIL" : undefined;
       const issue = [
         ...(!unit || !pcb ? ["confirm unit and PCB serials"] : []),
         ...(!baselineMatches ? ["confirm this run against the current approved requirements baseline"] : []),
-        ...(planByMaster.get(master)?.[3] !== testId ? ["confirm an exact reviewed test specification"] : []),
-        ...(unitDiffers ? [`reconcile recorded unit ${measurementUnit} with locked unit ${expectedUnit}`] : []),
+        ...(plan?.[3] !== testId ? [planIssue?.[1]?.slice("BLOCKED — ".length) || "confirm an exact reviewed test specification"] : []),
+        ...(capturesFunctional && !exactFunctional ? ["match the recorded functional test-specification reference and revision to the approved criterion"] : []),
+        ...(capturesFunctional && measurementUnit ? ["confirm the functional observation without a numerical unit"] : []),
+        ...(!capturesFunctional && unitDiffers ? [`reconcile recorded unit ${measurementUnit} with locked unit ${expectedUnit}`] : []),
+        ...(!capturesFunctional && !boundLimit ? ["match the recorded numerical test-specification reference and revision to the approved tolerance"] : []),
+        ...(boundLimit && observed && !derivedResult ? ["confirm a comparable numerical reading and unit"] : []),
+        ...(derivedResult && result !== derivedResult ? [`reconcile recorded ${result} with ${derivedResult} against the approved tolerance`] : []),
         ...(!original ? ["verify the exact run evidence original"] : []),
         ...(testCounts.get(testId.toUpperCase()) !== 1 ? ["resolve repeated test ID on this run"] : []),
         ...(result === "FAIL" && (fields["result"] || fields["testResult"])?.trim().toUpperCase() === "PASS" ? ["reconcile failed reading with the recorded run disposition"] : []),
       ];
       const disposition = issue.length ? `Evidence review pending · ${issue.join("; ")}` : "Reviewed run, test specification and original linked";
       if (issue.length) report(disposition,`${testId} row ${index+1}`);
-      const plan = planByMaster.get(master);
-      const provenance = [original || cite, ...(baselineMatches && plan?.[3] === testId ? [plan[2]] : []),
+      if (issue.length || result !== "PASS") {
+        holdDispatch(testId,[...issue,...(result === "PASS" ? [] : [`recorded result is ${result}`])]);
+      }
+      const approvedCriterion = baselineMatches && exactFunctional ? `Approved pass criterion: ${functional[1]}` : "";
+      const toleranceCheck = boundLimit ? `Approved tolerance: ${boundLimit.min} to ${boundLimit.max} ${boundLimit.unit}${derivedResult ? ` · Calculated ${derivedResult}` : ""}` : "";
+      const specificationUsed = `Recorded specification ${usedSpec || "not recorded"} · Rev ${usedRevision || "not recorded"}`;
+      const provenance = [original || cite, ...(baselineMatches && exactFunctional ? [plan?.[2]] : []),boundLimit?.provenance,
+        planIssue?.[2],
         issue.length ? "Owner EMF / QA · Release review pending" : ""].filter(Boolean).join(" · ");
       rows.push([`${testId} · ${master} · row ${index+1}`,
-        [`Recorded ${result}`,actual,measurementUnit,instrument,timestamp,disposition].filter(Boolean).join(" · "),provenance,
+        [`Recorded ${result}`,actual,measurementUnit,instrument,timestamp,specificationUsed,approvedCriterion,toleranceCheck,disposition].filter(Boolean).join(" · "),provenance,
         `${run.reference} · ${unit || "Unit pending"}`,pcb || "PCB pending",testId,master,actual ?? "",measurementUnit ?? "",result,instrument ?? "",timestamp,
-        `${evidence} · ${disposition}`]);
+        [evidence,specificationUsed,approvedCriterion,toleranceCheck,disposition].filter(Boolean).join(" · ")]);
     }
     sections.push({title,rows});
   }
-  return {sections,missingFields};
+  return {sections,missingFields,dispatchBlockers};
 }
 
+export function applyReviewedDispatchEvidence(
+  history: ReturnType<typeof buildHardwareRetestHistory>,
+  measurements: ReturnType<typeof reviewUnitMeasurements> | undefined,
+) {
+  const finalRun = history.dispatchFinalRunId;
+  const blockers = finalRun ? measurements?.dispatchBlockers.get(finalRun) : undefined;
+  if (!blockers?.length) return history;
+  const verifiedFields = new Map(history.verifiedFields);
+  for (const field of ["dispatchReference","approvalEvidence","disposition"]) verifiedFields.delete(field);
+  const reason = "Confirm the final passing test results against the exact approved specification and verified original";
+  return {
+    ...history,
+    verifiedFields,
+    missingFields:[...history.missingFields,`Dispatch sign-off · ${reason}`],
+    rows:history.rows.map(([label,value,source])=>label?.startsWith("Dispatch sign-off · ") && !value?.startsWith("BLOCKED")
+      ? [label,`BLOCKED — ${reason} · Recorded QA sign-off: ${value}`,
+        [source,...blockers,"Owner QA / EMF · Release review pending"].filter(Boolean).join(" · ")]
+      : [label!,value!,source!]),
+  };
+}
 export function mergeHardwareRetestHistory<T extends {
   sections: { title: string; rows: string[][] }[];
   missingFields: string[];

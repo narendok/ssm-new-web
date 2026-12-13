@@ -30,8 +30,8 @@ import { hardwareAttachmentForRecordType } from "@/lib/record-form-catalogue";
 import { buildDocumentDraft, DOCUMENT_FORMATS, draftType, restoreDocumentDraftSnapshot } from "@/lib/document-draft";
 import { getProjectInputs } from "@/lib/project-inputs.functions";
 import { getVerifiedProjectPcbRevisions } from "@/lib/lifecycle-workspace.functions";
-import { buildHardwareRetestHistory, mergeHardwareRetestHistory, reviewUnitExecutionContext, reviewUnitMeasurements, reviewUnitRunTraceability, reviewUnitTestOriginals } from "@/lib/hardware-retest-evidence";
-import { annotateHardwareDraftBlockers, applyHardwareOwnerInputs, approvedTestTolerances, bindStationReviewDecisions, blockedTestRequirements, editableHardwareDraftFields, engineeringOriginalRecordIds, hsiDesignSourceOptions, mergeApprovedEngineeringSources, readHardwareOwnerInputs, reviewBringUpSteps, reviewHsiDesignTables, reviewJigCircuits, reviewMcuPinout, reviewStationFixtureTables, reviewTestExecutionPlan, reviewWiredSourceValues, scopeEngineeringVariants, scopeFixtureRecords, scopeHsiDesignRecords, type HardwareOwnerInput, type HsiDesignSourceSelections } from "@/lib/hardware-engineering-sources";
+import { applyReviewedDispatchEvidence, buildHardwareRetestHistory, mergeHardwareRetestHistory, reviewUnitExecutionContext, reviewUnitMeasurements, reviewUnitRunTraceability, reviewUnitTestOriginals } from "@/lib/hardware-retest-evidence";
+import { annotateHardwareDraftBlockers, applyHardwareOwnerInputs, approvedTestTolerances, bindControlledReviewDecisions, blockedTestRequirements, editableHardwareDraftFields, engineeringOriginalRecordIds, hsiDesignSourceOptions, mergeApprovedEngineeringSources, readHardwareOwnerInputs, reviewBringUpSteps, reviewHsiDesignTables, reviewJigCircuits, reviewMcuPinout, reviewStationFixtureTables, reviewTestExecutionPlan, reviewedFunctionalCriteriaSection, reviewWiredSourceValues, scopeEngineeringVariants, scopeFixtureRecords, scopeHsiDesignRecords, type HardwareOwnerInput, type HsiDesignSourceSelections } from "@/lib/hardware-engineering-sources";
 import { engineeringOriginalTypes, isUnitEvidenceDraftSource, isUnitTestEvidenceRecord } from "@/lib/engineering-originals";
 import { savedDraftOriginals } from "@/lib/saved-draft-originals";
 import { hardwareCoverageSections, hardwareDraftOptions, hardwareReuseEvidence, isHardwareRequirementDraft, loadMasterRequirements, matchesLockedDraftLaunch, mergeHardwareRequirementFields, reviewHardwareRequirementCoverage, traceHardwareRequirements, type LockedDraftLaunch } from "@/lib/hardware-requirement-trace";
@@ -327,7 +327,7 @@ export function SharedDocumentVault({
     fields:stringFields(record.fields),
   })) : [];
   const relatedEngineeringRecords=internalHardwareDraft
-    ? bindStationReviewDecisions(vaultRelatedRecords([...projects,...engineeringRecords.filter(record=>record.type!=="Project")],projectId,coordinatedProjectByRecord),draftEngineering.data?.approvals ?? []) : [];
+    ? bindControlledReviewDecisions(vaultRelatedRecords([...projects,...engineeringRecords.filter(record=>record.type!=="Project")],projectId,coordinatedProjectByRecord),draftEngineering.data?.approvals ?? []) : [];
   const variantScope = scopeEngineeringVariants(relatedEngineeringRecords, trace, recordId);
   const hsiSelections = hsiDesignSelection[projectId];
   const usesStationFixture = internalHardwareDraft && (hardwareTemplate === "BRINGUP-MATRIX" || hardwareTemplate === "STATION-WIRING");
@@ -386,11 +386,15 @@ export function SharedDocumentVault({
     sections:[...authoredDraft.sections,{title:pcbEvidence.title,rows:pcbEvidence.rows}],
   } : authoredDraft;
   const evidenceOriginals = retestHistory?.evidenceRuns.length ? reviewUnitTestOriginals(retestHistory.evidenceRuns, engineeringOriginals.data ?? []) : undefined;
-  const historyDraft = retestHistory ? mergeHardwareRetestHistory(withPcbEvidence,retestHistory,evidenceOriginals) : withPcbEvidence;
   const unitTestTrace = retestHistory && baseline && catalogueQuery.data ? traceHardwareRequirements(baseline,catalogueQuery.data,"BRINGUP-MATRIX") : [];
   const unitTestPlan = retestHistory && baseline ? reviewTestExecutionPlan(relatedEngineeringRecords,baseline,unitTestTrace) : undefined;
+  const unitLimits = unitTestPlan && baseline ? approvedTestTolerances(relatedEngineeringRecords,baseline,unitTestTrace,
+    blockedTestRequirements([...withPcbEvidence.sections,reviewWiredSourceValues(unitTestTrace,scopedEngineeringRecords)])) : undefined;
   const unitMeasurements = retestHistory?.evidenceRuns.length ? reviewUnitMeasurements(retestHistory.evidenceRuns,baseline,
-    unitTestPlan?.rows ?? [],engineeringOriginals.data ?? [],new Map(unitTestTrace.filter(row=>row.section === "Test Parameters").map(row=>[row.id,row.unit]))) : undefined;
+    unitTestPlan?.rows ?? [],engineeringOriginals.data ?? [],new Map(unitTestTrace.filter(row=>row.section === "Test Parameters").map(row=>[row.id,row.unit])),
+    unitTestPlan?.functionalRows ?? [],unitLimits?.acceptedLimits ?? []) : undefined;
+  const historyDraft = retestHistory ? mergeHardwareRetestHistory(withPcbEvidence,
+    applyReviewedDispatchEvidence(retestHistory,unitMeasurements),evidenceOriginals) : withPcbEvidence;
   const unitExecution = retestHistory?.evidenceRuns.length ? reviewUnitExecutionContext(retestHistory.evidenceRuns,variantScope.records,engineeringOriginals.data ?? []) : undefined;
   const unitTraceability = retestHistory?.evidenceRuns.length ? reviewUnitRunTraceability(retestHistory.evidenceRuns,variantScope.records) : undefined;
   const draftWithHistory = evidenceOriginals && unitMeasurements && unitExecution && unitTraceability ? {
@@ -413,6 +417,7 @@ export function SharedDocumentVault({
     missingFields:[...draftWithWiredComparison.missingFields,...tolerances.missingFields,...testPlan.missingFields],
     sections:[...draftWithWiredComparison.sections,
       {title:testPlan.title,rows:testPlan.rows},
+      ...(testPlan.functionalRows.length ? [{title:reviewedFunctionalCriteriaSection,rows:testPlan.functionalRows}] : []),
       ...(tolerances.rows.length ? [{title:tolerances.title, rows:tolerances.rows}] : []),
       ...(tolerances.withheldRows.length ? [{title:"Withheld test tolerances", rows:tolerances.withheldRows}] : []),
     ],

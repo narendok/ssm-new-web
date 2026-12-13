@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from "fflate";
 import type { PersistedDocumentDraftSnapshot } from "./document-draft";
-import { blockedTestRequirements, bringUpProcedureColumns, bringUpProcedureSection, jigCircuitColumns, jigCircuitSection, nominalToleranceIssue, reviewedTestPlanSection, stationFixtureTables, stationQualificationColumns, stationQualificationSection } from "./hardware-engineering-sources";
+import { blockedTestRequirements, bringUpProcedureColumns, bringUpProcedureSection, jigCircuitColumns, jigCircuitSection, nominalToleranceIssue, reviewedFunctionalCriteriaSection, reviewedTestPlanSection, stationFixtureTables, stationQualificationColumns, stationQualificationSection } from "./hardware-engineering-sources";
 import { analogScalingColumns, analogScalingSection, communicationColumns, communicationSection, connectorPinColumns, connectorPinSection, failSafeColumns, failSafeSection, mcuPinColumns, mcuPinSection, programmingInterfaceColumns, programmingInterfaceSection } from "./hardware-engineering-sources";
 
 const sheetNames = ["Procedure", "EOL Setup", "Test Parameters", "Jig Connection Map", "Firmware and Jig Handoff"];
@@ -53,6 +53,12 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
   const testRows = sections.get("Test Parameters") ?? [];
   const reviewedPlan = sections.get(reviewedTestPlanSection);
   const planByMaster = new Map(reviewedPlan?.map(row=>[row[0],row]));
+  const functionalByMaster = new Map<string,string[][]>();
+  for (const row of sections.get(reviewedFunctionalCriteriaSection) ?? []) {
+    if (row[0]) functionalByMaster.set(row[0],[...(functionalByMaster.get(row[0]) ?? []),row]);
+  }
+  const showFunctional = functionalByMaster.size > 0;
+  const testHeaders = showFunctional ? [...matrixHeaders,"Functional pass criterion","Functional criterion source & revision"] : matrixHeaders;
   const testBlockers = blockedTestRequirements(snapshot.sections);
   const tolerances = new Map<string, string[][]>();
   for (const row of sections.get("Reviewed test tolerances") ?? []) {
@@ -96,16 +102,21 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
       const missingPlan = reviewedPlan && !specificationId ? "reviewed test ID and execution details are missing" : undefined;
       const mismatchedLimit = specificationId && matches.length === 1 && matches[0]?.[5] !== specificationId
         ? "the tolerance does not belong to the reviewed test specification" : undefined;
-      const blocker = testBlockers.get(id) ?? nominalIssues.get(id) ?? (withheld.has(id) ? "approved tolerance requires review" : undefined) ?? missingPlan ?? mismatchedLimit;
+      const criteria = functionalByMaster.get(id) ?? [];
+      const functional = criteria.length === 1 && specificationId && criteria[0]?.[3] === specificationId ? criteria[0] : undefined;
+      const conflictingMethods = criteria.length && (matches.length || !functional) ? "review conflicting functional criteria or tolerance evidence" : undefined;
+      const blocker = testBlockers.get(id) ?? nominalIssues.get(id) ?? (withheld.has(id) ? "approved tolerance requires review" : undefined) ?? missingPlan ?? mismatchedLimit ?? conflictingMethods;
       const [, limits, limitSource, limitUnit, condition] = matches.length === 1 && !blocker ? matches[0]! : [];
       const referenceOnly = blocker ? `Reference only — ${blocker.charAt(0).toLowerCase()}${blocker.slice(1)}`
+        : functional ? "Not applicable · functional observation"
         : matches.length > 1 ? "Reference only — conflicting approved tolerances" : "Reference only — not a pass/fail limit";
       return [testId ?? "", reviewedPlan ? stage ?? "" : snapshot.projectStage ?? "",
         reviewedPlan ? point ?? "" : parts.join(" · "), reviewedPlan ? stimulus ?? "" : condition ?? "", value ?? "",
-        id, planSource ?? "", limits ?? referenceOnly, limitSource ?? "", "", limitUnit ?? units, "", "", "", provenance ?? ""];
+        id, planSource ?? "", limits ?? referenceOnly, limitSource ?? "", "", functional && !blocker ? "" : limitUnit ?? units, "", "", "", provenance ?? "",
+        ...(showFunctional ? [blocker ? "" : functional?.[1] ?? "",blocker ? "" : functional?.[2] ?? ""] : [])];
     });
     const rows = name === "Test Parameters"
-      ? [...meta, ["Test specification", "Draft value", "Source"], ...templateRows, [], matrixHeaders, ...matrix,
+      ? [...meta, ["Test specification", "Draft value", "Source"], ...templateRows, [], testHeaders, ...matrix,
          ...(reviewedPlan?.some(row=>row.length === 3) ? [[], ...reviewedPlan.filter(row=>row.length === 3)] : [])]
       : [...meta, ["Field", "Draft value", "Source"], ...(name === "Procedure" ? procedureControls : []),
         ...templateRows, ...(name === "Jig Connection Map" && circuitReview.length ? [[],
@@ -130,10 +141,10 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
             ...(sections.get("Engineering original file review") ?? []),
             ...(sections.get("Verified reusable PCB evidence") ?? []),
           ] : [])];
-    const matrixStart = rows.indexOf(matrixHeaders) + 1;
-    const filterRange = matrixStart && matrix.length ? `A${matrixStart}:O${matrixStart + matrix.length}` : undefined;
+    const matrixStart = rows.indexOf(testHeaders) + 1;
+    const filterRange = matrixStart && matrix.length ? `A${matrixStart}:${showFunctional ? "Q" : "O"}${matrixStart + matrix.length}` : undefined;
     files[`xl/worksheets/sheet${index + 1}.xml`] = strToU8(sheetXml(rows, name === "Test Parameters"
-      ? [22, 24, 44, 28, 28, 24, 42, 40, 35, 20, 14, 36, 16, 23, 64]
+      ? [22, 24, 44, 28, 28, 24, 42, 40, 35, 20, 14, 36, 16, 23, 64, ...(showFunctional ? [56,58] : [])]
       : name === "Jig Connection Map" ? [33, 40, 45, 26, 20, 20, 18, 20, 64]
       : name === "EOL Setup" ? [36, 56, 58, 40, 42, 64]
       : name === "Procedure" ? [32, 56, 34, 48, 48, 48, 58] : [36, 56, 58], filterRange));

@@ -1,7 +1,7 @@
 import type { AnalysisRecord } from "./project-analysis-data";
 import type { InputSheet } from "./project-inputs";
 import type { traceHardwareRequirements } from "./hardware-requirement-trace";
-import { engineeringValueKey } from "./engineering-value";
+import { compareEngineeringReadings, engineeringValueKey } from "./engineering-value";
 import { engineeringOriginalTypes, firmwareReleaseTypes, type EngineeringOriginal } from "./engineering-originals";
 
 const nominalVoltageIds = new Set(["INT-0047", "INT-0060"]);
@@ -53,6 +53,8 @@ export function blockedTestRequirements(sections: readonly { title: string; rows
   return blocked;
 }
 
+export type ReviewedNumericalLimit = { masterId: string; min: string; max: string; unit: string; condition: string; recordId: string; reference: string; revision: string; provenance: string };
+
 export function approvedTestTolerances(
   records: readonly AnalysisRecord[],
   baseline: InputSheet,
@@ -61,63 +63,80 @@ export function approvedTestTolerances(
 ) {
   const selectedTests = new Map(trace.filter(row => !row.missing && row.section === "Test Parameters").map(row => [row.id, row]));
   const withheld = new Map(blockers);
-  const rowsByMasterId = new Map<string, string[][]>();
+  const limitsByMasterId = new Map<string, ReviewedNumericalLimit[]>();
   for (const record of records) {
-    if (!/^(test specification|test limits)$/i.test(record.type.trim()) || !/^(approved|released|frozen)$/i.test(record.status.trim())) continue;
+    if (!isTestSpecification(record.type) || !/^(approved|released|frozen)$/i.test(record.status.trim())) continue;
     const f = record.fields;
-    const [id = "", min, max, unit, condition, revision] = [f["masterId"], f["minimumTolerance"], f["maximumTolerance"], f["toleranceUnit"], f["testCondition"], f["revision"]].map(value => value?.trim() ?? "");
+    if (f["testAcceptanceKind"]?.trim() === "Functional observation") continue;
+    const [id = "", min = "", max = "", unit = "", condition = "", revision = ""] = [f["masterId"], f["minimumTolerance"], f["maximumTolerance"], f["toleranceUnit"], f["testCondition"], f["revision"]].map(value => value?.trim() ?? "");
     const selected = selectedTests.get(id);
     if (!min || !max || !unit || !selected || selected.unit.trim() !== unit || !condition || !revision || f["requirementSheetId"] !== baseline.id || f["requirementVersion"] !== String(baseline.version)) continue;
-    if (![min, max].every(value => /^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(value) && Number.isFinite(Number(value))) || Number(min) > Number(max)) continue;
-    const row = [id, `${min} to ${max} ${unit}`, `${record.reference} · Rev ${revision} · ${record.status} · Record ${record.id} · Condition ${condition}`, unit, condition, record.id];
-    const issue = nominalToleranceIssue(id, selected.value, row[1]!, unit);
+    const ordering = compareEngineeringReadings(min,unit,max,unit);
+    if (ordering === undefined || ordering > 0) continue;
+    const limit = { masterId:id,min,max,unit,condition,recordId:record.id,reference:record.reference,revision,provenance:`${testSpecificationCitation(record)} · Condition ${condition}` };
+    const issue = nominalToleranceIssue(id, selected.value, `${min} to ${max} ${unit}`, unit);
     if (issue && !withheld.has(id)) withheld.set(id, issue);
-    rowsByMasterId.set(id, [...(rowsByMasterId.get(id) ?? []), row]);
+    limitsByMasterId.set(id, [...(limitsByMasterId.get(id) ?? []), limit]);
   }
-  const missingFields = [...rowsByMasterId].flatMap(([id, rows]) => {
+  const visible = [...limitsByMasterId].flatMap(([id, limits]) => withheld.has(id) ? [] : limits);
+  const missingFields = [...limitsByMasterId].flatMap(([id, limits]) => {
     const reason = withheld.get(id);
     if (reason) return [`${id} · ${reason} before using approved tolerances`];
-    return rows.length > 1 ? [`${id} · resolve multiple approved tolerance records`] : [];
+    return limits.length > 1 ? [`${id} · resolve multiple approved tolerance records`] : [];
   });
   return {
     title: "Reviewed test tolerances",
-    rows: [...rowsByMasterId].flatMap(([id, rows]) => withheld.has(id) ? [] : rows),
+    rows: visible.map(({masterId,min,max,unit,provenance,condition,recordId}) => [masterId,`${min} to ${max} ${unit}`,provenance,unit,condition,recordId]),
+    acceptedLimits: visible.filter(limit => limitsByMasterId.get(limit.masterId)?.length === 1),
     missingFields,
-    withheldRows: [...rowsByMasterId].flatMap(([id, rows]) => {
+    withheldRows: [...limitsByMasterId].flatMap(([id, limits]) => {
       const reason = withheld.get(id);
-      return reason ? rows.map(([, limits, source]) => [id, `BLOCKED — ${reason} · Proposed limit ${limits}`,
-        `${source ?? ""} · ${selectedTests.get(id)?.source || "Locked requirement"} · Owner QA / EHW · Release review pending`]) : [];
+      return reason ? limits.map(({min,max,unit,provenance}) => [id, `BLOCKED — ${reason} · Proposed limit ${min} to ${max} ${unit}`,
+        `${provenance} · ${selectedTests.get(id)?.source || "Locked requirement"} · Owner QA / EHW · Release review pending`]) : [];
     }),
   };
 }
 
 export const reviewedTestPlanSection = "Reviewed test execution plan";
+export const reviewedFunctionalCriteriaSection = "Reviewed functional acceptance criteria";
+export type ReviewedFunctionalCriterion = [masterId:string, criterion:string, provenance:string, recordId:string, reference:string, revision:string];
+const isTestSpecification = (type: string) => /^(test specification|test limits)$/i.test(type.trim());
+export function requiresExactEngineeringApproval(type: string) {
+  const kind = sourceKind(type);
+  return kind === "calibration" || kind === "qualification" || isTestSpecification(type);
+}
+const testSpecificationCitation = (record: AnalysisRecord) =>
+  [`${record.reference} · Rev ${record.fields["revision"]} · Record ${record.id}`,record.fields["controlledReviewDecision"]].filter(Boolean).join(" · ");
 
 export function reviewTestExecutionPlan(records: readonly AnalysisRecord[], baseline: Pick<InputSheet,"id"|"version">, trace: ReturnType<typeof traceHardwareRequirements>) {
   const selected = new Map(trace.filter(row=>row.section === "Test Parameters").map(row=>[row.id,row]));
   const specifications = new Map<string, AnalysisRecord[]>();
+  const reviewIssues = new Map<string,string[]>();
   const testIdCounts = new Map<string, number>();
   for (const record of records) {
     const fields = record.fields;
     const master = fields["masterId"]?.trim();
-    if (!master || !selected.has(master) || !/^(test specification|test limits)$/i.test(record.type.trim()) ||
-      !/^(approved|released|frozen)$/i.test(record.status.trim()) || !fields["revision"]?.trim() ||
+    if (!master || !selected.has(master) || !isTestSpecification(record.type) || !fields["revision"]?.trim() ||
       fields["requirementSheetId"] !== baseline.id || fields["requirementVersion"] !== String(baseline.version)) continue;
+    if (fields["controlledReviewIssue"]) {
+      reviewIssues.set(master,[...(reviewIssues.get(master) ?? []),fields["controlledReviewIssue"]]);
+      continue;
+    }
+    if (!/^(approved|released|frozen)$/i.test(record.status.trim())) continue;
     specifications.set(master,[...(specifications.get(master) ?? []),record]);
     const testId = fields["testId"]?.trim().toUpperCase();
     if (testId) testIdCounts.set(testId,(testIdCounts.get(testId) ?? 0)+1);
   }
-  const rows: string[][] = [], missingFields: string[] = [];
+  const rows: string[][] = [], functionalRows: ReviewedFunctionalCriterion[] = [], missingFields: string[] = [];
   for (const [master,requirement] of selected) {
     const candidates = specifications.get(master) ?? [];
     const record = candidates[0];
-    const cite = (item:AnalysisRecord) => `${item.reference} · Rev ${item.fields["revision"]} · Record ${item.id}`;
     const block = (reason:string) => {
       missingFields.push(`${master} · ${reason}`);
-      rows.push([master,`BLOCKED — ${reason}`,[...candidates.map(cite),requirement.source,`Owner QA / ${requirement.owner || "EHW"} · Release review pending`].filter(Boolean).join(" · ")]);
+      rows.push([master,`BLOCKED — ${reason}`,[...candidates.map(testSpecificationCitation),...(reviewIssues.get(master) ?? []),requirement.source,`Owner QA / ${requirement.owner || "EHW"} · Release review pending`].filter(Boolean).join(" · ")]);
     };
     if (!record || candidates.length !== 1) {
-      block(record ? "resolve multiple approved test specifications" : "approve a test specification for this baseline");
+      block(record ? "resolve multiple approved test specifications" : reviewIssues.has(master) ? "approve the current test specification revision" : "approve a test specification for this baseline");
       continue;
     }
     const [testId = "",stage = "",point = "",condition = ""] = ["testId","testStage","netTestPoint","testCondition"].map(key=>record.fields[key]?.trim() ?? "");
@@ -126,9 +145,22 @@ export function reviewTestExecutionPlan(records: readonly AnalysisRecord[], base
       block("verify a unique test ID, stage, test point and stimulus/condition");
       continue;
     }
-    rows.push([master,`${testId} · ${stage} · ${point} · ${condition}`,cite(record),testId,stage,point,condition,record.id]);
+    const acceptanceKind = record.fields["testAcceptanceKind"]?.trim();
+    const criterion = record.fields["testFunctionalCriterion"]?.trim() ?? "";
+    if (acceptanceKind === "Functional observation") {
+      if (!qualificationValue(criterion) || /^(?:PASS|FAIL|OK|WORKS|AS EXPECTED)$/i.test(criterion) ||
+        record.fields["minimumTolerance"]?.trim() || record.fields["maximumTolerance"]?.trim()) {
+        block("approve an observable functional criterion with numeric tolerance fields empty");
+        continue;
+      }
+      functionalRows.push([master,criterion,testSpecificationCitation(record),record.id,record.reference,record.fields["revision"]!.trim()]);
+    } else if (criterion || acceptanceKind && acceptanceKind !== "Numerical tolerance") {
+      block("choose an explicit acceptance method that matches the recorded criterion");
+      continue;
+    }
+    rows.push([master,`${testId} · ${stage} · ${point} · ${condition}`,testSpecificationCitation(record),testId,stage,point,condition,record.id]);
   }
-  return {title:reviewedTestPlanSection,rows,missingFields};
+  return {title:reviewedTestPlanSection,rows,missingFields,functionalRows};
 }
 
 const fieldRules: Record<string, readonly string[]> = {
@@ -164,7 +196,7 @@ function sourceKind(type: string): keyof typeof engineeringOriginalTypes | "cali
   return undefined;
 }
 
-export function bindStationReviewDecisions(
+export function bindControlledReviewDecisions(
   records: readonly AnalysisRecord[],
   decisions: readonly { id:string; record_id:string|null; evidence_revision:string|null; outcome:string; decided_at:string|null }[],
 ) {
@@ -176,21 +208,20 @@ export function bindStationReviewDecisions(
     byRecord.set(decision.record_id,matches);
   }
   return records.map(record=>{
-    const kind = sourceKind(record.type);
-    if (kind !== "calibration" && kind !== "qualification") return record;
+    if (!requiresExactEngineeringApproval(record.type)) return record;
     const fields = {...record.fields};
-    delete fields["stationReviewDecision"];
-    delete fields["stationReviewIssue"];
+    delete fields["controlledReviewDecision"];
+    delete fields["controlledReviewIssue"];
     if (!["approved","released","frozen"].includes(record.status.trim().toLowerCase())) return {...record,fields};
     const revision = fields["revision"]?.trim();
     const exact = (byRecord.get(record.id) ?? []).filter(decision=>revision && decision.evidence_revision === revision);
     const latest = Math.max(...exact.map(decision=>Date.parse(decision.decided_at!)));
     const current = exact.filter(decision=>Date.parse(decision.decided_at!) === latest);
     if (current.length && current.every(decision=>decision.outcome === "approved")) {
-      fields["stationReviewDecision"] = current.map(decision=>`Approval ${decision.id} · ${decision.decided_at}`).sort().join(" | ");
+      fields["controlledReviewDecision"] = current.map(decision=>`Approval ${decision.id} · ${decision.decided_at}`).sort().join(" | ");
       return {...record,fields};
     }
-    fields["stationReviewIssue"] = `No visible current approval for ${record.reference} · Rev ${revision || "not recorded"} · Record ${record.id}`;
+    fields["controlledReviewIssue"] = `No visible current approval for ${record.reference} · Rev ${revision || "not recorded"} · Record ${record.id}`;
     return {...record,status:"in_review",fields};
   });
 }
@@ -619,13 +650,13 @@ export function mergeApprovedEngineeringSources<T extends {
   const total = draft.sections.reduce((count, section) => count + section.rows.length, 0);
   const describe = (source: typeof sources[number]) => {
     const date = (source.record.fields["issueDate"] || source.record.fields["documentDate"] || source.record.fields["firmwareBuildDate"])?.trim();
-    const decision = source.kind === "calibration" || source.kind === "qualification" ? source.record.fields["stationReviewDecision"] : undefined;
+    const decision = source.kind === "calibration" || source.kind === "qualification" ? source.record.fields["controlledReviewDecision"] : undefined;
     return `${source.record.reference} · Rev ${source.revision} · ${source.record.status}${date ? ` · Source date ${date}` : ""} · Record ${source.record.id}${decision ? ` · ${decision}` : ""}`;
   };
   const fixtures = sources.filter(source => source.kind === "fixture");
   const calibrationReviews = sources.filter(source => source.kind === "calibration");
-  const stationReviewIssues = (kind: "calibration"|"qualification") => relatedRecords.flatMap(record =>
-    sourceKind(record.type) === kind && record.fields["stationReviewIssue"] ? [record.fields["stationReviewIssue"]] : []);
+  const controlledReviewIssues = (kind: "calibration"|"qualification") => relatedRecords.flatMap(record =>
+    sourceKind(record.type) === kind && record.fields["controlledReviewIssue"] ? [record.fields["controlledReviewIssue"]] : []);
   const calibrationSources = new Map<string, string>();
   const instrumentIds = (value?: string) => [...new Set((value ?? "").split(/[;,\n]/).map(id=>id.trim()).filter(Boolean))];
   const validDay = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) &&
@@ -651,7 +682,7 @@ export function mergeApprovedEngineeringSources<T extends {
     const candidates = sources.filter(source => source.kind === "qualification" && fixture &&
       [fixture.record.id,fixture.record.reference].includes(source.record.fields["fixtureReference"]?.trim() ?? "") &&
       source.record.fields["fixtureRevision"]?.trim() === fixture.revision);
-    const evidence = [fixture && describe(fixture), ...candidates.map(describe), ...stationReviewIssues("qualification")].filter(Boolean).join(" · ");
+    const evidence = [fixture && describe(fixture), ...candidates.map(describe), ...controlledReviewIssues("qualification")].filter(Boolean).join(" · ");
     const block = (reason: string, details: string[][] = [], source = evidence) => ({
       value: `BLOCKED — ${reason}`, source: [source, "Owner QA / EMF · Release review pending"].filter(Boolean).join(" · "), details, blocked:true,
     });
@@ -748,7 +779,7 @@ export function mergeApprovedEngineeringSources<T extends {
           : !requiredInstruments.length ? "Record instrument IDs on one approved fixture revision"
           : "Confirm one approved QA calibration review covers all fixture instruments on the draft date";
         return [field, `BLOCKED — ${reason}`, [
-          ...fixtures.map(describe), ...calibrationReviews.map(describe), ...stationReviewIssues("calibration"),
+          ...fixtures.map(describe), ...calibrationReviews.map(describe), ...controlledReviewIssues("calibration"),
           requiredInstruments.length ? `Required instruments ${requiredInstruments.join(", ")}` : "",
           `Draft date ${asOf} UTC`, "Owner QA / EMF · Release review pending",
         ].filter(Boolean).join(" · ")];

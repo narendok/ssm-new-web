@@ -25,3 +25,28 @@ export function engineeringValueKey(input: string) {
   // Keep unknown quantities, qualifiers and range notation literal.
   return `text:${/^[+-]?(?:\d|\.\d)/.test(text) ? text : text.toLowerCase()}`;
 }
+
+export function compareEngineeringReadings(left: string, leftUnit: string, right: string, rightUnit: string) {
+  const decimal = (value: string) => {
+    const match = /^(-?)(\d{0,24})(?:\.(\d{1,24}))?$/.exec(value.trim());
+    if (!match || !(match[2] || match[3])) return undefined;
+    return { whole: match[2] || "0", fraction: match[3] || "", sign: match[1] || "" };
+  };
+  const quantity = (value: NonNullable<ReturnType<typeof decimal>>, unit: string) => {
+    const normalized = engineeringValueKey(`${value.sign}${value.whole}${value.fraction ? "." + value.fraction : ""} ${unit}`);
+    const [dimension, magnitude] = normalized.split(":");
+    if (dimension && magnitude && dimension !== "text") {
+      const [integer, exponent] = magnitude.split("e");
+      return { unit: dimension, coefficient: BigInt(integer!), power: Number(exponent ?? 0) };
+    }
+    return { unit, coefficient: BigInt(`${value.sign}${value.whole}${value.fraction}`), power: -value.fraction.length };
+  };
+  const a = decimal(left), b = decimal(right);
+  if (!a || !b || !leftUnit || !rightUnit) return undefined;
+  const x = quantity(a, leftUnit), y = quantity(b, rightUnit);
+  if (x.unit !== y.unit) return undefined;
+  const power = Math.min(x.power, y.power);
+  const l = x.coefficient * 10n ** BigInt(x.power - power);
+  const r = y.coefficient * 10n ** BigInt(y.power - power);
+  return l < r ? -1 : l > r ? 1 : 0;
+}

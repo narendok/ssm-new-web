@@ -361,6 +361,8 @@ function fieldsForRecordType(spec: RecordFormSpec, type: string): RecordField[] 
     {key:"testStage",label:"Test stage",kind:"select",options:[...bringUpTestStages],required:true},
     {key:"netTestPoint",label:"Net or test point",required:true},
     {key:"testCondition",label:"Stimulus and test conditions",required:true},
+    {key:"testAcceptanceKind",label:"Acceptance method",kind:"select",options:["Numerical tolerance","Functional observation"]},
+    {key:"testFunctionalCriterion",label:"Functional pass criterion written as an observable outcome"},
     {key:"minimumTolerance",label:"Minimum accepted value"},
     {key:"maximumTolerance",label:"Maximum accepted value"},
   ];
@@ -394,7 +396,7 @@ function fieldsForRecordType(spec: RecordFormSpec, type: string): RecordField[] 
     {key:"testEvidence",label:"Controlled test evidence reference"},
     {key:"rawTestLogs",label:"Raw log reference"},
     {key:"waveformEvidence",label:"Waveform or instrument evidence reference"},
-    {key:"unitMeasurementRows",label:"Instrument readings — test ID | Master ID | actual | unit | PASS/FAIL/BLOCKED/NT/NA | instrument | timestamp with zone | evidence. Use one row per line."},
+    {key:"unitMeasurementRows",label:"Test results — test ID | Master ID | actual reading or observation | unit | PASS/FAIL/BLOCKED/NT/NA | instrument or observation source | zoned timestamp | evidence | test specification reference | specification revision. Leave unit blank for an observation. Use one row per line."},
     {key:"testedPcbRevision",label:"PCB revision fitted during the run"},
     {key:"testedFirmwareRelease",label:"Approved firmware release reference"},
     {key:"testedFirmwareRevision",label:"Firmware record revision used"},
