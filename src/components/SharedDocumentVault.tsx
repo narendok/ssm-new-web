@@ -191,6 +191,7 @@ export function SharedDocumentVault({
       const hsi = savedDraft.templateType === "HSI";
       const bytes = (hsi ? buildHsiDraftWorkbook : buildHardwareDraftWorkbook)(savedDraft, current.title, {
         company: draftBranding.companyName,
+        logoImage: draftBranding.logoImage,
         ...(printableDocument ? { documentId: printableDocument.documentId, revision: printableDocument.revision,
           ...(printableDocument.date ? { date: printableDocument.date } : {}) } : {}),
       });

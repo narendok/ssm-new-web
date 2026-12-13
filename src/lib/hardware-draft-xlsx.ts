@@ -1,3 +1,4 @@
+import { parseDocumentLogo } from "./document-logo";
 import { strToU8, zipSync } from "fflate";
 import type { PersistedDocumentDraftSnapshot } from "./document-draft";
 import { hardwareDraftParameterLabel, verificationScopeSection } from "./hardware-requirement-trace";
@@ -32,6 +33,7 @@ function xml(value: string) {
 type WorkbookControl = {
   title: string;
   company?: string;
+  logoImage?: string | undefined;
   documentId?: string;
   revision?: string;
   date?: string;
@@ -48,14 +50,15 @@ function sheetXml(rows: string[][], widths: number[], control: WorkbookControl, 
     const fits = escaped.slice(0, limit);
     return /(?:^|[^&])(?:&&)*&$/.test(fits) ? fits.slice(0, -1) : fits;
   };
-  const header = `&C&"Arial,Bold"&9${printText(control.title, 70)}\n&"Arial,Regular"${[
+  const hasLogo = Boolean(parseDocumentLogo(control.logoImage));
+  const header = `${hasLogo ? "&L&G" : ""}&C&"Arial,Bold"&9${printText(control.title, 70)}\n&"Arial,Regular"${[
     printText(control.company ?? "", 30), printText(control.documentId ?? "", 95), printText(control.revision ?? "", 15),
   ].filter(Boolean).join(" · ")}`;
   const footer = `&L&"Arial,Regular"&9Draft · Unissued${control.date ? ` · ${printText(control.date, 70)}` : ""}&RPage &P of &N`;
-  return `<worksheet xmlns="${namespace}"><sheetPr><pageSetUpPr fitToPage="${printAcrossPages ? 0 : 1}"/></sheetPr><cols>${columns}</cols><sheetData>${data}</sheetData>${filterRange ? `<autoFilter ref="${filterRange}"/>` : ""}
+  return `<worksheet xmlns="${namespace}" xmlns:r="${relationships}"><sheetPr><pageSetUpPr fitToPage="${printAcrossPages ? 0 : 1}"/></sheetPr><cols>${columns}</cols><sheetData>${data}</sheetData>${filterRange ? `<autoFilter ref="${filterRange}"/>` : ""}
     <pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>
     <pageSetup paperSize="9" orientation="landscape" ${printAcrossPages ? `scale="85"` : `fitToWidth="1" fitToHeight="0"`}/>
-    <headerFooter scaleWithDoc="0"><oddHeader>${xml(header)}</oddHeader><oddFooter>${xml(footer)}</oddFooter></headerFooter></worksheet>`;
+    <headerFooter scaleWithDoc="0"><oddHeader>${xml(header)}</oddHeader><oddFooter>${xml(footer)}</oddFooter></headerFooter>${hasLogo ? `<legacyDrawingHF r:id="rId1"/>` : ""}</worksheet>`;
 }
 
 export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnapshot, title: string, control: Omit<WorkbookControl, "title"> = {}) {
@@ -218,7 +221,7 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
       : name === "EOL Setup" ? [36, 56, 58, 40, 42, 64]
       : name === "Procedure" ? [32, 56, 34, 48, 48, 48, 58] : [36, 56, 58], { ...control, title }, filterRange, Boolean(matrixStart)));
   });
-  return packageWorkbook(files, sheetNames, printTitleRows);
+  return packageWorkbook(files, sheetNames, printTitleRows, control.logoImage);
 }
 
 export function buildHsiDraftWorkbook(snapshot: PersistedDocumentDraftSnapshot, title: string, control: Omit<WorkbookControl, "title"> = {}) {
@@ -261,10 +264,27 @@ export function buildHsiDraftWorkbook(snapshot: PersistedDocumentDraftSnapshot, 
       [...columns.map(() => 26), 70], { ...control, title },
     ));
   });
-  return packageWorkbook(files, ["HSI Baseline", ...specs.map(spec => spec.name)]);
+  return packageWorkbook(files, ["HSI Baseline", ...specs.map(spec => spec.name)], undefined, control.logoImage);
 }
 
-function packageWorkbook(files: Record<string, Uint8Array>, sheetNames: readonly string[], printTitleRows = new Map<number, number>()) {
+function packageWorkbook(files: Record<string, Uint8Array>, sheetNames: readonly string[], printTitleRows = new Map<number, number>(), logoImage?: string) {
+  const logo = parseDocumentLogo(logoImage);
+  if (logo) {
+    const scale = Math.min(64 / logo.width, 18 / logo.height);
+    files["xl/media/document-logo.png"] = logo.bytes;
+    sheetNames.forEach((_, index) => {
+      const sheet = index + 1;
+      files[`xl/worksheets/_rels/sheet${sheet}.xml.rels`] = strToU8(
+        `<Relationships xmlns="${packageRelationships}"><Relationship Id="rId1" Type="${relationships}/vmlDrawing" Target="../drawings/header-logo${sheet}.vml"/></Relationships>`,
+      );
+      files[`xl/drawings/_rels/header-logo${sheet}.vml.rels`] = strToU8(
+        `<Relationships xmlns="${packageRelationships}"><Relationship Id="rId1" Type="${relationships}/image" Target="../media/document-logo.png"/></Relationships>`,
+      );
+      files[`xl/drawings/header-logo${sheet}.vml`] = strToU8(
+        `<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="${sheet}"/></o:shapelayout><v:shapetype id="_x0000_t75" coordsize="21600,21600" o:spt="75" o:preferrelative="t" path="m@4@5l@4@11@9@11@9@5xe" filled="f" stroked="f"><v:stroke joinstyle="miter"/><v:formulas><v:f eqn="if lineDrawn pixelLineWidth 0"/><v:f eqn="sum @0 1 0"/><v:f eqn="sum 0 0 @1"/><v:f eqn="prod @2 1 2"/><v:f eqn="prod @3 21600 pixelWidth"/><v:f eqn="prod @3 21600 pixelHeight"/><v:f eqn="sum @0 0 1"/><v:f eqn="prod @6 1 2"/><v:f eqn="prod @7 21600 pixelWidth"/><v:f eqn="sum @8 21600 0"/><v:f eqn="prod @7 21600 pixelHeight"/><v:f eqn="sum @10 21600 0"/></v:formulas><v:path o:extrusionok="f" gradientshapeok="t" o:connecttype="rect"/><o:lock v:ext="edit" aspectratio="t"/></v:shapetype><v:shape id="LH" o:spid="_x0000_s${1024 * sheet + 1}" type="#_x0000_t75" style="position:absolute;margin-left:0;margin-top:0;width:${(logo.width * scale).toFixed(2)}pt;height:${(logo.height * scale).toFixed(2)}pt;z-index:1"><v:imagedata o:relid="rId1" o:title="Document logo"/><o:lock v:ext="edit" rotation="t"/></v:shape></xml>`,
+      );
+    });
+  }
   files["xl/styles.xml"] = strToU8(`<styleSheet xmlns="${namespace}">
     <fonts count="2"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts>
     <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF17365D"/><bgColor indexed="64"/></patternFill></fill></fills>
@@ -281,6 +301,6 @@ function packageWorkbook(files: Record<string, Uint8Array>, sheetNames: readonly
   files["xl/workbook.xml"] = strToU8(`<workbook xmlns="${namespace}" xmlns:r="${relationships}"><sheets>${sheetNames.map((name, i) => `<sheet name="${xml(name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets>${printTitles ? `<definedNames>${printTitles}</definedNames>` : ""}</workbook>`);
   files["xl/_rels/workbook.xml.rels"] = strToU8(`<Relationships xmlns="${packageRelationships}">${sheetNames.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${relationships}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${sheetNames.length + 1}" Type="${relationships}/styles" Target="styles.xml"/></Relationships>`);
   files["_rels/.rels"] = strToU8(`<Relationships xmlns="${packageRelationships}"><Relationship Id="rId1" Type="${relationships}/officeDocument" Target="xl/workbook.xml"/></Relationships>`);
-  files["[Content_Types].xml"] = strToU8(`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheetNames.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`);
+  files["[Content_Types].xml"] = strToU8(`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${logo ? `<Default Extension="png" ContentType="image/png"/><Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>` : ""}<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheetNames.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`);
   return zipSync(files);
 }
