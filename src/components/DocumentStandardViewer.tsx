@@ -93,6 +93,7 @@ export function DocumentStandardViewer({
   const signers = [["Prepared By",document.preparedBy],["Reviewed By",document.reviewedBy],["Controlled By",document.approvedBy]] as const;
   const historicalDecisions = signers.filter(([,person]) => person && person.status !== "Pending");
   const baselineLabel = baseline ? `Rev ${baseline.revision} · version ${baseline.version} · Sheet ${baseline.sheetId}` : undefined;
+  const revisionLabel = /^Rev\s/i.test(document.revision) ? document.revision : `Rev ${document.revision}`;
 
   const copyMarkdown = () => {
     const cell = (value = "") => value.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
@@ -165,7 +166,7 @@ export function DocumentStandardViewer({
               <h2 className="text-sm font-bold text-foreground truncate">{document.title}</h2>
               {settingsSourceNotice && <p className="text-[10px] text-muted-foreground">{settingsSourceNotice}</p>}
               <p className="text-[10px] font-mono text-muted-foreground truncate">
-                {document.documentId} · Rev {document.revision}
+                {document.documentId} · {revisionLabel}
               </p>
             </div>
           </div>
