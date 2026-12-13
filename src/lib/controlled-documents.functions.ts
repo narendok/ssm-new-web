@@ -144,7 +144,7 @@ export const getControlledDocumentDownload = createServerFn({ method: "POST" })
       .from(bucket)
       .createSignedUrl(file.storage_path, 60, { download: file.original_name });
     if (signedError || !signed) throw signedError ?? new Error("Unable to create a secure download link.");
-    return { url: signed.signedUrl, expiresInSeconds: 60, checksum: file.checksum, sizeBytes: file.size_bytes };
+    return { url: signed.signedUrl, expiresInSeconds: 60, checksum: file.checksum, sizeBytes: file.size_bytes, originalName: file.original_name };
   });
 
 export const listControlledDocumentFiles = createServerFn({ method: "GET" })

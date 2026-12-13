@@ -144,6 +144,11 @@ export function SharedDocumentVault({
     ? savedDraft.sections.find(section => section.title === "Approved engineering sources")?.rows.filter(([kind]) => kind === "FIXTURE") ?? [] : [];
   const fixtureOriginals = draftOriginals.filter(original => original.fileName && fixtureSources.some(([, , source]) =>
     source?.startsWith(`${original.label} · Rev ${original.revision} · `)));
+  const evidenceOriginalsForDownload = savedDraft?.templateType === "UNIT-EVIDENCE"
+    ? draftOriginals.filter(({label}) => label.startsWith("Unit evidence original · ") || label.endsWith(" · Firmware used")) : [];
+  const draftPackage = fixtureOriginals.length ? {label:"Station Wiring", slug:"station-wiring", folder:"fixture-originals", originals:fixtureOriginals}
+    : evidenceOriginalsForDownload.length ? {label:"Unit Evidence", slug:"unit-evidence", folder:"unit-originals", originals:evidenceOriginalsForDownload}
+    : undefined;
   async function copyDraftLink() {
     if(!current)return;
     const link = new URL(window.location.pathname,window.location.origin);
@@ -188,8 +193,8 @@ export function SharedDocumentVault({
     }
   }
 
-  async function exportStationPackage() {
-    if (!current || !printableDocument || !printableDraft || !fixtureOriginals.length) return;
+  async function exportDraftPackage() {
+    if (!current || !printableDocument || !printableDraft || !draftPackage) return;
     setBusy(true);
     setError("");
     try {
@@ -199,28 +204,28 @@ export function SharedDocumentVault({
         [`${reference}-draft.docx`]: buildDraftDocx(printableDocument, printableDraft, templateSettings),
       };
       const manifest = [];
-      for (const original of fixtureOriginals) {
+      for (const original of draftPackage.originals) {
         const signed = await download({data:{fileId:original.fileId,draftDocumentId:current.id}});
         const response = await fetch(signed.url, {cache:"no-store"});
-        if (!response.ok) throw new Error(`Could not download ${original.fileName}.`);
+        if (!response.ok) throw new Error(`Could not download ${signed.originalName}.`);
         const bytes = await response.arrayBuffer();
         await verifyControlledFileBytes(bytes, {size_bytes:signed.sizeBytes,checksum:original.checksum});
-        const name = original.fileName!.replace(/[^\w.-]/g, "_");
-        const path = `fixture-originals/${original.fileId}-${name}`;
+        const name = signed.originalName.replace(/[^\w.-]/g, "_");
+        const path = `${draftPackage.folder}/${original.fileId}-${name}`;
         entries[path] = new Uint8Array(bytes);
         manifest.push({path, reference:original.label, revision:original.revision, documentId:original.documentId,
           fileId:original.fileId, sha256:original.checksum});
       }
-      entries["fixture-originals.json"] = strToU8(JSON.stringify(manifest,null,2));
+      entries[`${draftPackage.folder}.json`] = strToU8(JSON.stringify(manifest,null,2));
       const archive = zipSync(entries, {level:0});
       const url = URL.createObjectURL(new Blob([Uint8Array.from(archive).buffer], {type:"application/zip"}));
       const link = document.createElement("a");
       link.href = url;
-      link.download = `${reference}-station-wiring-draft.zip`;
+      link.download = `${reference}-${draftPackage.slug}-draft.zip`;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
-      setError(error instanceof Error ? error.message : "The Station Wiring package could not be downloaded.");
+      setError(error instanceof Error ? error.message : `The ${draftPackage.label} package could not be downloaded.`);
     } finally {
       setBusy(false);
     }
@@ -618,7 +623,7 @@ export function SharedDocumentVault({
       <Button size="sm" variant="link" onClick={()=>setSelected("")}>Clear document link</Button>
     </div>}
     {current?<div className="space-y-4 rounded-xl border border-border bg-card p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2"><div><h2 className="font-semibold">{current.title}</h2><p className="text-xs text-muted-foreground">{current.type} · Draft · Release not recorded</p><p className="text-xs text-muted-foreground">{current.part||current.id}</p></div><div className="flex flex-wrap gap-2">{canImportSor&&<Button size="sm" variant="outline" disabled={busy||files.isPending||!latestOriginal} onClick={()=>void openSorInRequirements()}>{busy?"Reading controlled SOR…":"Extract SOR into Requirements"}</Button>}{savedDraft&&<Button size="sm" variant="outline" onClick={()=>void copyDraftLink()}>Copy draft link</Button>}{printableDraft&&<Button size="sm" variant="outline" onClick={()=>setDraftPreviewOpen(true)}>Preview draft / Save PDF</Button>}{(savedDraft?.templateType==="HSI"||savedDraft?.templateType==="BRINGUP-MATRIX")&&<Button size="sm" variant="outline" onClick={()=>void exportHardwareWorkbook()}>Download draft workbook</Button>}{fixtureOriginals.length>0&&<Button size="sm" variant="outline" disabled={busy} onClick={()=>void exportStationPackage()}>Download Station Wiring package</Button>}</div></div>
+      <div className="flex flex-wrap items-start justify-between gap-2"><div><h2 className="font-semibold">{current.title}</h2><p className="text-xs text-muted-foreground">{current.type} · Draft · Release not recorded</p><p className="text-xs text-muted-foreground">{current.part||current.id}</p></div><div className="flex flex-wrap gap-2">{canImportSor&&<Button size="sm" variant="outline" disabled={busy||files.isPending||!latestOriginal} onClick={()=>void openSorInRequirements()}>{busy?"Reading controlled SOR…":"Extract SOR into Requirements"}</Button>}{savedDraft&&<Button size="sm" variant="outline" onClick={()=>void copyDraftLink()}>Copy draft link</Button>}{printableDraft&&<Button size="sm" variant="outline" onClick={()=>setDraftPreviewOpen(true)}>Preview draft / Save PDF</Button>}{(savedDraft?.templateType==="HSI"||savedDraft?.templateType==="BRINGUP-MATRIX")&&<Button size="sm" variant="outline" onClick={()=>void exportHardwareWorkbook()}>Download draft workbook</Button>}{draftPackage&&printableDraft&&<Button size="sm" variant="outline" disabled={busy} onClick={()=>void exportDraftPackage()}>Download {draftPackage.label} package</Button>}</div></div>
       {baselineNotice&&<p role="status" className="rounded border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs">{baselineNotice}</p>}
       {canUpload&&current.uploadScope==="internal"&&savedDraft?.projectRecordId&&savedDraft.templateType&&isHardwareRequirementDraft(savedDraft.templateType)&&
         <Button type="button" size="sm" variant="outline" onClick={reviseHardwareDraft}>Create follow-up draft</Button>}
