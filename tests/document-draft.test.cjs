@@ -199,6 +199,8 @@ test('current Bring-Up matrix uses reviewed test point and stimulus before it ex
   assert.match(actual,/<c r="A\d+"[^>]*><is><t[^>]*>VU-07<.*Rail check.*J1 pin 1 \/ TP9.*Synthetic controlled 24 V setup.*<c r="F\d+"[^>]*><is><t[^>]*>INT-0047<.*<c r="G\d+"[^>]*><is><t[^>]*>SPEC-TEST · Rev 03.*23.9 to 24.1 V.*SPEC-TEST · Rev 03/);
   assert.match(actual,/<c r="J\d+"[^>]*><is><t[^>]*><\/t>.*<c r="L\d+"[^>]*><is><t[^>]*><\/t>/);
   assert.match(matrix,/<autoFilter ref="A\d+:O\d+"\/>/);
+  const filterHeaderRow = matrix.match(/<autoFilter ref="A(\d+):O\d+"\/>/)[1];
+  assert.ok(matrix.includes(`<c r="A${filterHeaderRow}" s="2"`));
   assert.doesNotMatch(actual,/>OLD<|>Nominal voltage</);
   const withoutPlan=reviewTestExecutionPlan([{...record,fields:{...fields,netTestPoint:''}}],baseline,trace);
   assert.ok(withoutPlan.missingFields.some(item=>item.includes('test point')));
@@ -306,7 +308,7 @@ test('Bring-Up uses a reviewed functional criterion without inventing limits or 
   assert.match(sheet,/How to use this matrix.*Reference only.*before assigning PASS or FAIL/);
   const resultRow = sheet.match(/<row r="(\d+)"><c r="A\d+"[^>]*><is><t[^>]*>ALERT-01<\/t>/)?.[1];
   assert.ok(resultRow);
-  for(const column of ['J','K','L','M','N'])assert.match(sheet,new RegExp(`r="${column}${resultRow}" t="inlineStr"><is><t xml:space="preserve"></t>`));
+  for(const column of ['J','K','L','M','N'])assert.match(sheet,new RegExp(`r="${column}${resultRow}" s="1" t="inlineStr"><is><t xml:space="preserve"></t>`));
   for(const bad of [{...record,status:'draft'},{...record,fields:{...record.fields,testFunctionalCriterion:'As expected'}},
      {...record,fields:{...record.fields,minimumTolerance:'0'}},{...record,fields:{...record.fields,requirementVersion:'44'}}]) {
     const rejected=reviewTestExecutionPlan([bad],baseline,trace);
@@ -383,7 +385,7 @@ test('Bring-Up exports reviewed procedure steps in gated order and holds incompl
   assert.match(sheet,/Power the DUT off.*Operator action.*Preconditions and safety checks.*Expected observation.*Stop and recovery.*PROC-01 · Rev 02/);
   assert.match(sheet,/>Per-unit run record<.*>Operator entry<.*>DUT serial<.*>Instrument and calibration references<.*>Recorded disposition<.*>Evidence or NCR reference</);
   for(const label of ['DUT serial','Recorded disposition','Evidence or NCR reference']) {
-    assert.match(sheet,new RegExp('>'+label+'<\\/t><\\/is><\\/c><c r="B\\d+" t="inlineStr"><is><t xml:space="preserve"><\\/t>'));
+    assert.match(sheet,new RegExp('>'+label+'<\\/t><\\/is><\\/c><c r="B\\d+" s="1" t="inlineStr"><is><t xml:space="preserve"><\\/t>'));
   }
   for(const sources of [[{...record,status:'draft'}],[record,{...record,id:'other'}],[{...record,fields:{...record.fields,bringUpSteps:lines.toReversed().join(';')}}]]){
     const blocked=reviewBringUpSteps(sources);
