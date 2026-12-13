@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from "fflate";
 import type { PersistedDocumentDraftSnapshot } from "./document-draft";
 import { blockedTestRequirements, bringUpProcedureColumns, bringUpProcedureSection, jigCircuitColumns, jigCircuitSection, nominalToleranceIssue, reviewedTestPlanSection, stationFixtureTables } from "./hardware-engineering-sources";
-import { analogScalingColumns, analogScalingSection, communicationColumns, communicationSection, failSafeColumns, failSafeSection, mcuPinColumns, mcuPinSection, programmingInterfaceColumns, programmingInterfaceSection } from "./hardware-engineering-sources";
+import { analogScalingColumns, analogScalingSection, communicationColumns, communicationSection, connectorPinColumns, connectorPinSection, failSafeColumns, failSafeSection, mcuPinColumns, mcuPinSection, programmingInterfaceColumns, programmingInterfaceSection } from "./hardware-engineering-sources";
 
 const sheetNames = ["Procedure", "EOL Setup", "Test Parameters", "Jig Connection Map", "Firmware and Jig Handoff"];
 const matrixHeaders = [
@@ -148,6 +148,8 @@ export function buildHsiDraftWorkbook(snapshot: PersistedDocumentDraftSnapshot, 
     { name: "Analog Scaling", section: analogScalingSection, columns: analogScalingColumns },
     { name: "DFMEA Fail-Safe", section: failSafeSection, columns: failSafeColumns },
     { name: "Programming and Debug", section: programmingInterfaceSection, columns: programmingInterfaceColumns },
+    ...(snapshot.sections.some(section => section.title === connectorPinSection)
+      ? [{ name: "Assembly Connectors", section: connectorPinSection, columns: connectorPinColumns }] : []),
   ];
   const rows = [
     [title, "Draft · Unissued"],

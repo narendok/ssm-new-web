@@ -307,6 +307,8 @@ export const programmingInterfaceSection = "Reviewed programming and debug inter
 export const programmingInterfaceColumns = ["Header", "Debug interface", "Pin assignments", "Boot strap states", "Revision-specific jumpers"] as const;
 export const communicationSection = "Reviewed communication matrix";
 export const communicationColumns = ["Bus instance", "Interface type", "Transceiver", "Data rate", "Termination strategy", "Termination resistance", "Address map", "Chip-select polarity", "Message IDs", "Message definition"] as const;
+export const connectorPinSection = "Reviewed assembly and connector pinout";
+export const connectorPinColumns = ["Assembly or boundary", "Assembly revision", "Connector", "Pin", "Signal", "I/O type", "Electrical characteristics", "Function and notes"] as const;
 
 const hsiReviewTables = [
   { title: analogScalingSection, columns: analogScalingColumns, kind: "schematic", source: "schematic",
@@ -317,6 +319,8 @@ const hsiReviewTables = [
     key: "programmingInterfaceRows", owner: "EHW / FW" },
   { title: communicationSection, columns: communicationColumns, kind: "pinout", source: "pinout schedule",
     key: "communicationRows", owner: "EHW / FW" },
+  { title: connectorPinSection, columns: connectorPinColumns, kind: "pinout", source: "pinout schedule",
+    key: "connectorPinRows", owner: "EHW / FW" },
 ] as const;
 
 export type HsiDesignSourceSelections = Partial<Record<(typeof hsiReviewTables)[number]["kind"], string>>;
@@ -384,15 +388,27 @@ export function reviewHsiDesignTables(records: readonly AnalysisRecord[], select
     }
     const rows: string[][] = [];
     const identifiers = new Set<string>();
+    const assemblyRevisions = new Map<string, string>();
+    const isConnectorTable = spec.title === connectorPinSection;
     for (const [index, line] of data.split(/;|\r?\n/).entries()) {
       const cells = line.split("|").map(cell => cell.trim());
-      const identifier = cells[0]?.toUpperCase();
-      if (cells.length !== spec.columns.length || !identifier || /^N\/A\b/.test(identifier) || identifiers.has(identifier) ||
+      const [first, revision, connector, pin] = cells;
+      const assembly = first?.toUpperCase();
+      const identifier = assembly && (isConnectorTable ? JSON.stringify([assembly, connector?.toUpperCase(), pin?.toUpperCase()]) : assembly);
+      const identityLabel = isConnectorTable ? "assembly, connector and pin" : spec.columns[0];
+      if (cells.length !== spec.columns.length || !identifier || !assembly || /^N\/A\b/.test(assembly) || identifiers.has(identifier) ||
+        (isConnectorTable && [revision, connector, pin].some(value => /^N\/A\b/i.test(value ?? ""))) ||
         cells.some(cell => !cell || /^(?:TBD|unknown|pending|N\/A)$/i.test(cell))) {
-        return block(`Check all required values and the unique ${spec.columns[0]} on row ${index + 1}`);
+        return block(`Check all required values and the unique ${identityLabel} on row ${index + 1}`);
+      }
+      if (isConnectorTable && assembly && revision) {
+        const previous = assemblyRevisions.get(assembly);
+        if (previous && previous.toUpperCase() !== revision.toUpperCase()) return block(`Reconcile the assembly revisions for ${first}: «${previous}» / «${revision}»`);
+        assemblyRevisions.set(assembly, revision);
       }
       identifiers.add(identifier);
-      rows.push([cells[0]!, cells.slice(1).map((cell, index) => `${spec.columns[index + 1]}: ${cell}`).join(" · "), cite(source), ...cells]);
+      rows.push([isConnectorTable ? `${first} · ${connector} · ${pin}` : cells[0]!,
+        cells.slice(1).map((cell, index) => `${spec.columns[index + 1]}: ${cell}`).join(" · "), cite(source), ...cells]);
     }
     if (requiredCount !== undefined && rows.length !== requiredCount) {
       return block(`The approved schematic has ${rows.length} analog rows; the locked INT-0083 baseline requires ${requiredCount}`);

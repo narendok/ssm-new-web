@@ -471,6 +471,7 @@ function fieldsForRecordType(spec: RecordFormSpec, type: string): RecordField[] 
     {key:"hardwareRevision",label:"PCB revision covered by this pinout"},
     {key:"pinMap",label:"Pinout or pinout document reference"},
     {key:"mcuPinRows",label:"MCU rows separated by ; — pin | net | INPUT/OUTPUT/BIDIRECTIONAL/ANALOG/HIGH-Z/POWER/NC | active state | pull | reset state | peripheral. Record None or N/A where reviewed."},
+    {key:"connectorPinRows",label:"Connector rows separated by ; — assembly or boundary | assembly revision | connector | pin | signal | I/O type | electrical characteristics | function and notes. Use N/A: reason when no connector applies."},
     {key:"wiredInterfaceType",label:"Wired interface on this pinout"},
     {key:"wiredDataRate",label:"Wired data rate with units"},
     {key:"wiredTerminationPreference",label:"Approved termination preference"},

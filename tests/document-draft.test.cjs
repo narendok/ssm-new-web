@@ -973,6 +973,40 @@ test('HSI restores and exports approved analog and DFMEA tables, and withholds i
   assert.match(reviewHsiDesignTables([noAnalog], undefined, baseline)[0].rows[0][1], /BLOCKED/);
 });
 
+test('HSI connector exports preserve assembly identity and block conflicting pins or revisions', async () => {
+  const { connectorPinSection, reviewHsiDesignTables } = await import('../src/lib/hardware-engineering-sources.ts');
+  const { recordFormSpec, recordFieldValues } = await import('../src/lib/record-form-catalogue.ts');
+  const { buildDraftDocx } = await import('../src/lib/document-draft-docx.ts');
+  const { buildHsiDraftWorkbook } = await import('../src/lib/hardware-draft-xlsx.ts');
+  const { unzipSync, strFromU8 } = require('fflate');
+  const fixtureRows = [
+    'Bottom PCB|BOT-02|J1|1|WAKE_IN|INPUT|Reviewed logic input|Internal board link',
+    'Top PCB|TOP-05|J1|1|WAKE_OUT|OUTPUT|Reviewed logic output|Internal board link',
+    'Vehicle interface|HARNESS-03|J1|1|IGN_SENSE|INPUT|Reviewed harness interface|External vehicle connector',
+  ];
+  const section = (lines, status = 'approved') => reviewHsiDesignTables([{
+    id: 'pinout-source', reference: 'TEST-PINOUT', type: 'Pinout schedule', status,
+    fields: recordFieldValues(recordFormSpec('EHW'), 'Pinout schedule', {
+      revision: '07', hwStage: 'HW_15', hardwareRevision: 'ASSY-01', connectorPinRows: lines.join(';'),
+    }),
+  }]).find(row => row.title === connectorPinSection);
+  const accepted = section(fixtureRows);
+  assert.deepEqual(accepted.missingFields, []);
+  assert.deepEqual(accepted.rows.map(row => row[0]), ['Bottom PCB · J1 · 1', 'Top PCB · J1 · 1', 'Vehicle interface · J1 · 1']);
+  assert.ok(accepted.rows.every(row => row[2].includes('TEST-PINOUT · Rev 07 · Record pinout-source · PCB ASSY-01')));
+  assert.match(section([...fixtureRows, fixtureRows[0].toLowerCase()]).rows[0][1], /BLOCKED.*unique assembly, connector and pin/);
+  assert.match(section([...fixtureRows, fixtureRows[0].replace('BOT-02|J1|1', 'BOT-03|J1|2')]).rows[0][1], /BLOCKED.*BOT-02.*BOT-03/);
+  assert.match(section(fixtureRows, 'draft').rows[0][1], /BLOCKED.*No approved pinout schedule/);
+  assert.match(section(['N/A: sealed optical module without electrical connectors']).rows[0][1], /Reviewed not applicable/);
+  const snapshot = { templateType:'HSI', templateVersion:'2026-12-12.2', releaseStatus:'Unissued', sections:[accepted], missingFields:[] };
+  const settings = {companyName:'TEST',techCenter:'',plantLocation:'',confidentialityNotice:'',complianceFooter:''};
+  const word = unzipSync(buildDraftDocx({documentId:'TEST-HSI',title:'Tracker HSI',revision:'01'},restoreDocumentDraftSnapshot(snapshot),settings));
+  assert.match(strFromU8(word['word/document.xml']), /<w:tbl>.*Assembly or boundary.*Bottom PCB.*BOT-02.*Top PCB.*TOP-05.*Vehicle interface.*HARNESS-03/);
+  const workbook = unzipSync(buildHsiDraftWorkbook(snapshot,'Tracker HSI'));
+  assert.match(strFromU8(workbook['xl/workbook.xml']), /Assembly Connectors/);
+  assert.match(strFromU8(workbook['xl/worksheets/sheet7.xml']), /Bottom PCB.*BOT-02.*Top PCB.*TOP-05.*Vehicle interface.*HARNESS-03.*TEST-PINOUT · Rev 07/);
+});
+
 test('HSI communication and debug tables use one approved PCB pinout and hold locked interface disagreements', async () => {
   const { communicationSection, programmingInterfaceSection, reviewHsiDesignTables, scopeHsiDesignRecords } = await import('../src/lib/hardware-engineering-sources.ts');
   const { recordFormSpec, recordFieldValues } = await import('../src/lib/record-form-catalogue.ts');
