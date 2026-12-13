@@ -964,6 +964,21 @@ test("§14.12 & §14.14: Transactional PGlite behavioral verification of inline 
       assert.deepEqual(saved,{status:"Draft", version:sheet.version});
     }
   }
+  const duplicateCorridorId = "test-conflicting-corridor";
+  const originalCorridor = sheet.custom_parameters.find(parameter => parameter.id === corridorId);
+  const originalEvaluation = sheet.parameter_values[corridorId];
+  await db.query(
+    "UPDATE project_input_sheets SET custom_parameters = custom_parameters || $2::jsonb, parameter_values = parameter_values || $3::jsonb WHERE id = $1",
+    [sheet.id, JSON.stringify([{ ...originalCorridor, id: duplicateCorridorId }]),
+      JSON.stringify({ [duplicateCorridorId]: { ...originalEvaluation, finalValue: "Device firmware | Synthetic device behavior" } })],
+  );
+  await assert.rejects(sheetCall(admin,"approve",{sheetId:sheet.id,expectedVersion:sheet.version}),/INPUT_CORRIDOR_EVALUATOR_REQUIRED/);
+  const afterConflict = (await db.query("SELECT status, version FROM project_input_sheets WHERE id = $1", [sheet.id])).rows[0];
+  assert.deepEqual(afterConflict, { status: "Draft", version: sheet.version });
+  await db.query(
+    "UPDATE project_input_sheets SET custom_parameters = custom_parameters - (jsonb_array_length(custom_parameters) - 1), parameter_values = parameter_values - $2::text WHERE id = $1",
+    [sheet.id, duplicateCorridorId],
+  );
   sheet=await sheetCall(admin,"approve",{sheetId:sheet.id,expectedVersion:sheet.version});assert.equal(sheet.status,"Approved");
   await assert.rejects(sheetCall(salLead,"input",{sheetId:sheet.id,expectedVersion:sheet.version,parameterId:"system_voltage",input:"24 V"}),/INPUT_BASELINE_LOCKED/);
   const baseline=(await db.query("SELECT details FROM project_input_events WHERE sheet_id=$1 AND action='approve'",[sheet.id])).rows[0].details;
