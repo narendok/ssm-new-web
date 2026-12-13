@@ -131,8 +131,8 @@ test('workbook uses an approved exact-baseline tolerance and leaves readings bla
   assert.match(sheet, /23\.5 to 24\.5 V/);
   assert.match(sheet, /TEST-LIMIT-01 · Rev 02/);
   const matrixRow = sheet.match(/<row r="\d+">[^]*?<\/row>/g).find(row => row.includes('>INT-0047<'));
-  assert.match(matrixRow, /<c r="H\d+"[^>]*><is><t[^>]*><\/t>/);
   assert.match(matrixRow, /<c r="J\d+"[^>]*><is><t[^>]*><\/t>/);
+  assert.match(matrixRow, /<c r="L\d+"[^>]*><is><t[^>]*><\/t>/);
   const outside = { ...record, fields:{...record.fields,minimumTolerance:'11.5',maximumTolerance:'12.5'} };
   const incompatible = approvedTestTolerances([outside],baseline,trace);
   assert.deepEqual(incompatible.rows,[]);
@@ -195,9 +195,10 @@ test('current Bring-Up matrix uses reviewed test point and stimulus before it ex
   const exportRows=(plan, limits=tolerance)=>strFromU8(unzipSync(buildHardwareDraftWorkbook({templateType:'BRINGUP-MATRIX',releaseStatus:'Unissued',projectStage:'OLD',
     sections:[sections,plan,limits]},'Test'))['xl/worksheets/sheet3.xml']);
   const matrix=exportRows(execution);
-  const actual=matrix.match(/<row r="\d+">[^]*?<\/row>/g).find(row=>row.includes('VU-07 / INT-0047'));
-  assert.match(actual,/VU-07 \/ INT-0047.*Rail check.*J1 pin 1 \/ TP9.*Synthetic controlled 24 V setup.*23.9 to 24.1 V.*SPEC-TEST · Rev 03/);
-  assert.match(actual,/<c r="H\d+"[^>]*><is><t[^>]*><\/t>.*<c r="J\d+"[^>]*><is><t[^>]*><\/t>/);
+  const actual=matrix.match(/<row r="\d+">[^]*?<\/row>/g).find(row=>row.includes('>VU-07<'));
+  assert.match(actual,/<c r="A\d+"[^>]*><is><t[^>]*>VU-07<.*Rail check.*J1 pin 1 \/ TP9.*Synthetic controlled 24 V setup.*<c r="F\d+"[^>]*><is><t[^>]*>INT-0047<.*<c r="G\d+"[^>]*><is><t[^>]*>SPEC-TEST · Rev 03.*23.9 to 24.1 V.*SPEC-TEST · Rev 03/);
+  assert.match(actual,/<c r="J\d+"[^>]*><is><t[^>]*><\/t>.*<c r="L\d+"[^>]*><is><t[^>]*><\/t>/);
+  assert.match(matrix,/<autoFilter ref="A\d+:O\d+"\/>/);
   assert.doesNotMatch(actual,/>OLD<|>Nominal voltage</);
   const withoutPlan=reviewTestExecutionPlan([{...record,fields:{...fields,netTestPoint:''}}],baseline,trace);
   assert.ok(withoutPlan.missingFields.some(item=>item.includes('test point')));

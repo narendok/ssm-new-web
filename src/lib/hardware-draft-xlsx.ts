@@ -5,7 +5,7 @@ import { analogScalingColumns, analogScalingSection, communicationColumns, commu
 
 const sheetNames = ["Procedure", "EOL Setup", "Test Parameters", "Jig Connection Map", "Firmware and Jig Handoff"];
 const matrixHeaders = [
-  "Test ID / Master ID", "Stage", "Net / Test Point", "Stimulus / Condition", "Nominal Expected",
+  "Test ID", "Stage", "Net / Test Point", "Stimulus / Condition", "Nominal Expected", "Requirement / Master ID", "Verification specification & revision",
   "Min / Max Tolerance", "Tolerance Source & Revision", "Actual Reading", "Units",
   "Result (PASS/FAIL/BLOCKED/NT/NA)", "Tech Initials", "Timestamp", "Requirement provenance",
 ];
@@ -26,12 +26,12 @@ function xml(value: string) {
     .replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }
 
-function sheetXml(rows: string[][], widths: number[]) {
+function sheetXml(rows: string[][], widths: number[], filterRange?: string) {
   const columns = widths.map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`).join("");
   const data = rows.map((row, index) => `<row r="${index + 1}">${row.map((value, col) =>
     `<c r="${String.fromCharCode(65 + col)}${index + 1}" t="inlineStr"><is><t xml:space="preserve">${xml(value)}</t></is></c>`,
   ).join("")}</row>`).join("");
-  return `<worksheet xmlns="${namespace}"><cols>${columns}</cols><sheetData>${data}</sheetData></worksheet>`;
+  return `<worksheet xmlns="${namespace}"><cols>${columns}</cols><sheetData>${data}</sheetData>${filterRange ? `<autoFilter ref="${filterRange}"/>` : ""}</worksheet>`;
 }
 
 export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnapshot, title: string) {
@@ -98,10 +98,9 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
       const [, limits, limitSource, limitUnit, condition] = matches.length === 1 && !blocker ? matches[0]! : [];
       const referenceOnly = blocker ? `Reference only — ${blocker.charAt(0).toLowerCase()}${blocker.slice(1)}`
         : matches.length > 1 ? "Reference only — conflicting approved tolerances" : "Reference only — not a pass/fail limit";
-      return [testId ? `${testId} / ${id}` : id, reviewedPlan ? stage ?? "" : snapshot.projectStage ?? "",
+      return [testId ?? "", reviewedPlan ? stage ?? "" : snapshot.projectStage ?? "",
         reviewedPlan ? point ?? "" : parts.join(" · "), reviewedPlan ? stimulus ?? "" : condition ?? "", value ?? "",
-        limits ?? referenceOnly, limitSource ?? "", "", limitUnit ?? units, "", "", "",
-        [provenance,planSource].filter(Boolean).join(" · ")];
+        id, planSource ?? "", limits ?? referenceOnly, limitSource ?? "", "", limitUnit ?? units, "", "", "", provenance ?? ""];
     });
     const rows = name === "Test Parameters"
       ? [...meta, ["Test specification", "Draft value", "Source"], ...templateRows, [], matrixHeaders, ...matrix,
@@ -127,11 +126,13 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
             ...(sections.get("Engineering original file review") ?? []),
             ...(sections.get("Verified reusable PCB evidence") ?? []),
           ] : [])];
+    const matrixStart = rows.indexOf(matrixHeaders) + 1;
+    const filterRange = matrixStart && matrix.length ? `A${matrixStart}:O${matrixStart + matrix.length}` : undefined;
     files[`xl/worksheets/sheet${index + 1}.xml`] = strToU8(sheetXml(rows, name === "Test Parameters"
-      ? [35, 24, 44, 28, 28, 40, 35, 20, 14, 36, 16, 23, 64]
+      ? [22, 24, 44, 28, 28, 24, 42, 40, 35, 20, 14, 36, 16, 23, 64]
       : name === "Jig Connection Map" ? [33, 40, 45, 26, 20, 20, 18, 20, 64]
       : name === "EOL Setup" ? [36, 56, 58, 40, 42, 64]
-      : name === "Procedure" ? [32, 56, 34, 48, 48, 48, 58] : [36, 56, 58]));
+      : name === "Procedure" ? [32, 56, 34, 48, 48, 48, 58] : [36, 56, 58], filterRange));
   });
   return packageWorkbook(files, sheetNames);
 }
