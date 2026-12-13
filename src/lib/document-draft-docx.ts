@@ -50,22 +50,26 @@ const engineeringTables = {
 const measurementTable = {columns:unitMeasurementColumns,widths:[1350,950,1050,1000,850,650,900,1050,1450,1800,2850],sourceLabel:""};
 
 function engineeringTable(rows: string[][], spec: {columns:readonly string[];widths:readonly number[];sourceLabel:string}, sourcePerRow = false) {
-  const tableRow = (values: readonly string[], header = false) => `<w:tr>${header ? "<w:trPr><w:tblHeader/></w:trPr>" : ""}${values.map(value =>
+  const tableRow = (values: readonly string[], header = false) => `<w:tr><w:trPr><w:cantSplit/>${header ? "<w:tblHeader/>" : ""}</w:trPr>${values.map(value =>
     header ? `<w:tc><w:tcPr><w:shd w:fill="17365D"/></w:tcPr><w:p><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>${escapeXml(value)}</w:t></w:r></w:p></w:tc>`
       : `<w:tc>${paragraph(value)}</w:tc>`).join("")}</w:tr>`;
   const borders = ["top", "left", "bottom", "right", "insideH", "insideV"].map(side => `<w:${side} w:val="single" w:sz="4" w:color="B8B8B8"/>`).join("");
   const grid = `<w:tblGrid>${spec.widths.map(width => `<w:gridCol w:w="${width}"/>`).join("")}</w:tblGrid>`;
-  return `${sourcePerRow ? "" : paragraph(`${spec.sourceLabel}: ${rows[0]?.[2]}`)}<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${borders}</w:tblBorders></w:tblPr>${grid}${tableRow(sourcePerRow ? [...spec.columns,"Reviewed sources"] : spec.columns,true)}${rows.map(row => tableRow(sourcePerRow ? [...row.slice(3),row[2] ?? ""] : row.slice(3))).join("")}</w:tbl>`;
+  const caption = !sourcePerRow && spec.sourceLabel && rows[0]?.[2] ? paragraph(`${spec.sourceLabel}: ${rows[0][2]}`) : "";
+  return `${caption}<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${borders}</w:tblBorders></w:tblPr>${grid}${tableRow(sourcePerRow ? [...spec.columns,"Reviewed sources"] : spec.columns,true)}${rows.map(row => tableRow(sourcePerRow ? [...row.slice(3),row[2] ?? ""] : row.slice(3))).join("")}</w:tbl>`;
 }
 
 export function buildDraftDocx(
   document: PrintableDocumentProps,
-  draft: ReturnType<typeof buildDocumentDraft> & { snapshot: Pick<PersistedDocumentDraftSnapshot, "requirementBaseline"> },
+  draft: ReturnType<typeof buildDocumentDraft> & { snapshot: Pick<PersistedDocumentDraftSnapshot, "requirementBaseline" | "priorDraft"> },
   settings: TemplateSettingsProps,
 ) {
   if (!draft.supported || !supportsDraftDocx(draft.type)) throw new Error("Word export is unavailable for this template.");
 
   const baseline = draft.snapshot.requirementBaseline;
+  const hsi = draft.type === "HSI";
+  const variantRows = hsi ? draft.sections.flatMap(section => section.rows.filter(row => row[0]?.startsWith("INT-0013 · "))) : [];
+  const hsiHeader = `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${["top","left","bottom","right","insideV"].map(side=>`<w:${side} w:val="single" w:sz="4"/>`).join("")}</w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="3400"/><w:gridCol w:w="3620"/></w:tblGrid><w:tr><w:tc>${paragraph(settings.companyName,true)}</w:tc><w:tc>${paragraph("Hardware–Software Interface")}${paragraph(document.project || "Project pending")}</w:tc><w:tc>${paragraph(document.documentId)}${paragraph(document.revision)}${paragraph(document.date || "Effective date pending")}</w:tc></w:tr></w:tbl>`;
   const hardware = isHardwareRequirementDraft(draft.type ?? "");
   const heading = (label: string) => hardware ? styledParagraph(label,"Heading1") : paragraph(label,true);
   const signers = [["Prepared By", document.preparedBy], ["Reviewed By", document.reviewedBy],
@@ -87,7 +91,15 @@ export function buildDraftDocx(
     paragraph(draft.snapshot.classification),
     paragraph(`Source: ${draft.snapshot.source?.reference ?? "No linked source"}`),
     ...(baseline ? [paragraph(`Requirements baseline: Rev ${baseline.revision} · version ${baseline.version} · ${baseline.sheetId}`)] : []),
-    ...draft.sections.flatMap((section) => {
+    ...(hsi ? [heading("Variant applicability"), ...(!variantRows.length ? [paragraph("Variant not recorded in the saved requirements. Owner EHW · Release review pending")] : [engineeringTable(
+      variantRows.map(([field,value,source])=>[field!,value!,source!,field!,value!]),
+      {columns:["Variant requirement","Applicability"],widths:[2400,3650,2950],sourceLabel:""},true,
+    )]), heading("Document revision history"), engineeringTable([
+      ["", "", "", document.revision, "Draft · Unissued"],
+      ...(draft.snapshot.priorDraft ? [["", "", "", draft.snapshot.priorDraft.reference, "Previous draft referenced by this revision"]] : []),
+    ],{columns:["Revision or document reference","Saved status"],widths:[4700,4300],sourceLabel:""})] : []),
+    ...draft.sections.flatMap(savedSection => {
+      const section = hsi && variantRows.length ? {...savedSection,rows:savedSection.rows.filter(row=>!variantRows.includes(row))} : savedSection;
       const renderRow = ([field,value,source]:string[]) => paragraph(`${field}: ${value ?? ""}${source ? ` (${source})` : ""}`);
       if (draft.type === "UNIT-EVIDENCE" && section.title.startsWith(`${unitMeasurementSection} · `)) {
         const detailed = section.rows.filter(row=>row.length === unitMeasurementColumns.length + 3);
@@ -104,6 +116,21 @@ export function buildDraftDocx(
       }
       const reviewedRows = table && section.rows.length > 0 &&
         section.rows.every(row => row.length === table.columns.length + 3 && row[2] && row[2] === section.rows[0]?.[2]);
+      if (draft.type === "HSI" && table && !reviewedRows) {
+        const details = section.rows.filter(row => row.length === table.columns.length + 3 && row[2]);
+        if (details.length && details.every(row => row[2] === details[0]?.[2])) {
+          return [heading(section.title), engineeringTable(details,table),
+            ...section.rows.filter(row => !details.includes(row)).map(renderRow)];
+        }
+      }
+      if (draft.type === "HSI" && !table && section.rows.length && section.rows.every(row => row.length === 3)) {
+        const parameterLabel = (field: string) => /^[a-z][a-zA-Z0-9]+$/.test(field)
+          ? field.replace(/([a-z0-9])([A-Z])/g,"$1 $2").replace(/^./, letter => letter.toUpperCase()) : field;
+        return [heading(section.title), engineeringTable(
+          section.rows.map(([field, value, source]) => [field!, value!, source!, parameterLabel(field!), value!]),
+          {columns:["Parameter", "Specification details"],widths:[2400,3650,2950],sourceLabel:""}, true,
+        )];
+      }
       return [heading(section.title), ...(reviewedRows ? [engineeringTable(section.rows, table)]
         : section.rows.map(renderRow))];
     }),
@@ -122,7 +149,7 @@ export function buildDraftDocx(
     "_rels/.rels": strToU8(`<Relationships xmlns="${packageBase}/relationships"><Relationship Id="rId1" Type="${office}/officeDocument" Target="word/document.xml"/></Relationships>`),
     "word/_rels/document.xml.rels": strToU8(`<Relationships xmlns="${packageBase}/relationships"><Relationship Id="rId1" Type="${office}/header" Target="header.xml"/><Relationship Id="rId2" Type="${office}/footer" Target="footer.xml"/>${hardware ? `<Relationship Id="rId3" Type="${office}/styles" Target="styles.xml"/>` : ""}</Relationships>`),
     "word/document.xml": strToU8(`<w:document xmlns:w="${word}" xmlns:r="${office}"><w:body>${body}<w:sectPr><w:headerReference w:type="default" r:id="rId1"/><w:footerReference w:type="default" r:id="rId2"/>${pageSize}<w:pgMar w:top="1440" w:right="1440" w:bottom="${hardware ? "2160" : "1440"}" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`),
-    "word/header.xml": strToU8(`<w:hdr xmlns:w="${word}">${paragraph(settings.companyName, true)}${hardware ? paragraph(`${document.title} · ${document.documentId} · ${document.revision} · ${document.date || "Date pending"}`) : paragraph([settings.techCenter, settings.plantLocation].filter(Boolean).join(" · "))}</w:hdr>`),
+    "word/header.xml": strToU8(`<w:hdr xmlns:w="${word}">${hsi ? hsiHeader : paragraph(settings.companyName, true)+(hardware ? paragraph(`${document.title} · ${document.documentId} · ${document.revision} · ${document.date || "Date pending"}`) : paragraph([settings.techCenter, settings.plantLocation].filter(Boolean).join(" · ")))}</w:hdr>`),
     "word/footer.xml": strToU8(`<w:ftr xmlns:w="${word}">${signOff}${paragraph(settings.confidentialityNotice)}${paragraph(settings.complianceFooter)}${hardware ? paragraph(draft.snapshot.classification) : ""}<w:p><w:r><w:t xml:space="preserve">DRAFT · UNISSUED · Page </w:t></w:r><w:fldSimple w:instr="PAGE"/></w:p></w:ftr>`),
     ...(hardware ? {"word/styles.xml":strToU8(hardwareStyles)} : {}),
   });

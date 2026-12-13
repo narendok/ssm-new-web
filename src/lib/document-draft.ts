@@ -477,6 +477,7 @@ export function restoreDocumentDraftSnapshot(snapshot: PersistedDocumentDraftSna
       classification: snapshot.classification || (isClientDeliverable ? "Client deliverable — release and access require explicit authorization" : "Internal engineering document — internal confidential"),
       ...(snapshot.requirementBaseline ? { requirementBaseline: { ...snapshot.requirementBaseline } } : {}),
       ...(snapshot.bomSource ? { bomSource: { ...snapshot.bomSource } } : {}),
+      ...(snapshot.priorDraft ? { priorDraft: { ...snapshot.priorDraft } } : {}),
     },
     sections,
   };

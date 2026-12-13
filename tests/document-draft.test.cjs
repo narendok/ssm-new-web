@@ -1608,3 +1608,24 @@ test('Catalogue family IDs map correctly across commercial, engineering, product
   assert.equal(buildDocumentDraft('Invoice', 'HLPL-INV-01', undefined, undefined, 'INV').catalogueFamilyId, 'D26');
 });
 
+
+test('HSI Word document controls retain only the saved variant and recorded prior draft', async () => {
+  const {buildDraftDocx}=await import('../src/lib/document-draft-docx.ts');
+  const {unzipSync,strFromU8}=require('fflate');
+  const snapshot={templateType:'HSI',templateVersion:'test',releaseStatus:'Unissued',missingFields:[],
+    priorDraft:{documentId:'prior',reference:'CONTROLLED-PRIOR-01'},sections:[{title:'Interface baseline',rows:[
+      ['INT-0013 · Required product variant','Synthetic V2','Requirements Rev 1 v73 · Owner EHW'],
+      ['nominalSupplyVoltage','24 V','Reviewed schematic'],
+    ]}]};
+  const props={documentId:'CONTROLLED-02',title:'Synthetic HSI',project:'Fixture project',revision:'Rev 02',date:'Effective date pending'};
+  const settings={companyName:'TEST',techCenter:'',plantLocation:'',confidentialityNotice:'',complianceFooter:''};
+  const exportDoc=source=>unzipSync(buildDraftDocx(props,restoreDocumentDraftSnapshot(source),settings));
+  const files=exportDoc(snapshot);
+  const body=strFromU8(files['word/document.xml']);
+  assert.match(strFromU8(files['word/header.xml']),/<w:tbl>.*Hardware–Software Interface.*Fixture project.*CONTROLLED-02.*Effective date pending/s);
+  assert.match(body,/Variant applicability.*INT-0013.*Synthetic V2.*Owner EHW.*Document revision history.*CONTROLLED-PRIOR-01/s);
+  assert.equal((body.match(/INT-0013/g)||[]).length,1);
+  assert.match(body,/Nominal Supply Voltage.*24 V/);
+  assert.match(strFromU8(exportDoc({...snapshot,priorDraft:undefined,sections:[]})['word/document.xml']),/Variant not recorded.*Owner EHW/);
+});
+
