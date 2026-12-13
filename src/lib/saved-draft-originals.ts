@@ -31,7 +31,8 @@ export function savedDraftOriginals(snapshot: Pick<PersistedDocumentDraftSnapsho
       } else if (snapshot.templateType === "UNIT-EVIDENCE" && section.title === "Reviewed unit execution setup" &&
         field.endsWith(" · Firmware used")) {
         const citation = engineering.exec(source);
-        if (citation?.groups?.checksum && value.endsWith(` · SHA-256 ${citation.groups.checksum}`) && !value.startsWith("BLOCKED")) {
+        const declaredChecksum = citation?.groups?.["checksum"];
+        if (declaredChecksum && value.endsWith(` · SHA-256 ${declaredChecksum}`) && !value.startsWith("BLOCKED")) {
           match = citation;
           label = field;
         }
