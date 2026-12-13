@@ -1622,9 +1622,11 @@ test('HSI Word document controls retain only the saved variant and recorded prio
   const {buildDraftDocx}=await import('../src/lib/document-draft-docx.ts');
   const {unzipSync,strFromU8}=require('fflate');
   const snapshot={templateType:'HSI',templateVersion:'test',releaseStatus:'Unissued',missingFields:[],
-    priorDraft:{documentId:'prior',reference:'CONTROLLED-PRIOR-01'},sections:[{title:'Interface baseline',rows:[
+    requirementBaseline:{sheetId:'sheet',revision:1,version:73},priorDraft:{documentId:'prior',reference:'CONTROLLED-PRIOR-01'},sections:[{title:'Interface baseline',rows:[
       ['INT-0013 · Required product variant','Synthetic V2','Requirements Rev 1 v73 · Owner EHW'],
       ['nominalSupplyVoltage','24 V','Reviewed schematic'],
+      ['INT-0047 · Nominal supply voltage','24 V','Requirements Rev 1 v73 · Owner EHW'],
+      ['INT-0073 · Digital inputs','Ignition, Tamper','Requirements Rev 1 v73 · Owner EHW'],
     ]}]};
   const props={documentId:'CONTROLLED-02',title:'Synthetic HSI',project:'Fixture project',revision:'Rev 02',date:'Effective date pending'};
   const settings={companyName:'TEST',techCenter:'',plantLocation:'',confidentialityNotice:'',complianceFooter:''};
@@ -1635,9 +1637,15 @@ test('HSI Word document controls retain only the saved variant and recorded prio
   assert.match(body,/Variant applicability.*INT-0013.*Synthetic V2.*Owner EHW.*Document revision history.*CONTROLLED-PRIOR-01/s);
   assert.equal((body.match(/INT-0013/g)||[]).length,1);
   assert.match(body,/Nominal Supply Voltage.*24 V/);
+  assert.match(body,/Power supply and digital inputs.*nominal supply of 24 V.*required digital input signals are Ignition, Tamper/);
+  const conflicted = {...snapshot,sections:snapshot.sections.map(section=>({...section,rows:[
+    ...section.rows,['INT-0047 · Nominal supply voltage','12 V','Conflicting locked row'],
+  ]}))};
+  const conflictBody=strFromU8(exportDoc(conflicted)['word/document.xml']);
+  assert.doesNotMatch(conflictBody,/The locked baseline specifies a nominal supply/);
+  assert.match(conflictBody,/Conflicting locked row/);
   assert.match(strFromU8(exportDoc({...snapshot,priorDraft:undefined,sections:[]})['word/document.xml']),/Variant not recorded.*Owner EHW/);
 });
-
 
 test('HSI distinguishes reviewed microcontroller design from locked storage requirements', async () => {
   const {mergeApprovedEngineeringSources}=await import('../src/lib/hardware-engineering-sources.ts');
