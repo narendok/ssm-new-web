@@ -12,9 +12,22 @@ const unitReviewOwners: Readonly<Record<string, string>> = {
   approvalEvidence: "QA", unitEvidenceReviewNotes: "QA",
 };
 
+const stationReviewOwners: Readonly<Record<string, string>> = {
+  stationRevision: "Manufacturing", jigRevision: "Manufacturing", fixtureWiring: "Manufacturing / Hardware",
+  pinMap: "Hardware", pogoPinMap: "Manufacturing / Hardware", harnessCircuitMap: "Manufacturing / Hardware",
+  harnessWireSpecification: "Manufacturing / Hardware", signalDirections: "Hardware", ncDnpCircuits: "Hardware",
+  relayMatrix: "Manufacturing / Hardware", loadMap: "Manufacturing / Hardware", partsList: "Manufacturing",
+  approvedSubstitutions: "Manufacturing / Hardware", instrumentList: "Manufacturing",
+  calibrationEvidence: "QA", stationQualification: "Manufacturing / QA", benchSupplyRating: "Manufacturing / Hardware",
+  currentLimitSetting: "Hardware / QA", protectionLimits: "Hardware / QA", emergencyStop: "Manufacturing / QA",
+  reversePolarityProtection: "Hardware / QA", currentFoldback: "Hardware / QA", safeShutdown: "Manufacturing / QA",
+  nominalSupplyVoltage: "Hardware", minimumOperatingVoltage: "Hardware", maximumOperatingVoltage: "Hardware",
+};
+
 export function hardwareReviewItem(type: string | undefined, field: string) {
-  const owner = type === "UNIT-EVIDENCE" && unitReviewOwners[field];
-  if (!owner || typeof owner !== "string") return field;
+  const owners = type === "UNIT-EVIDENCE" ? unitReviewOwners : type === "STATION-WIRING" ? stationReviewOwners : undefined;
+  const owner = owners?.[field];
+  if (typeof owner !== "string") return field;
   const label = field.replace(/([a-z])([A-Z])/g, (_, first: string, next: string) => `${first} ${next.toLowerCase()}`)
     .replace(/^./, first => first.toUpperCase())
     .replace(/^Pcb\b/, "PCB").replace(/^Ncr\b/, "NCR");
