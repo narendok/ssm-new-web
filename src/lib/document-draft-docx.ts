@@ -155,12 +155,14 @@ export function buildDraftDocx(
       }
       const stationSpecifications = draft.type === "STATION-WIRING" &&
         (section.title === "Station and fixture interconnect" || section.title === "Instrumentation and protection");
-      if ((hsi || stationSpecifications) && !table && section.rows.length && section.rows.every(row => row.length === 3)) {
+      const unitRegister = draft.type === "UNIT-EVIDENCE" &&
+        ["Unit test record", "NCR and retest", "NCR evidence and retest history", "Dispatch sign-off"].includes(section.title);
+      if ((hsi || stationSpecifications || unitRegister) && !table && section.rows.length && section.rows.every(row => row.length === 3)) {
         const parameterLabel = (field: string) => /^[a-z][a-zA-Z0-9]+$/.test(field)
           ? field.replace(/([a-z0-9])([A-Z])/g,"$1 $2").replace(/^./, letter => letter.toUpperCase()) : hardwareDraftParameterLabel(field);
         return [heading(section.title), engineeringTable(
           section.rows.map(([field, value, source]) => [field!, value!, source!, parameterLabel(field!), value!]),
-          {columns:[stationSpecifications ? "Station requirement" : "Parameter", "Specification details"],widths:[2400,3650,2950],sourceLabel:""}, true,
+          {columns:[stationSpecifications ? "Station requirement" : unitRegister ? "Evidence or decision" : "Parameter", unitRegister ? "Recorded value or disposition" : "Specification details"],widths:[2400,3650,2950],sourceLabel:""}, true,
         )];
       }
       return [heading(section.title), ...(reviewedRows ? [engineeringTable(section.rows, table)]
