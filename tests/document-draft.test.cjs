@@ -458,6 +458,38 @@ test('Unit Evidence keeps recorded failures separate and verifies readings again
   assert.deepEqual(reviewUnitMeasurements([scaled],baseline,plan,[original(retest)],units).missingFields,[]);
 });
 
+test('Unit Evidence preserves EOL identity and the exact approved station revision without inferring an execution profile', async () => {
+  const { reviewUnitRunTraceability } = await import('../src/lib/hardware-retest-evidence.ts');
+  const { recordFormSpec, recordFieldValues } = await import('../src/lib/record-form-catalogue.ts');
+  const { buildDraftDocx } = await import('../src/lib/document-draft-docx.ts');
+  const { unzipSync, strFromU8 } = require('fflate');
+  const fields = {
+    revision:'01', serialNumber:'TEST-UNIT-01', result:'FAIL', operator:'TEST-OP', testDate:'2026-12-13T09:00:00+05:30',
+    runEnvironment:'End-of-line', testedProductModel:'TEST-MODEL', testedStationIdentifier:'TEST-ST-01', testedProductionLine:'TEST-LINE-A',
+    testedFixture:'FIX-TEST', testedFixtureRevision:'03', testedProfileReference:'EOL-PROFILE', testedProfileRevision:'04',
+    testedDeviceIdentity:'TEST-DEVICE-01', testedSimIdentity:'N/A: test unit uses a wired server emulator',
+  };
+  const run = {id:'run-01',reference:'RUN-TEST',type:'Unit test record',status:'approved',
+    fields:recordFieldValues(recordFormSpec('EMF'),'Unit test record',fields)};
+  const fixture = {id:'fixture-03',reference:'FIX-TEST',type:'Fixture wiring',status:'approved',
+    fields:{revision:'03',stationIdentifier:'TEST-ST-01',stationRevision:'ST-REV-B'}};
+  const review = (source, records=[fixture])=>reviewUnitRunTraceability([source],records);
+  const captured = review(run);
+  assert.deepEqual(captured.missingFields,[]);
+  assert.match(captured.rows.find(([name])=>name.endsWith('Station / production line'))[2],/FIX-TEST · Rev 03 · Record fixture-03/);
+  assert.match(captured.rows.find(([name])=>name.endsWith('as recorded)'))[1],/EOL-PROFILE · Rev 04/);
+  const revised = {...fixture,fields:{...fixture.fields,revision:'04'}};
+  const blocked = review({...run,fields:{...run.fields,testedSimIdentity:'N/A: pending',testDate:'2026-12-13',testedProfileRevision:''}},[revised]);
+  assert.deepEqual(blocked.missingFields.map(x=>x.split(' · ')[1]),['Run timestamp','Station / production line','Test profile used (as recorded)','SIM identity / profile']);
+  assert.deepEqual(review({ ...run, fields:{revision:'01',runEnvironment:'Bench'} }).missingFields,[]);
+  assert.match(review({ ...run, fields:{...run.fields,runEnvironment:'Bench'} }).rows[0][1],/reconcile Bench/);
+  const restored = restoreDocumentDraftSnapshot({templateType:'UNIT-EVIDENCE',templateVersion:'2026-12-13.1',
+    releaseStatus:'Unissued',sections:[captured],missingFields:[]});
+  const word = strFromU8(unzipSync(buildDraftDocx({documentId:'TEST',title:'Unit Evidence',revision:'01'},restored,
+    {companyName:'TEST',techCenter:'',plantLocation:'',confidentialityNotice:'',complianceFooter:''}))['word/document.xml']);
+  assert.match(word,/Recorded unit and station traceability.*TEST-LINE-A.*EOL-PROFILE · Rev 04.*TEST-DEVICE-01.*wired server emulator/);
+});
+
 test('Unit Evidence verifies the recorded binary and QA instrument calibration as of the run date', async () => {
   const { reviewUnitExecutionContext } = await import('../src/lib/hardware-retest-evidence.ts');
   const { recordFields, recordFormSpec } = await import('../src/lib/record-form-catalogue.ts');

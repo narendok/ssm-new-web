@@ -311,6 +311,73 @@ function hasZonedTimestamp(value: string) {
     validUtcDay(value.slice(0,10)) && Number.isFinite(Date.parse(value));
 }
 
+export function reviewUnitRunTraceability(runs: readonly AnalysisRecord[], records: readonly AnalysisRecord[]) {
+  const fixtures = records.filter(record => approvedStatuses.has(record.status.trim().toLowerCase()) &&
+    ["fixture wiring", "fixture drawing", "jig wiring", "station wiring"].includes(record.type.trim().toLowerCase()));
+  const missingFields: string[] = [];
+  const recorded = (value?: string) => {
+    const text = value?.trim() ?? "";
+    return /^(?:TBD|unknown|pending|none|N\/A)(?:\s*:|\s|$)/i.test(text) ? "" : text;
+  };
+  const rows = runs.flatMap(run => {
+    const f = run.fields;
+    const revision = recorded(f["revision"]);
+    const cite = `${run.reference} · Rev ${revision || "not recorded"} · Record ${run.id}`;
+    const output: string[][] = [];
+    const add = (name: string, value: string, reason: string, source = cite) => {
+      const label = `${run.reference} · ${name}`;
+      if (value) output.push([label, value, source]);
+      else {
+        missingFields.push(label);
+        output.push([label, `BLOCKED — ${reason}`, `${source} · Owner EMF / QA · Release review pending`]);
+      }
+    };
+    const environment = f["runEnvironment"]?.trim();
+    if (!revision || !approvedStatuses.has(run.status.trim().toLowerCase()) || !isUnitTestEvidenceRecord(run.type)) {
+      add("Run traceability", "", "use an approved unit run at a recorded revision");
+      return output;
+    }
+    const eol = environment === "End-of-line";
+    const eolKeys = ["testedProductModel","testedStationIdentifier","testedProductionLine","testedProfileReference",
+      "testedProfileRevision","testedDeviceIdentity","testedSimIdentity"];
+    const conflicting = environment === "Bench" && eolKeys.some(key => f[key]?.trim());
+    add("Test environment", eol || (environment === "Bench" && !conflicting) ? environment : "",
+      conflicting ? "reconcile Bench with the recorded EOL details" : "confirm whether the run was Bench or End-of-line");
+    if (!eol) return output;
+
+    add("Product / model", recorded(f["testedProductModel"]), "record the tested product or model");
+    add("Unit serial / operator", [f["serialNumber"], f["operator"]].every(recorded)
+      ? `${f["serialNumber"]!.trim()} · Operator ${f["operator"]!.trim()}` : "", "record the unit serial and operator");
+    const timestamp = recorded(f["testDate"]);
+    add("Run timestamp", hasZonedTimestamp(timestamp) ? timestamp : "", "record the station timestamp with its time zone");
+    const station = recorded(f["testedStationIdentifier"]);
+    const line = recorded(f["testedProductionLine"]);
+    const fixtureRef = recorded(f["testedFixture"]);
+    const fixtureRev = recorded(f["testedFixtureRevision"]);
+    const matching = fixtures.filter(fixture => fixtureRef && fixtureRev &&
+      [fixture.id, fixture.reference].includes(fixtureRef) && fixture.fields["revision"]?.trim() === fixtureRev);
+    const fixture = matching.length === 1 ? matching[0] : undefined;
+    const fixtureCitation = fixture ? `${fixture.reference} · Rev ${fixtureRev} · Record ${fixture.id}`
+      : [fixtureRef, fixtureRev && `Rev ${fixtureRev}`].filter(Boolean).join(" · ");
+    const stationSource = [cite, fixtureCitation, station && `Recorded station ${station}`, line && `Recorded line ${line}`].filter(Boolean).join(" · ");
+    add("Station / production line", station && line && fixture?.fields["stationIdentifier"]?.trim() === station &&
+      recorded(fixture.fields["stationRevision"]) ? `${station} · ${fixture.fields["stationRevision"]!.trim()} · Line ${line}` : "",
+      "record the line and match the station ID to the approved fixture and station revision used for the run", stationSource);
+    const profile = recorded(f["testedProfileReference"]);
+    const profileRevision = recorded(f["testedProfileRevision"]);
+    add("Test profile used (as recorded)", profile && profileRevision ? `${profile} · Rev ${profileRevision}` : "",
+      "record the test script or profile and revision used for the run");
+    for (const [key, name] of [["testedDeviceIdentity", "Device identity"], ["testedSimIdentity", "SIM identity / profile"]] as const) {
+      const raw = f[key]?.trim() ?? "";
+      const reason = raw.match(/^N\/A\s*:\s*(.+)$/i)?.[1];
+      add(name, reason && recorded(reason) ? `Recorded not applicable · ${reason}` : recorded(raw),
+        "record the identity used or a reason it is not applicable");
+    }
+    return output;
+  });
+  return { title:"Recorded unit and station traceability", rows, missingFields };
+}
+
 export function reviewUnitExecutionContext(runs: readonly AnalysisRecord[], records: readonly AnalysisRecord[], originals: readonly EngineeringOriginal[]) {
   const approved = records.filter(record=>approvedStatuses.has(record.status.trim().toLowerCase()) && record.fields["revision"]?.trim());
   const cite = (record: AnalysisRecord) => `${record.reference} · Rev ${record.fields["revision"]} · Record ${record.id}`;

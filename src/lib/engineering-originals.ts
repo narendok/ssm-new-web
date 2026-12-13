@@ -6,6 +6,10 @@ export function isUnitTestEvidenceRecord(type: string) {
   return unitTestRecordTypes.has(type.trim().toLowerCase());
 }
 
+export function isUnitEvidenceDraftSource(type: string) {
+  return isUnitTestEvidenceRecord(type) || /^(dispatch sign-off|dispatch inspection)$/i.test(type.trim());
+}
+
 export const engineeringOriginalTypes = {
   schematic: ["Schematic PDF"],
   bom: ["BOM"],
