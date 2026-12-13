@@ -23,6 +23,7 @@ export function savedDraftOriginals(snapshot: Pick<PersistedDocumentDraftSnapsho
       if (section.title === "Engineering original file review" && field.startsWith("Original · ") && value.endsWith(" · Verified original")) {
         match = engineering.exec(source);
         label = field.slice("Original · ".length);
+        fileName = value.slice(0, -" · Verified original".length).trim();
       } else if (snapshot.templateType === "UNIT-EVIDENCE" && section.title === "Unit test original file review" &&
         field.startsWith("Unit evidence original · ") && value.endsWith(" · Verified original")) {
         match = engineering.exec(source);

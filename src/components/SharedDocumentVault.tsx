@@ -17,6 +17,7 @@ import { getSharedVaultDocuments, registerSharedDocument } from "@/lib/shared-va
 import { getSharedDepartmentRoleConfiguration } from "@/lib/department-roles.functions";
 import { attachmentRevisionOptions,latestApprovedVaultBaseline,savedDraftBaselineNotice,setVaultDocumentParam,vaultDisplayDocuments,vaultRelatedRecords, type VaultDisplayDocument } from "@/lib/shared-vault";
 import { beginControlledDocumentUpload,completeControlledDocumentUpload,getControlledDocumentDownload,listControlledDocumentFiles,listEngineeringOriginals } from "@/lib/controlled-documents.functions";
+import { verifyControlledFileBytes } from "@/lib/controlled-file-integrity";
 import type { TestMembership } from "@/lib/test-auth.functions";
 import { SharedMasterSelect } from "./SharedMasterSelect";
 import { isSelectableMasterStatus } from "@/lib/shared-master-options";
@@ -34,7 +35,7 @@ import { annotateHardwareDraftBlockers, applyHardwareOwnerInputs, approvedTestTo
 import { engineeringOriginalTypes, isUnitTestEvidenceRecord } from "@/lib/engineering-originals";
 import { savedDraftOriginals } from "@/lib/saved-draft-originals";
 import { hardwareCoverageSections, hardwareDraftOptions, hardwareReuseEvidence, isHardwareRequirementDraft, loadMasterRequirements, matchesLockedDraftLaunch, mergeHardwareRequirementFields, reviewHardwareRequirementCoverage, traceHardwareRequirements, type LockedDraftLaunch } from "@/lib/hardware-requirement-trace";
-import { DocumentStandardViewer, type TemplateSettingsProps } from "./DocumentStandardViewer";
+import { DocumentStandardViewer, type PrintableDocumentProps, type TemplateSettingsProps } from "./DocumentStandardViewer";
 import { extractDocumentContent, type IngestionExtractionResult } from "@/lib/document-ingestion-extractor";
 import { resolveAllEntities, type CanonicalMatchSummary } from "@/lib/document-canonical-matching";
 import { CATALOGUE_FAMILY_BY_UPLOAD_TYPE, type UploadType } from "@/lib/document-upload-pilot";
@@ -139,6 +140,10 @@ export function SharedDocumentVault({
   const savedDraft=current?.autoDraftSnapshot;
   const draftOriginals=current?.uploadScope==="internal" ? savedDraftOriginals(savedDraft) : [];
   const printableDraft=savedDraft?restoreDocumentDraftSnapshot(savedDraft):undefined;
+  const fixtureSources = savedDraft?.templateType === "STATION-WIRING"
+    ? savedDraft.sections.find(section => section.title === "Approved engineering sources")?.rows.filter(([kind]) => kind === "FIXTURE") ?? [] : [];
+  const fixtureOriginals = draftOriginals.filter(original => original.fileName && fixtureSources.some(([, , source]) =>
+    source?.startsWith(`${original.label} · Rev ${original.revision} · `)));
   async function copyDraftLink() {
     if(!current)return;
     const link = new URL(window.location.pathname,window.location.origin);
@@ -182,9 +187,59 @@ export function SharedDocumentVault({
       setError(error instanceof Error ? error.message : "The workbook export failed.");
     }
   }
+
+  async function exportStationPackage() {
+    if (!current || !printableDocument || !printableDraft || !fixtureOriginals.length) return;
+    setBusy(true);
+    setError("");
+    try {
+      const [{buildDraftDocx}, {strToU8, zipSync}] = await Promise.all([import("@/lib/document-draft-docx"), import("fflate")]);
+      const reference = printableDocument.documentId.replace(/[^\w.-]/g, "_");
+      const entries: Record<string, Uint8Array> = {
+        [`${reference}-draft.docx`]: buildDraftDocx(printableDocument, printableDraft, templateSettings),
+      };
+      const manifest = [];
+      for (const original of fixtureOriginals) {
+        const signed = await download({data:{fileId:original.fileId,draftDocumentId:current.id}});
+        const response = await fetch(signed.url, {cache:"no-store"});
+        if (!response.ok) throw new Error(`Could not download ${original.fileName}.`);
+        const bytes = await response.arrayBuffer();
+        await verifyControlledFileBytes(bytes, {size_bytes:signed.sizeBytes,checksum:original.checksum});
+        const name = original.fileName!.replace(/[^\w.-]/g, "_");
+        const path = `fixture-originals/${original.fileId}-${name}`;
+        entries[path] = new Uint8Array(bytes);
+        manifest.push({path, reference:original.label, revision:original.revision, documentId:original.documentId,
+          fileId:original.fileId, sha256:original.checksum});
+      }
+      entries["fixture-originals.json"] = strToU8(JSON.stringify(manifest,null,2));
+      const archive = zipSync(entries, {level:0});
+      const url = URL.createObjectURL(new Blob([Uint8Array.from(archive).buffer], {type:"application/zip"}));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${reference}-station-wiring-draft.zip`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "The Station Wiring package could not be downloaded.");
+    } finally {
+      setBusy(false);
+    }
+  }
   const savedDraftStage=savedDraft?.projectRecordId
     ? `${savedDraft.projectPhase||"Phase not captured"} · ${savedDraft.projectStage||"Stage not captured"}`
     : "Common document";
+  const printableDocument: PrintableDocumentProps | undefined = current && savedDraft ? {
+    documentId: current.part || current.id,
+    title: current.title,
+    stage: savedDraftStage,
+    project: savedDraft.projectReference || (savedDraft.projectRecordId ? "Project reference not captured" : "Common / unlinked"),
+    revision: `Rev ${current.revision || "01"}`,
+    date: "Not effective · unissued",
+    status: "Draft · Unissued",
+    preparedBy: {name:"Not recorded",role:"Author",date:"Not recorded",status:"Pending"},
+    reviewedBy: {name:"Department lead",role:"Reviewer",date:"Awaiting review",status:"Pending"},
+    approvedBy: {name:"Authorized approver",role:"Approver",date:"Awaiting release",status:"Pending"},
+  } : undefined;
   const stageCode=(value:string|undefined)=>value?.match(/(?:^|\b)((?:G[0-9]|CM|CL|INT|RM|HW|FW|SW|QA|C)_[0-9]{2}|C[0-9]{2})(?:\b|$)/)?.[1];
   const projectStageCode=stageCode(currentProject?.fields["currentStage"]||currentProject?.fields["lifecycleStage"]||currentProject?.fields["stage"]);
   const recordStageCode=hardwareAttachmentForRecordType(currentRecord?.type||"")?.stageCode||stageCode(currentRecord?.fields["recordStage"]||currentRecord?.fields["stageCode"]||currentRecord?.fields["lifecycleStage"]||currentRecord?.fields["stage"]);
@@ -563,7 +618,7 @@ export function SharedDocumentVault({
       <Button size="sm" variant="link" onClick={()=>setSelected("")}>Clear document link</Button>
     </div>}
     {current?<div className="space-y-4 rounded-xl border border-border bg-card p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2"><div><h2 className="font-semibold">{current.title}</h2><p className="text-xs text-muted-foreground">{current.type} · Draft · Release not recorded</p><p className="text-xs text-muted-foreground">{current.part||current.id}</p></div><div className="flex flex-wrap gap-2">{canImportSor&&<Button size="sm" variant="outline" disabled={busy||files.isPending||!latestOriginal} onClick={()=>void openSorInRequirements()}>{busy?"Reading controlled SOR…":"Extract SOR into Requirements"}</Button>}{savedDraft&&<Button size="sm" variant="outline" onClick={()=>void copyDraftLink()}>Copy draft link</Button>}{printableDraft&&<Button size="sm" variant="outline" onClick={()=>setDraftPreviewOpen(true)}>Preview draft / Save PDF</Button>}{(savedDraft?.templateType==="HSI"||savedDraft?.templateType==="BRINGUP-MATRIX")&&<Button size="sm" variant="outline" onClick={()=>void exportHardwareWorkbook()}>Download draft workbook</Button>}</div></div>
+      <div className="flex flex-wrap items-start justify-between gap-2"><div><h2 className="font-semibold">{current.title}</h2><p className="text-xs text-muted-foreground">{current.type} · Draft · Release not recorded</p><p className="text-xs text-muted-foreground">{current.part||current.id}</p></div><div className="flex flex-wrap gap-2">{canImportSor&&<Button size="sm" variant="outline" disabled={busy||files.isPending||!latestOriginal} onClick={()=>void openSorInRequirements()}>{busy?"Reading controlled SOR…":"Extract SOR into Requirements"}</Button>}{savedDraft&&<Button size="sm" variant="outline" onClick={()=>void copyDraftLink()}>Copy draft link</Button>}{printableDraft&&<Button size="sm" variant="outline" onClick={()=>setDraftPreviewOpen(true)}>Preview draft / Save PDF</Button>}{(savedDraft?.templateType==="HSI"||savedDraft?.templateType==="BRINGUP-MATRIX")&&<Button size="sm" variant="outline" onClick={()=>void exportHardwareWorkbook()}>Download draft workbook</Button>}{fixtureOriginals.length>0&&<Button size="sm" variant="outline" disabled={busy} onClick={()=>void exportStationPackage()}>Download Station Wiring package</Button>}</div></div>
       {baselineNotice&&<p role="status" className="rounded border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs">{baselineNotice}</p>}
       {canUpload&&current.uploadScope==="internal"&&savedDraft?.projectRecordId&&savedDraft.templateType&&isHardwareRequirementDraft(savedDraft.templateType)&&
         <Button type="button" size="sm" variant="outline" onClick={reviseHardwareDraft}>Create follow-up draft</Button>}
@@ -592,7 +647,7 @@ export function SharedDocumentVault({
       {canUploadAtStage&&<div className="space-y-2 rounded-lg border border-dashed p-3"><p className="text-xs font-semibold">Add a new file revision to this document · maximum 25 MB</p><div className="flex flex-wrap items-center gap-2"><input ref={fileInput} aria-label="Original document file" type="file" disabled={busy} onChange={e=>setFile(e.target.files?.[0]||null)}/><label className="flex items-center gap-2 text-xs">Revision<select aria-label="File revision" className="rounded border bg-background p-2" value={revision} disabled={busy} onChange={e=>setRevision(e.target.value)}>{revisions.map(r=><option key={r} value={r}>{r}{r===revisions.at(-1)?" · Next":" · Existing package"}</option>)}</select></label><Button size="sm" disabled={busy||!file} onClick={()=>void upload()}>{busy?"Saving…":"Upload revision"}</Button></div>{file&&<p className="text-xs">Selected: {file.name}</p>}<p className="text-xs text-muted-foreground">Earlier originals remain in history. Uploading never grants client access or final approval.</p></div>}
       {canUpload&&!stageAllowsRevision&&currentProject&&<p role="note" className="rounded border border-amber-500/40 bg-amber-500/10 p-3 text-xs">This project-linked document is read-only for revisions until its mapped stage is active or immediately previous. Check the project lifecycle and linked draft parameters above.</p>}
     </div>:<><ResponsiveFilterBar label="Vault project"><CompactFilterSelect label="Project" icon={FolderKanban} value={projectFilter} onChange={setProjectFilter} options={[{value:"all",label:"All projects / common documents"},...projects.map(p=>({value:p.id,label:`${p.reference} · ${p.title}`}))]}/></ResponsiveFilterBar>{canManage&&projectFilter==="all"&&<p className="text-xs text-muted-foreground">Add a common document here, or select a project first to create a project document.</p>}{renderLibrary?.({documents:projectFilter==="all"?documents:documents.filter(d=>d.projectId===projectFilter),departmentContext:department?.id||null,onSelectDocument:doc=>{setSelected(doc.id);setNotice("");},onUploadFile:openRegistration,readOnlyReason:canManage?undefined:"Your role can view authorized files. Registration and upload require the responsible lead or Admin."})}</>}
-    {draftPreviewOpen&&current&&savedDraft&&printableDraft&&<DocumentStandardViewer document={{documentId:current.part||current.id,title:current.title,stage:savedDraftStage,project:savedDraft.projectReference||(savedDraft.projectRecordId?"Project reference not captured":"Common / unlinked"),revision:`Rev ${current.revision||"01"}`,date:"Not effective · unissued",status:"Draft · Unissued",preparedBy:{name:"Not recorded",role:"Author",date:"Not recorded",status:"Pending"},reviewedBy:{name:"Department lead",role:"Reviewer",date:"Awaiting review",status:"Pending"},approvedBy:{name:"Authorized approver",role:"Approver",date:"Awaiting release",status:"Pending"}}} draft={printableDraft} source={printableDraft.snapshot.source??undefined} settings={templateSettings} settingsSourceNotice="Header and footer use this browser’s saved settings; shared settings sync is not verified." onClose={()=>setDraftPreviewOpen(false)}/>}
+    {draftPreviewOpen&&printableDraft&&printableDocument&&<DocumentStandardViewer document={printableDocument} draft={printableDraft} source={printableDraft.snapshot.source??undefined} settings={templateSettings} settingsSourceNotice="Header and footer use this browser’s saved settings; shared settings sync is not verified." onClose={()=>setDraftPreviewOpen(false)}/>}
     </>}
     {onCloseDraftEditor && !create && !lockedLaunch && <div className="flex items-center gap-2 text-xs">
       <p role={error ? "alert" : "status"}>{error || "Opening draft editor…"}</p>
