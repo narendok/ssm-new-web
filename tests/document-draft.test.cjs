@@ -642,6 +642,39 @@ test('hardware setup and handoff read approved records, and calibration must cov
   assert.match(row(mergeApprovedEngineeringSources(station,[fixture,calibration],'2026-12-31'),'calibrationEvidence')[2],/Valid from 2026-12-11 UTC.*TEST-SCOPE-01/);
 });
 
+test('station qualification exports the approved setup and preserves failed challenge evidence as a blocker', async () => {
+  const { mergeApprovedEngineeringSources } = await import('../src/lib/hardware-engineering-sources.ts');
+  const { buildDraftDocx } = await import('../src/lib/document-draft-docx.ts');
+  const { buildHardwareDraftWorkbook } = await import('../src/lib/hardware-draft-xlsx.ts');
+  const { unzipSync, strFromU8 } = require('fflate');
+  const record = (reference,type,area,fields) => ({id:reference,title:reference,reference,type,area,status:'approved',fields:{revision:'01',...fields}});
+  const fixture = record('FIX-QUAL','Fixture wiring','EMF',{stationRevision:'A',fixtureInstrumentIds:'METER-01'});
+  const calibration = record('CAL-QUAL','Station calibration review','QA',{fixtureReference:fixture.id,fixtureRevision:'01',
+    calibrationValidFrom:'2026-12-11',calibrationValidThrough:'2026-12-15',calibrationEvidence:'SYNTHETIC-CAL',calibrationInstrumentIds:'METER-01'});
+  const review = record('QUAL-01','Station qualification review','QA',{fixtureReference:fixture.id,fixtureRevision:'01',qualificationStationRevision:'A',
+    qualificationCalibrationReference:calibration.id,qualificationCalibrationRevision:'01',qualificationDate:'2026-12-12',
+    qualificationProduct:'Synthetic V2',qualificationBuild:'TEST-BUILD Rev 02',qualificationRecipe:'RECIPE Rev 04',
+    qualificationInstructions:'SOP Rev 03',qualificationOperatorEvidence:'TRAIN-01',
+    qualificationChallengeRows:'GOOD|PASS|PASS|RUN-GOOD;BAD|FAIL|FAIL|RUN-BAD'});
+  const build = (type, reviewed=review)=>mergeApprovedEngineeringSources(buildDocumentDraft(type,'TEST',undefined,undefined,type),
+    [fixture,calibration,reviewed],'2026-12-13');
+  const snapshot = (type,draft)=>({templateType:type,templateVersion:draft.templateVersion,releaseStatus:'Unissued',sections:draft.sections,missingFields:draft.missingFields});
+  const change = patch=>({...review,fields:{...review.fields,...patch}});
+  const x = build('BRINGUP-MATRIX');
+  assert.ok(!x.missingFields.includes('stationQualification'));
+  const xlsx = unzipSync(buildHardwareDraftWorkbook(snapshot('BRINGUP-MATRIX',x),'TEST'));
+  assert.match(strFromU8(xlsx['xl/worksheets/sheet2.xml']),/Reviewed station qualification.*RECIPE Rev 04.*Observed result.*GOOD.*RUN-GOOD.*BAD.*RUN-BAD/);
+  const failed = build('STATION-WIRING',change({qualificationChallengeRows:'GOOD|PASS|PASS|RUN-GOOD;BAD|FAIL|PASS|ESCAPE-01'}));
+  assert.ok(failed.missingFields.includes('stationQualification'));
+  const word = unzipSync(buildDraftDocx({documentId:'TEST',title:'Fixture qualification',revision:'01'},
+    restoreDocumentDraftSnapshot(snapshot('STATION-WIRING',failed)),{companyName:'TEST',techCenter:'',plantLocation:'',confidentialityNotice:'',complianceFooter:''}));
+  assert.match(strFromU8(word['word/document.xml']),/BLOCKED.*known pass and fail.*Reviewed station qualification.*BAD.*ESCAPE-01/);
+  for(const source of [change({qualificationStationRevision:'B'}),change({qualificationCalibrationRevision:'02'}),
+    change({qualificationDate:'2026-12-10'}),{...review,status:'draft'}]) {
+    assert.ok(build('STATION-WIRING',source).missingFields.includes('stationQualification'));
+  }
+});
+
 test('firmware handoff requires a matching verified binary at the exact approved revision', async () => {
   const { mergeApprovedEngineeringSources } = await import('../src/lib/hardware-engineering-sources.ts');
   const draft = buildDocumentDraft('Bring-up workbook','TEST',undefined,undefined,'BRINGUP-MATRIX');

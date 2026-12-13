@@ -145,11 +145,12 @@ const fieldRules: Record<string, readonly string[]> = {
   fixture: ["stationRevision", "jigRevision", "fixtureWiring", "pogoPinMap", "harnessCircuitMap", "harnessWireSpecification", "signalDirections", "ncDnpCircuits", "relayMatrix", "loadMap", "instrumentList", "benchSupplyRating", "currentLimitSetting", "protectionLimits", "esdControls", "emergencyStop", "reversePolarityProtection", "currentFoldback"],
   firmware: ["firmwareRevision", "firmwareBuildDate", "supportedPcbRevision", "programmingInstructions", "commandProtocol", "testModeEntry", "testModeExit", "expectedResponses", "serialLoggingContract", "startupSequence", "resetReleaseTiming", "watchdogWindow", "watchdogServiceInterval", "shutdownSequence", "wakeSources"],
   calibration: ["calibrationEvidence"],
+  qualification: [],
   dfmea: ["failSafeDefaults", "faultHandling"],
   procedure: ["procedureReference", "operatorSequence", "prePowerChecks", "stopConditions", "safeShutdown", "jumperRestoration"],
 };
 
-function sourceKind(type: string): keyof typeof engineeringOriginalTypes | "calibration" | "dfmea" | "procedure" | undefined {
+function sourceKind(type: string): keyof typeof engineeringOriginalTypes | "calibration" | "qualification" | "dfmea" | "procedure" | undefined {
   const normalized = type.trim().toLowerCase();
   if (["schematic", "schematic pdf"].includes(normalized)) return "schematic";
   if (["pinout", "pinout schedule", "connector pinout"].includes(normalized)) return "pinout";
@@ -157,6 +158,7 @@ function sourceKind(type: string): keyof typeof engineeringOriginalTypes | "cali
   if (["fixture drawing", "fixture wiring", "jig wiring", "station wiring"].includes(normalized)) return "fixture";
   if (firmwareReleaseTypes.includes(normalized)) return "firmware";
   if (normalized === "station calibration review") return "calibration";
+  if (normalized === "station qualification review") return "qualification";
   if (["dfmea", "design fmea", "stage evidence · hw_13"].includes(normalized)) return "dfmea";
   if (normalized === "bring-up procedure") return "procedure";
   return undefined;
@@ -167,7 +169,7 @@ function approvedSources(records: readonly AnalysisRecord[]) {
     const kind = sourceKind(record.type);
     const revision = (record.fields["revision"] || record.fields["bomRevision"] || record.fields["documentRevision"])?.trim();
     if (!kind || !revision || !["approved", "released", "frozen"].includes(record.status.trim().toLowerCase())) return [];
-    if (kind === "calibration" && record.area?.toUpperCase() !== "QA") return [];
+    if ((kind === "calibration" || kind === "qualification") && record.area?.toUpperCase() !== "QA") return [];
     return [{ record, kind, revision }];
   });
 }
@@ -561,6 +563,20 @@ export function engineeringOriginalRecordIds(records: readonly AnalysisRecord[],
     (includeFirmware || source.kind !== "firmware")).map(source => source.record.id).sort();
 }
 
+export const stationQualificationSection = "Reviewed station qualification";
+export const stationQualificationColumns = ["Control ID", "Expected result", "Observed result", "Evidence reference"] as const;
+
+const qualificationFields = [
+  ["Product configuration", "qualificationProduct"], ["Firmware or software build", "qualificationBuild"],
+  ["Test recipe", "qualificationRecipe"], ["Work instruction", "qualificationInstructions"],
+  ["Operator readiness", "qualificationOperatorEvidence"],
+] as const;
+
+function qualificationValue(value: string | undefined) {
+  const text = value?.trim() ?? "";
+  return /^(?:TBD|unknown|pending|none|N\/A)(?:\s*:|\s|$)/i.test(text) ? "" : text;
+}
+
 export function mergeApprovedEngineeringSources<T extends {
   sections: { title: string; rows: string[][] }[];
   missingFields: string[];
@@ -596,9 +612,51 @@ export function mergeApprovedEngineeringSources<T extends {
     }
   }
   const usableSources = sources.filter(source => source.kind !== "calibration" || calibrationSources.has(source.record.id));
+  const reviewedQualification = draft.sections.some(section => section.rows.some(([field]) => field === "stationQualification")) ? (() => {
+    const fixture = fixtures.length === 1 ? fixtures[0] : undefined;
+    const candidates = sources.filter(source => source.kind === "qualification" && fixture &&
+      [fixture.record.id,fixture.record.reference].includes(source.record.fields["fixtureReference"]?.trim() ?? "") &&
+      source.record.fields["fixtureRevision"]?.trim() === fixture.revision);
+    const evidence = [fixture && describe(fixture), ...candidates.map(describe)].filter(Boolean).join(" · ");
+    const block = (reason: string, details: string[][] = [], source = evidence) => ({
+      value: `BLOCKED — ${reason}`, source: [source, "Owner QA / EMF · Release review pending"].filter(Boolean).join(" · "), details, blocked:true,
+    });
+    const candidate = candidates.length === 1 ? candidates[0] : undefined;
+    if (!candidate || !fixture) return block(candidates.length > 1 ? "Resolve multiple approved qualification reviews for this fixture revision"
+      : "Confirm an approved QA qualification review for the exact fixture revision");
+    const f = candidate.record.fields;
+    const runDate = f["qualificationDate"]?.trim() ?? "";
+    const stationRevision = qualificationValue(f["qualificationStationRevision"]);
+    const calibration = calibrationReviews.find(source => calibrationSources.has(source.record.id) &&
+      [source.record.id,source.record.reference].includes(f["qualificationCalibrationReference"]?.trim() ?? "") &&
+      source.revision === f["qualificationCalibrationRevision"]?.trim());
+    const detailsSource = [evidence, calibration && describe(calibration), runDate && `Qualification date ${runDate} UTC`].filter(Boolean).join(" · ");
+    if (!stationRevision || stationRevision !== fixture.record.fields["stationRevision"]?.trim() ||
+        !validDay(runDate) || runDate > asOf || !calibration || calibrationSources.size !== 1 ||
+        runDate < (calibration.record.fields["calibrationValidFrom"]?.trim() ?? "")) {
+      return block("Match the station revision and QA calibration to the qualification and draft dates", [], detailsSource);
+    }
+    const config = qualificationFields.map(([name,key])=>{
+      const value = qualificationValue(f[key]);
+      const buildInapplicability = key === "qualificationBuild" ? f[key]?.match(/^N\/A:\s*(.+)$/i)?.[1] : undefined;
+      return [name, value || (qualificationValue(buildInapplicability) ? `Reviewed not applicable · ${buildInapplicability}` : ""), detailsSource];
+    });
+    const raw = f["qualificationChallengeRows"]?.trim();
+    const rows = raw ? raw.split(/;|\r?\n/).map(line => line.split("|").map(cell => cell.trim())) : [];
+    const valid = rows.length > 0 && rows.every(([id,expected,observed,reference,...extra]) =>
+      qualificationValue(id) && qualificationValue(reference) && !extra.length &&
+      (expected === "PASS" || expected === "FAIL") && (observed === "PASS" || observed === "FAIL"));
+    const controls = valid ? rows.map(row => [row[0]!, `${row[1]} expected · ${row[2]} observed · Evidence ${row[3]}`, detailsSource, ...row]) : [];
+    const recorded = [...config.filter(([,value])=>value), ...controls];
+    if (config.some(([,value])=>!value) || !valid || new Set(rows.map(row=>row[0]!.toUpperCase())).size !== rows.length ||
+        !rows.some(row=>row[1] === "PASS") || !rows.some(row=>row[1] === "FAIL") || rows.some(row=>row[1] !== row[2])) {
+      return block("Confirm configuration, operator readiness and unique known pass and fail controls with matching recorded results", recorded, detailsSource);
+    }
+    return {value:`${candidate.record.reference} · Station Rev ${stationRevision}`,source:detailsSource,details:recorded,blocked:false};
+  })() : undefined;
   const inventoryBlockers: string[] = [];
   const inventory = linkedOriginals ? usableSources.flatMap(source => {
-    if (source.kind === "firmware" || source.kind === "calibration" || source.kind === "dfmea" || source.kind === "procedure") return [];
+    if (source.kind === "firmware" || source.kind === "calibration" || source.kind === "qualification" || source.kind === "dfmea" || source.kind === "procedure") return [];
     const types: readonly string[] = engineeringOriginalTypes[source.kind];
     const attached = linkedOriginals.filter(file => file.recordId === source.record.id && types.includes(file.documentType));
     const exact = attached.filter(file => file.revision === source.revision);
@@ -645,6 +703,11 @@ export function mergeApprovedEngineeringSources<T extends {
         return [{ value, reference: calibration ? `${describe(source)} · Fixture ${calibration}` : describe(source) }];
       });
       const first = found[0];
+      if (field === "stationQualification" && reviewedQualification) {
+        if (reviewedQualification.blocked) missing.add(field);
+        else missing.delete(field);
+        return [field, reviewedQualification.value, reviewedQualification.source];
+      }
       if (field === "calibrationEvidence" && found.length !== 1) {
         missing.add(field);
         const reason = found.length ? "Resolve overlapping approved QA calibration reviews"
@@ -673,7 +736,8 @@ export function mergeApprovedEngineeringSources<T extends {
     sections: [...sections, {
       title: "Approved engineering sources",
       rows: usableSources.map(source => [source.kind.toUpperCase(), source.record.title, describe(source)]),
-    }, ...(inventory.length ? [{ title: "Engineering original file review", rows:inventory }] : [])],
+    }, ...(reviewedQualification?.details.length ? [{title:stationQualificationSection,rows:reviewedQualification.details}] : []),
+    ...(inventory.length ? [{ title: "Engineering original file review", rows:inventory }] : [])],
   };
 }
 
@@ -737,7 +801,7 @@ const verificationOwners: Readonly<Record<string, string>> = {
   firmwareBuildDate: "FW", firmwareOriginal: "FW", firmwareChecksum: "FW", supportedPcbRevision: "FW / EHW", programmingInstructions: "FW",
   testModeEntry: "FW / QA", testModeExit: "FW / QA", expectedResponses: "FW", serialLoggingContract: "FW / QA",
   fixtureWiring: "EHW / EMF", stationRevision: "EMF", jigRevision: "EMF", instrumentList: "EMF / QA",
-  calibrationEvidence: "QA", measurementMethod: "QA / EHW", acceptanceCriteria: "QA / EHW",
+  calibrationEvidence: "QA", stationQualification: "QA / EMF", measurementMethod: "QA / EHW", acceptanceCriteria: "QA / EHW",
   harnessWireSpecification: "EHW / EMF", signalDirections: "EHW / EMF", ncDnpCircuits: "EHW / EMF",
   serialNumber: "EMF", operator: "EMF", testDate: "EMF", testRunReference: "EMF / QA",
   recordedResults: "EMF / QA", testEvidence: "EMF / QA", originalFailedRun: "QA", ncrReference: "QA",

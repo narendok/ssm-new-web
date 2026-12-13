@@ -15,7 +15,7 @@ export function projectLinkModeForRecordType(
   if ((code === "SAL" && type === "Enquiry") || ["HR", "HROPS", "HR/OPS"].includes(code)) return "none";
   const stageBound = stages.some(stage => stage.department.toUpperCase() === code && stage.exitTypes.includes(type));
   if (stageBound) return "required";
-  if (["Fixture wiring", "Pinout schedule", "DFMEA", "Station calibration review", "Bring-up procedure", "Test specification", "Unit test record", "Unit retest", "Dispatch sign-off"].includes(type)) return "required";
+  if (["Fixture wiring", "Pinout schedule", "DFMEA", "Station calibration review", "Station qualification review", "Bring-up procedure", "Test specification", "Unit test record", "Unit retest", "Dispatch sign-off"].includes(type)) return "required";
   if (code === "SAL" && ["Opportunity", "Order", "Handover"].includes(type)) return "optional";
   const spec = recordFormSpec(code);
   const projectField = spec?.fields.find(field => field.key === "projectId" || field.key === "project_id" || field.master === "projects");
@@ -232,7 +232,7 @@ export const formSpecs: Partial<Record<string, RecordFormSpec>> = {
     ],
   },
   qa: {
-    types: ["APQP gate", "DVP&R", "IQC", "IPQC", "FQC", "8D CAPA", "Certificate", "Station calibration review", "Test specification", "Unit test record", "Unit retest", "Dispatch sign-off"],
+    types: ["APQP gate", "DVP&R", "IQC", "IPQC", "FQC", "8D CAPA", "Certificate", "Station calibration review", "Station qualification review", "Test specification", "Unit test record", "Unit retest", "Dispatch sign-off"],
     fields: [
       { key: "controlledNumber", label: "Controlled number", required: true },
       { key: "title", label: "Title", required: true },
@@ -412,6 +412,20 @@ function fieldsForRecordType(spec: RecordFormSpec, type: string): RecordField[] 
     {key:"calibrationInstrumentIds",label:"Covered instrument IDs, separated by semicolons",required:true},
     {key:"calibrationValidFrom",label:"Calibration valid from (UTC)",kind:"date",required:true},
     {key:"calibrationValidThrough",label:"Earliest calibration expiry (UTC)",kind:"date",required:true},
+  ];
+  if (type === "Station qualification review") return [
+    {key:"fixtureReference",label:"Approved fixture reference",required:true},
+    {key:"fixtureRevision",label:"Approved fixture revision",required:true},
+    {key:"qualificationStationRevision",label:"Station revision qualified",required:true},
+    {key:"qualificationCalibrationReference",label:"QA calibration review reference used",required:true},
+    {key:"qualificationCalibrationRevision",label:"QA calibration review revision used",required:true},
+    {key:"qualificationDate",label:"Qualification date (UTC)",kind:"date",required:true},
+    {key:"qualificationProduct",label:"Product configuration and revision qualified",required:true},
+    {key:"qualificationBuild",label:"Firmware/software build qualified, or documented inapplicability",required:true},
+    {key:"qualificationRecipe",label:"Test recipe and revision qualified",required:true},
+    {key:"qualificationInstructions",label:"Work instruction and revision used",required:true},
+    {key:"qualificationOperatorEvidence",label:"Operator readiness evidence reference",required:true},
+    {key:"qualificationChallengeRows",label:"Known controls, one row per line — control ID | expected PASS or FAIL | observed PASS or FAIL | evidence reference. Record at least one of each.",required:true},
   ];
   if (type === "Dispatch sign-off") return [
     {key:"shippingConfiguration",label:"Released shipping configuration reference",required:true},

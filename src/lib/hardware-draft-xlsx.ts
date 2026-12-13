@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from "fflate";
 import type { PersistedDocumentDraftSnapshot } from "./document-draft";
-import { blockedTestRequirements, bringUpProcedureColumns, bringUpProcedureSection, jigCircuitColumns, jigCircuitSection, nominalToleranceIssue, reviewedTestPlanSection, stationFixtureTables } from "./hardware-engineering-sources";
+import { blockedTestRequirements, bringUpProcedureColumns, bringUpProcedureSection, jigCircuitColumns, jigCircuitSection, nominalToleranceIssue, reviewedTestPlanSection, stationFixtureTables, stationQualificationColumns, stationQualificationSection } from "./hardware-engineering-sources";
 import { analogScalingColumns, analogScalingSection, communicationColumns, communicationSection, connectorPinColumns, connectorPinSection, failSafeColumns, failSafeSection, mcuPinColumns, mcuPinSection, programmingInterfaceColumns, programmingInterfaceSection } from "./hardware-engineering-sources";
 
 const sheetNames = ["Procedure", "EOL Setup", "Test Parameters", "Jig Connection Map", "Firmware and Jig Handoff"];
@@ -80,6 +80,8 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
       return [[],[table.title], ...savedRows.filter(row=>!detailed.includes(row)),
         ...(detailed.length ? [[...table.columns,"Reviewed fixture revision"],...detailed.map(row=>[...row.slice(3),row[2] ?? ""])] : [])];
     });
+    const qualification = name === "EOL Setup" ? sections.get(stationQualificationSection) ?? [] : [];
+    const challengeRows = qualification.filter(row => row.length === stationQualificationColumns.length + 3);
     const templateRows = (sections.get(name) ?? [])
       .filter(([field]) => name !== "Test Parameters" || !/^INT-\d{4} · /.test(field ?? ""))
       .map(([field, value, provenance]) => [field ?? "", value ?? "", provenance ?? ""]);
@@ -109,7 +111,9 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
         ...templateRows, ...(name === "Jig Connection Map" && circuitReview.length ? [[],
           ...circuitReview.filter(row => row.length === 3),
           [...jigCircuitColumns,"Reviewed fixture revision"], ...circuitRows,
-        ] : []), ...fixtureRows, ...(name === "Procedure" ? [
+        ] : []), ...fixtureRows, ...(qualification.length ? [[],[stationQualificationSection],
+          ...qualification.filter(row=>row.length === 3), [...stationQualificationColumns,"Reviewed qualification"],
+          ...challengeRows.map(row=>[...row.slice(3),row[2] ?? ""])] : []), ...(name === "Procedure" ? [
           ...(procedureRows.length ? [[], [...bringUpProcedureColumns,"Reviewed procedure revision"], ...procedureRows] : procedureReview),
           ...(snapshot.missingFields ?? []).map(field => ["Outstanding review item", field, "Saved draft review register"]),
         ] : []), ...(name === "Firmware and Jig Handoff"

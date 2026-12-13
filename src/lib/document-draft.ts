@@ -98,14 +98,14 @@ export const DOCUMENT_FORMATS: Record<string, Section[]> = {
   ],
   "BRINGUP-MATRIX": [
     { title: "Procedure", fields: ["procedureReference", "operatorSequence", "prePowerChecks", "stopConditions", "safeShutdown", "jumperRestoration"] },
-    { title: "EOL Setup", fields: ["stationRevision", "instrumentList", "calibrationEvidence", "eolSetup", "benchSupplyRating", "currentLimitSetting", "esdControls", "nominalSupplyVoltage", "minimumOperatingVoltage", "maximumOperatingVoltage"] },
+    { title: "EOL Setup", fields: ["stationRevision", "instrumentList", "calibrationEvidence", "stationQualification", "eolSetup", "benchSupplyRating", "currentLimitSetting", "esdControls", "nominalSupplyVoltage", "minimumOperatingVoltage", "maximumOperatingVoltage"] },
     { title: "Test Parameters", fields: ["testLimits", "measurementMethod", "acceptanceCriteria"] },
     { title: "Jig Connection Map", fields: ["pinMap", "fixtureWiring", "loadMap", "digitalInputSignals", "harnessCircuitMap", "harnessWireSpecification", "signalDirections", "ncDnpCircuits"] },
     { title: "Firmware and Jig Handoff", fields: ["firmwareRevision", "firmwareBuildDate", "firmwareOriginal", "firmwareChecksum", "supportedPcbRevision", "jigRevision", "programmingInstructions", "commandProtocol", "testModeEntry", "testModeExit", "expectedResponses", "serialLoggingContract", "watchdogWindow", "watchdogServiceInterval", "handoffOwner"] },
   ],
   "STATION-WIRING": [
     { title: "Station and fixture interconnect", fields: ["stationRevision", "jigRevision", "fixtureWiring", "pinMap", "pogoPinMap", "harnessCircuitMap", "harnessWireSpecification", "signalDirections", "ncDnpCircuits", "relayMatrix", "loadMap", "partsList", "approvedSubstitutions"] },
-    { title: "Instrumentation and protection", fields: ["instrumentList", "calibrationEvidence", "benchSupplyRating", "currentLimitSetting", "protectionLimits", "emergencyStop", "reversePolarityProtection", "currentFoldback", "safeShutdown", "nominalSupplyVoltage", "minimumOperatingVoltage", "maximumOperatingVoltage"] },
+    { title: "Instrumentation and protection", fields: ["instrumentList", "calibrationEvidence", "stationQualification", "benchSupplyRating", "currentLimitSetting", "protectionLimits", "emergencyStop", "reversePolarityProtection", "currentFoldback", "safeShutdown", "nominalSupplyVoltage", "minimumOperatingVoltage", "maximumOperatingVoltage"] },
   ],
   "UNIT-EVIDENCE": [
     { title: "Unit test record", fields: ["serialNumber", "pcbSerialNumber", "operator", "testDate", "testRunReference", "recordedResults", "testEvidence", "rawTestLogs", "waveformEvidence"] },
@@ -287,8 +287,8 @@ const revisedHardwareTemplates = new Set(["HSI", "BRINGUP-MATRIX", "STATION-WIRI
 
 function documentTemplateVersion(type: string | undefined) {
   if (type === "HSI") return "2026-12-13.1";
-  if (type === "BRINGUP-MATRIX") return "2026-12-13.2";
-  if (type === "STATION-WIRING") return "2026-12-13.2";
+  if (type === "BRINGUP-MATRIX") return "2026-12-13.3";
+  if (type === "STATION-WIRING") return "2026-12-13.3";
   if (type === "UNIT-EVIDENCE") return "2026-12-13.1";
   return type && revisedHardwareTemplates.has(type) ? "2026-12-11.6" : DOCUMENT_TEMPLATE_VERSION;
 }
