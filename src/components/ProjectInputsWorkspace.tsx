@@ -1,6 +1,6 @@
 import { createUuid } from "@/lib/id";
 import { compareReusableParameters } from "@/lib/reusable-assets";
-import { hardwareDraftOptions, loadMasterRequirements, traceHardwareRequirements, type LockedDraftLaunch, type RequirementsEntryMode } from "@/lib/hardware-requirement-trace";
+import { hardwareDraftOptions, hasIncompleteCorridorEvaluation, loadMasterRequirements, traceHardwareRequirements, type LockedDraftLaunch, type RequirementsEntryMode } from "@/lib/hardware-requirement-trace";
 import { lifecycleIntakeOptions } from "@/lib/lifecycle-intake-drafts";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -639,7 +639,8 @@ export function ProjectInputsWorkspace({
     } catch { setDraftRecoveryError("Browser recovery storage is unavailable. Save department inputs before leaving this page."); }
   }, [assessmentDrafts, assessmentDraftDirty, assessmentKey, editable, membership]);
   const stats = inputReadiness(sheet?.parameter_values || {}, parameters);
-  const requirementsComplete = stats.missing === 0 && stats.awaitingAgreement === 0;
+  const corridorIncomplete = Boolean(sheet && hasIncompleteCorridorEvaluation(sheet));
+  const requirementsComplete = stats.missing === 0 && stats.awaitingAgreement === 0 && !corridorIncomplete;
   const feasibilityComplete = requirementsComplete && stats.pending === 0 && stats.blocked === 0;
   const clientSignoffComplete = sheet?.scope !== "Client" || Boolean(sheet?.client_evidence.trim());
   const baselineLocked = sheet?.status === "Approved";
@@ -1723,6 +1724,7 @@ export function ProjectInputsWorkspace({
               >
                 {busy ? "Locking baseline…" : "Approve & lock baseline"}
               </Button>
+              {corridorIncomplete && <p className="text-[10px] text-muted-foreground">Choose a corridor evaluator and agree the behavior for INT-0626.</p>}
               {(!requirementsComplete || !feasibilityComplete || !clientSignoffComplete) && <p className="text-[10px] text-muted-foreground">Locking stays disabled until required values are agreed, assigned reviews are confirmed, and (for Client scope) sign-off evidence is recorded. The server checks these gates again.</p>}
               {sheet.input_owner_id === effectiveMembership.membershipId && <p className="text-[10px] text-muted-foreground">A different Admin must approve this baseline; the input coordinator cannot approve their own sheet.</p>}
             </div>

@@ -88,8 +88,18 @@ const corridorScopeReview = "Confirm whether corridor deviation is evaluated by 
 const corridorMasterId = "INT-0626";
 export const corridorEvaluationOptions = ["Device firmware", "Fleet application"] as const;
 export function splitCorridorEvaluation(value: string) {
-  const scope = corridorEvaluationOptions.find(option=>value.startsWith(`${option} | `));
-  return {scope, detail:scope ? value.slice(scope.length + 3) : value};
+  const scope = corridorEvaluationOptions.find(option => value === `${option} |` || value.startsWith(`${option} | `));
+  return {scope, detail:scope ? value.slice(scope.length + 2).trimStart() : value};
+}
+
+export function hasIncompleteCorridorEvaluation(sheet: InputSheet) {
+  return sheet.custom_parameters.some(parameter => {
+    if (!parameter.label.startsWith(`${corridorMasterId} · `)) return false;
+    const row = sheet.parameter_values[parameter.id];
+    if (row?.required === false) return false;
+    const { scope, detail } = splitCorridorEvaluation(row?.finalValue ?? "");
+    return !scope || !detail.trim();
+  });
 }
 
 function lockedCorridorEvaluation(sheet: InputSheet) {
