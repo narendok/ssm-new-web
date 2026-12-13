@@ -409,8 +409,8 @@ function fieldsForRecordType(spec: RecordFormSpec, type: string): RecordField[] 
     {key:"fixtureReference",label:"Approved fixture record reference",required:true},
     {key:"fixtureRevision",label:"Approved fixture record revision",required:true},
     {key:"calibrationEvidence",label:"Calibration certificates and instrument coverage",required:true},
-    {key:"calibrationInstrumentIds",label:"Covered instrument IDs, separated by semicolons"},
-    {key:"calibrationValidFrom",label:"Calibration valid from (UTC)",kind:"date"},
+    {key:"calibrationInstrumentIds",label:"Covered instrument IDs, separated by semicolons",required:true},
+    {key:"calibrationValidFrom",label:"Calibration valid from (UTC)",kind:"date",required:true},
     {key:"calibrationValidThrough",label:"Earliest calibration expiry (UTC)",kind:"date",required:true},
   ];
   if (type === "Dispatch sign-off") return [
@@ -492,6 +492,7 @@ function fieldsForRecordType(spec: RecordFormSpec, type: string): RecordField[] 
     {key:"stationRevision",label:"Station revision"}, {key:"jigRevision",label:"Jig revision"},
     {key:"fixtureWiring",label:"Fixture interconnect drawing reference"},
     {key:"instrumentList",label:"Required instruments and IDs"},
+    {key:"fixtureInstrumentIds",label:"Calibration-controlled instrument IDs, separated by semicolons"},
     {key:"harnessCircuitMap",label:"Harness connections"}, {key:"harnessWireSpecification",label:"Wire colors and gauges"},
     {key:"jigCircuitRows",label:"Jig rows separated by ; — connector | pin | channel | signal | DRIVE/SENSE/BIDIRECTIONAL/PASSIVE | color | gauge | CONNECTED/NC/DNP. For NC or DNP leave channel, direction, color and gauge empty."},
     {key:"pogoProbeRows",label:"Pogo rows separated by ; — probe | connected fixture channel | board test point | contact specification. For inapplicability use N/A: reason."},

@@ -605,8 +605,8 @@ test('HSI power sequencing carries reviewed design values, locked wake source an
 test('hardware setup and handoff read approved records, and calibration must cover the exact fixture revision', async () => {
   const { mergeApprovedEngineeringSources } = await import('../src/lib/hardware-engineering-sources.ts');
   const { projectLinkModeForRecordType, recordFormSpec, recordFieldValues } = await import('../src/lib/record-form-catalogue.ts');
-  const fixtureValues = { revision: '04', jigRevision: 'JIG-04', harnessWireSpecification: 'Synthetic 22 AWG blue', signalDirections: 'Drive OUT1, sense IN1', currentLimitSetting: 'Synthetic setting for this fixture only', instrumentList: 'TEST-METER-01' };
-  const calibrationValues = { revision: '02', fixtureReference: 'FIX-1', fixtureRevision: '04', calibrationEvidence: 'Synthetic certificate CAL-1 · TEST-METER-01', calibrationValidThrough: '2026-12-31' };
+  const fixtureValues = { revision: '04', jigRevision: 'JIG-04', harnessWireSpecification: 'Synthetic 22 AWG blue', signalDirections: 'Drive OUT1, sense IN1', currentLimitSetting: 'Synthetic setting for this fixture only', instrumentList: 'TEST-METER-01 and TEST-SCOPE-01', fixtureInstrumentIds:'TEST-METER-01;TEST-SCOPE-01' };
+  const calibrationValues = { revision: '02', fixtureReference: 'FIX-1', fixtureRevision: '04', calibrationEvidence: 'Synthetic certificate CAL-1', calibrationInstrumentIds:'TEST-METER-01;TEST-SCOPE-01', calibrationValidFrom:'2026-12-11', calibrationValidThrough: '2026-12-31' };
   const fwValues = { revision: '02', firmwareRevision: 'SYNTHETIC-FW-02', supportedPcbRevision: 'PCB-04', testModeEntry: 'Synthetic documented entry', testModeExit: 'Synthetic documented restoration' };
   const record = (type, area, reference, values, status='approved') => ({ id: reference, type, area, reference, title: reference, status,
     fields: recordFieldValues(recordFormSpec(area), type, values),
@@ -627,13 +627,19 @@ test('hardware setup and handoff read approved records, and calibration must cov
     {...calibration,fields:{...calibration.fields,fixtureRevision:'03'}},
     {...calibration,fields:{...calibration.fields,calibrationValidThrough:'2026-12-10'}},
     {...calibration,fields:{...calibration.fields,calibrationValidThrough:'2027-02-30'}},
+    {...calibration,fields:{...calibration.fields,calibrationValidFrom:'2026-12-12'}},
+    {...calibration,fields:{...calibration.fields,calibrationInstrumentIds:'TEST-METER-01'}},
   ]) {
     const blocked=mergeApprovedEngineeringSources(draft,[fixture,review],'2026-12-11');
     assert.ok(blocked.missingFields.includes('calibrationEvidence'));
-    assert.match(row(blocked,'calibrationEvidence')[1],/^TBD/);
+    assert.match(row(blocked,'calibrationEvidence')[1],/^BLOCKED/);
+    assert.match(row(blocked,'calibrationEvidence')[2],/FIX-1.*TEST-METER-01, TEST-SCOPE-01.*Owner QA \/ EMF/);
   }
+  const overlap = {...calibration,id:'overlap',reference:'CAL-2'};
+  assert.match(row(mergeApprovedEngineeringSources(draft,[fixture,calibration,overlap],'2026-12-11'),'calibrationEvidence')[1],/BLOCKED.*overlapping/);
   const station = buildDocumentDraft('Station wiring','TEST',undefined,undefined,'STATION-WIRING');
   assert.match(row(mergeApprovedEngineeringSources(station,[fixture],'2026-12-11'),'currentLimitSetting')[2],/FIX-1 · Rev 04/);
+  assert.match(row(mergeApprovedEngineeringSources(station,[fixture,calibration],'2026-12-31'),'calibrationEvidence')[2],/Valid from 2026-12-11 UTC.*TEST-SCOPE-01/);
 });
 
 test('firmware handoff requires a matching verified binary at the exact approved revision', async () => {

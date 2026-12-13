@@ -575,17 +575,24 @@ export function mergeApprovedEngineeringSources<T extends {
     return `${source.record.reference} · Rev ${source.revision} · ${source.record.status}${date ? ` · Source date ${date}` : ""} · Record ${source.record.id}`;
   };
   const fixtures = sources.filter(source => source.kind === "fixture");
+  const calibrationReviews = sources.filter(source => source.kind === "calibration");
   const calibrationSources = new Map<string, string>();
+  const instrumentIds = (value?: string) => [...new Set((value ?? "").split(/[;,\n]/).map(id=>id.trim()).filter(Boolean))];
+  const validDay = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10) === value;
+  const requiredInstruments = instrumentIds(fixtures.length === 1 ? fixtures[0]?.record.fields["fixtureInstrumentIds"] : undefined);
   if (fixtures.length === 1) {
     const fixture = fixtures[0]!;
-    for (const review of sources.filter(source => source.kind === "calibration")) {
+    for (const review of calibrationReviews) {
       const fields = review.record.fields;
+      const start = fields["calibrationValidFrom"]?.trim() ?? "";
       const expiry = fields["calibrationValidThrough"]?.trim() ?? "";
-      if (fields["fixtureReference"]?.trim() !== fixture.record.reference || fields["fixtureRevision"]?.trim() !== fixture.revision ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(expiry) || expiry < asOf || !fields["calibrationEvidence"]?.trim()) continue;
-      const parsed = new Date(`${expiry}T00:00:00Z`);
-      if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== expiry) continue;
-      calibrationSources.set(review.record.id, `${describe(fixture)} · Valid through ${expiry} UTC`);
+      const covered = new Set(instrumentIds(fields["calibrationInstrumentIds"]));
+      if (![fixture.record.id,fixture.record.reference].includes(fields["fixtureReference"]?.trim() ?? "") ||
+        fields["fixtureRevision"]?.trim() !== fixture.revision || !validDay(start) || !validDay(expiry) ||
+        start > asOf || expiry < asOf || !fields["calibrationEvidence"]?.trim() || !requiredInstruments.length ||
+        !requiredInstruments.every(id=>covered.has(id))) continue;
+      calibrationSources.set(review.record.id, `${describe(fixture)} · Valid from ${start} UTC · Valid through ${expiry} UTC · Instruments ${requiredInstruments.join(", ")}`);
     }
   }
   const usableSources = sources.filter(source => source.kind !== "calibration" || calibrationSources.has(source.record.id));
@@ -638,6 +645,17 @@ export function mergeApprovedEngineeringSources<T extends {
         return [{ value, reference: calibration ? `${describe(source)} · Fixture ${calibration}` : describe(source) }];
       });
       const first = found[0];
+      if (field === "calibrationEvidence" && found.length !== 1) {
+        missing.add(field);
+        const reason = found.length ? "Resolve overlapping approved QA calibration reviews"
+          : !requiredInstruments.length ? "Record instrument IDs on one approved fixture revision"
+          : "Confirm one approved QA calibration review covers all fixture instruments on the draft date";
+        return [field, `BLOCKED — ${reason}`, [
+          ...fixtures.map(describe), ...calibrationReviews.map(describe),
+          requiredInstruments.length ? `Required instruments ${requiredInstruments.join(", ")}` : "",
+          `Draft date ${asOf} UTC`, "Owner QA / EMF · Release review pending",
+        ].filter(Boolean).join(" · ")];
+      }
       if (!first) return row;
       const references = found.map(source => source.reference).join(" | ");
       if (!found.every(source => engineeringValueKey(source.value) === engineeringValueKey(first.value))) {
