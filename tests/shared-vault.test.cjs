@@ -125,6 +125,9 @@ test('Private upload completion rejects altered content even with equal byte len
 test('shared Vault auto-draft retains the exact locked requirements revision and edited body',()=>{
   const snapshot={templateType:'EHW-PRS',templateVersion:'v1',catalogueFamilyId:'D08',sourceRecordId:'project-1',projectRecordId:'project-1',sourceReference:'enquiry-1',projectReference:'HLPL-P-01',releaseStatus:'Unissued',completionPercentage:20,missingFields:['schematicReference'],sections:[{title:'Locked Customer Requirements · Rev 2',rows:[['System voltage','12 V','Sheet sheet-1 · Rev 2 · locked']]}],requirementBaseline:{sheetId:'sheet-1',sourceRecordId:'enquiry-1',projectRecordId:'project-1',revision:2,version:5,scope:'Client'},documentBody:'Draft content from approved requirements'};
   const parsed=parseVaultDraftSnapshot(snapshot);
+  const {catalogueFamilyId: _family, ...legacySnapshot}=snapshot;
+  assert.deepEqual(parseVaultDraftSnapshot(legacySnapshot), {...parsed,catalogueFamilyId:null});
+  assert.equal(parseVaultDraftSnapshot({...snapshot,catalogueFamilyId:42}),undefined);
   assert.deepEqual(parsed.requirementBaseline,snapshot.requirementBaseline);
   assert.equal(parsed.documentBody,snapshot.documentBody);
   assert.equal(parseVaultDraftSnapshot({...snapshot,requirementBaseline:{...snapshot.requirementBaseline,scope:'Unknown'}}),undefined);

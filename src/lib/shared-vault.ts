@@ -81,7 +81,7 @@ export function parseVaultDraftSnapshot(value:unknown):VaultDraftSnapshot|undefi
   const snapshot=value as Record<string,unknown>;
   const validText=(input:unknown):input is string=>typeof input==="string";
   if(snapshot["releaseStatus"]!=="Unissued"||!validText(snapshot["templateVersion"])||!Array.isArray(snapshot["missingFields"])||!snapshot["missingFields"].every(validText)||!Array.isArray(snapshot["sections"]))return undefined;
-  if(!(snapshot["templateType"]===null||validText(snapshot["templateType"]))||!(snapshot["catalogueFamilyId"]===null||validText(snapshot["catalogueFamilyId"])))return undefined;
+  if(!(snapshot["templateType"]===null||validText(snapshot["templateType"]))||!(snapshot["catalogueFamilyId"]==null||validText(snapshot["catalogueFamilyId"])))return undefined;
   if(!(snapshot["sourceRecordId"]==null||validText(snapshot["sourceRecordId"]))||!(snapshot["projectRecordId"]===null||validText(snapshot["projectRecordId"])))return undefined;
   if(typeof snapshot["completionPercentage"]!=="number"||snapshot["completionPercentage"]<0||snapshot["completionPercentage"]>100)return undefined;
   const sections=snapshot["sections"];
@@ -102,7 +102,7 @@ export function parseVaultDraftSnapshot(value:unknown):VaultDraftSnapshot|undefi
   return {
     templateType:snapshot["templateType"] as string|null,
     templateVersion:snapshot["templateVersion"],
-    catalogueFamilyId:snapshot["catalogueFamilyId"] as string|null,
+    catalogueFamilyId:validText(snapshot["catalogueFamilyId"])?snapshot["catalogueFamilyId"]:null,
     sourceRecordId:validText(snapshot["sourceRecordId"])?snapshot["sourceRecordId"]:null,
     projectRecordId:snapshot["projectRecordId"] as string|null,
     sourceReference:validText(snapshot["sourceReference"])?snapshot["sourceReference"]:null,
