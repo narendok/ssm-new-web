@@ -214,8 +214,13 @@ export const stationFixtureTables = [
   { key:"fixtureSwitchRows", title:"Reviewed fixture relay and switch matrix", columns:["Relay or switch","Fixture channel","Normal state","Test state","Safe state","Drawing reference"], tab:"Jig Connection Map", channel:1 },
   { key:"simulatedLoadRows", title:"Reviewed simulated loads", columns:["Load","Fixture channel","Load type","Approved rating or setting","Source reference"], tab:"EOL Setup", channel:1 },
   { key:"stationProtectionRows", title:"Reviewed station safety controls", columns:["Control","Device or setting","Trigger","Safe response","Evidence reference"], tab:"EOL Setup", channel:null },
+  { key:"stationRoutineCheckRows", title:"Reviewed station readiness checks", columns:["Station item","Routine check","When required","Abnormal response","Procedure reference"], tab:"EOL Setup", channel:null },
+  { key:"stationReactionRows", title:"Reviewed EOL reaction plan", columns:["Decision point","Operator action","Quality or engineering action","Evidence to retain","Procedure reference"], tab:"EOL Setup", channel:null },
 ] as const;
-const requiredStationProtections = ["EMERGENCY STOP","REVERSE POLARITY","CURRENT FOLDBACK"];
+const requiredStationItems: Readonly<Partial<Record<(typeof stationFixtureTables)[number]["key"], readonly string[]>>> = {
+  stationProtectionRows: ["EMERGENCY STOP","REVERSE POLARITY","CURRENT FOLDBACK"],
+  stationReactionRows: ["PASS","FIRST FAIL","RETEST FAIL","REPEATED FAILURE"],
+};
 
 export function scopeFixtureRecords(records: readonly AnalysisRecord[], selectedRecordId?: string) {
   const selected = records.find(record => record.id === selectedRecordId);
@@ -238,6 +243,7 @@ export function reviewStationFixtureTables(records: readonly AnalysisRecord[], c
     const value = fixture.record.fields[spec.key]?.trim();
     if (!value) return block("Record the reviewed details on the approved fixture revision");
     const provenance = cite(fixture);
+    const requiredItems = requiredStationItems[spec.key];
     const applicability = value.match(/^N\/A\s*:\s*(\S.*)$/i)?.[1];
     if (spec.channel !== null && applicability && !/[;|]/.test(applicability) && !/^(?:TBD|unknown|pending|none)\b/i.test(applicability)) {
       return {title:spec.title,missingFields:[],rows:[[spec.title,`Reviewed not applicable · ${applicability}`,provenance]]};
@@ -254,14 +260,12 @@ export function reviewStationFixtureTables(records: readonly AnalysisRecord[], c
         const localReason = channel.match(/^FIXTURE ONLY:\s*(\S.*)$/i)?.[1];
         const fixtureOnly = spec.key !== "pogoProbeRows" && localReason && !/^(?:TBD|unknown|pending|none|N\/A)\b/i.test(localReason);
         if (!fixtureOnly && !channels.has(channel.toUpperCase())) return block(`${identifier} references a channel outside the reviewed connected circuit map · ${channel}`);
-      } else if (!requiredStationProtections.includes(identifier)) return block(`Use a recognized station safety control on row ${index+1}`);
+      } else if (requiredItems && !requiredItems.includes(identifier)) return block(`Use a recognized station item on row ${index+1}: ${requiredItems.join(", ")}`);
       identifiers.add(identifier);
       rows.push([cells[0]!, cells.slice(1).map((cell,i)=>`${spec.columns[i+1]}: ${cell}`).join(" · "), provenance, ...cells]);
     }
-    if (spec.channel === null) {
-      const missing = requiredStationProtections.filter(control=>!identifiers.has(control));
-      if (missing.length) return block(`Record the required safety controls · ${missing.join(", ")}`);
-    }
+    const missing = requiredItems?.filter(item=>!identifiers.has(item));
+    if (missing?.length) return block(`Record the required station items · ${missing.join(", ")}`);
     return {title:spec.title,missingFields:[],rows};
   });
 }

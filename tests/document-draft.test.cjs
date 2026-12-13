@@ -256,6 +256,8 @@ test('fixture maps and safety controls remain bound to the same approved fixture
     fixtureSwitchRows:'K-02|CH-01|Open|Closed|Open|DWG-TEST',
     simulatedLoadRows:'L-01|CH-01|Synthetic resistive load|Reviewed 1 kΩ|LOAD-TEST',
     stationProtectionRows:'EMERGENCY STOP|E1|Button pressed|Isolation|S-1;REVERSE POLARITY|Q1|Reverse input|Isolation|S-2;CURRENT FOLDBACK|PS1|Qualified threshold|Folds back per review|S-3',
+    stationRoutineCheckRows:'Traceability terminal|Check record save path|Start of shift|Hold EOL and notify QA|PROC-TEST Rev 02',
+    stationReactionRows:'PASS|Confirm result saved|Route for next review|Saved test record|PROC-TEST Rev 02;FIRST FAIL|Hold unit|Review failed step|Retain original logged failure|PROC-TEST Rev 02;RETEST FAIL|Keep unit on hold|Escalate the linked retest|Retain both run records|PROC-TEST Rev 02;REPEATED FAILURE|Hold the affected fixture queue|Investigate common cause|Keep lot and run IDs|PROC-TEST Rev 02',
   })};
   const changed = patch=>({...fixture,fields:{...fixture.fields,...patch}});
   const selected = scopeFixtureRecords([fixture,{...fixture,id:'other',fields:{...fixture.fields,revision:'04'}}], fixture.id);
@@ -266,14 +268,19 @@ test('fixture maps and safety controls remain bound to the same approved fixture
   const word = strFromU8(unzipSync(buildDraftDocx({documentId:'SW-01',title:'Fixture',revision:'01'},restoreDocumentDraftSnapshot(snapshot),
     {companyName:'TEST',techCenter:'',plantLocation:'',confidentialityNotice:'',complianceFooter:''}))['word/document.xml']);
   assert.match(word,/FIX-TEST · Rev 05.*<w:tbl>.*P-01.*TP-05.*K-02.*L-01.*CURRENT FOLDBACK/);
-  assert.equal((word.match(/<w:tbl>/g) ?? []).length,4);
+  assert.match(word,/Reviewed station readiness checks.*Traceability terminal.*Reviewed EOL reaction plan.*FIRST FAIL.*RETEST FAIL.*Retain both run records/);
+  assert.equal((word.match(/<w:tbl>/g) ?? []).length,6);
   const excel=unzipSync(buildHardwareDraftWorkbook({...snapshot,templateType:'BRINGUP-MATRIX'},'Fixture'));
   assert.match(strFromU8(excel['xl/worksheets/sheet2.xml']), /L-01.*Reviewed 1 kΩ.*FIX-TEST · Rev 05.*EMERGENCY STOP/);
+  assert.match(strFromU8(excel['xl/worksheets/sheet2.xml']), /Traceability terminal.*Hold EOL and notify QA.*Reviewed EOL reaction plan.*RETEST FAIL.*Retain both run records.*PROC-TEST Rev 02.*FIX-TEST · Rev 05/);
   assert.match(strFromU8(excel['xl/worksheets/sheet4.xml']), /P-01.*TP-05.*K-02.*FIX-TEST · Rev 05/);
   assert.match(review([changed({pogoProbeRows:'P-01|NC-02|TP-05|Synthetic contact'})])[0].rows[0][1],/outside the reviewed connected circuit map/);
   assert.match(review([changed({stationProtectionRows:'EMERGENCY STOP|E1|Button pressed|Isolation|S-1'})])[3].rows[0][1],/REVERSE POLARITY, CURRENT FOLDBACK/);
   assert.match(review([changed({fixtureSwitchRows:'N/A: direct wiring without switching'})])[1].rows[0][1],/Reviewed not applicable/);
   assert.match(review([changed({stationProtectionRows:'N/A: no recorded controls'})])[3].rows[0][1],/^BLOCKED/);
+  const reaction = records=>review(records).find(table=>table.title==='Reviewed EOL reaction plan');
+  assert.match(reaction([changed({stationReactionRows:'PASS|Confirm result saved|Route for review|Run log|PROC-TEST Rev 02'})]).rows[0][1],/BLOCKED.*FIRST FAIL, RETEST FAIL, REPEATED FAILURE/);
+  assert.match(reaction([{...fixture,status:'draft'}]).rows[0][1],/BLOCKED.*No approved fixture revision/);
 });
 
 test('Bring-Up exports reviewed procedure steps in gated order and holds incomplete records', async () => {

@@ -489,6 +489,8 @@ function fieldsForRecordType(spec: RecordFormSpec, type: string): RecordField[] 
     {key:"fixtureSwitchRows",label:"Relay/switch rows separated by ; — relay or switch | connected channel or FIXTURE ONLY: reason | normal state | test state | safe state | drawing reference. For inapplicability use N/A: reason."},
     {key:"simulatedLoadRows",label:"Load rows separated by ; — load | connected channel or FIXTURE ONLY: reason | type | approved rating or setting | source reference. For inapplicability use N/A: reason."},
     {key:"stationProtectionRows",label:"Protection rows separated by ; — EMERGENCY STOP, REVERSE POLARITY or CURRENT FOLDBACK | device or setting | trigger | safe response | evidence reference. Record each control."},
+    {key:"stationRoutineCheckRows",label:"Readiness rows separated by ; — station item | routine check | when required | abnormal response | procedure reference and revision."},
+    {key:"stationReactionRows",label:"EOL reaction rows separated by ; — PASS, FIRST FAIL, RETEST FAIL or REPEATED FAILURE | operator action | Quality or Engineering action | evidence to retain | procedure reference and revision. Record all four decisions."},
     {key:"signalDirections",label:"Signal drive and sense directions"}, {key:"ncDnpCircuits",label:"NC and DNP circuits"},
     {key:"benchSupplyRating",label:"Bench supply rating"}, {key:"currentLimitSetting",label:"Approved current limit setting"},
     {key:"relayMatrix",label:"Relay matrix"}, {key:"loadMap",label:"Simulated load specification"},
