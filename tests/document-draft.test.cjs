@@ -343,12 +343,17 @@ test('fixture maps and safety controls remain bound to the same approved fixture
   const review = records => reviewStationFixtureTables(records,reviewJigCircuits(records));
   const tables = review(selected);
   assert.deepEqual(tables.flatMap(table=>table.missingFields),[]);
-  const snapshot = {templateType:'STATION-WIRING',templateVersion:'2026-12-12.1',releaseStatus:'Unissued',sections:tables,missingFields:[]};
+  const snapshot = {templateType:'STATION-WIRING',templateVersion:'2026-12-12.1',releaseStatus:'Unissued',sections:[
+    {title:'Station and fixture interconnect',rows:[['fixtureWiringDrawing','DWG-TEST','Fixture revision 05']]},
+    {title:'Instrumentation and protection',rows:[['calibrationEvidence','BLOCKED — calibration revision missing','Owner QA · Release review pending']]},
+    ...tables,
+  ],missingFields:[]};
   const word = strFromU8(unzipSync(buildDraftDocx({documentId:'SW-01',title:'Fixture',revision:'01'},restoreDocumentDraftSnapshot(snapshot),
     {companyName:'TEST',techCenter:'',plantLocation:'',confidentialityNotice:'',complianceFooter:''}))['word/document.xml']);
   assert.match(word,/FIX-TEST · Rev 05.*<w:tbl>.*P-01.*TP-05.*K-02.*L-01.*CURRENT FOLDBACK/);
   assert.match(word,/Reviewed station readiness checks.*Traceability terminal.*Reviewed EOL reaction plan.*FIRST FAIL.*RETEST FAIL.*Retain both run records/);
-  assert.equal((word.match(/<w:tbl>/g) ?? []).length,6);
+  assert.match(word,/Station and fixture interconnect.*<w:tbl>.*Fixture Wiring Drawing.*DWG-TEST.*Fixture revision 05.*Instrumentation and protection.*<w:tbl>.*Calibration Evidence.*BLOCKED.*Owner QA/);
+  assert.equal((word.match(/<w:tbl>/g) ?? []).length,8);
   const excel=unzipSync(buildHardwareDraftWorkbook({...snapshot,templateType:'BRINGUP-MATRIX'},'Fixture'));
   assert.match(strFromU8(excel['xl/worksheets/sheet2.xml']), /L-01.*Reviewed 1 kΩ.*FIX-TEST · Rev 05.*EMERGENCY STOP/);
   assert.match(strFromU8(excel['xl/worksheets/sheet2.xml']), /Traceability terminal.*Hold EOL and notify QA.*Reviewed EOL reaction plan.*RETEST FAIL.*Retain both run records.*PROC-TEST Rev 02.*FIX-TEST · Rev 05/);

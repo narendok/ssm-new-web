@@ -123,12 +123,14 @@ export function buildDraftDocx(
             ...section.rows.filter(row => !details.includes(row)).map(renderRow)];
         }
       }
-      if (draft.type === "HSI" && !table && section.rows.length && section.rows.every(row => row.length === 3)) {
+      const stationSpecifications = draft.type === "STATION-WIRING" &&
+        (section.title === "Station and fixture interconnect" || section.title === "Instrumentation and protection");
+      if ((hsi || stationSpecifications) && !table && section.rows.length && section.rows.every(row => row.length === 3)) {
         const parameterLabel = (field: string) => /^[a-z][a-zA-Z0-9]+$/.test(field)
           ? field.replace(/([a-z0-9])([A-Z])/g,"$1 $2").replace(/^./, letter => letter.toUpperCase()) : field;
         return [heading(section.title), engineeringTable(
           section.rows.map(([field, value, source]) => [field!, value!, source!, parameterLabel(field!), value!]),
-          {columns:["Parameter", "Specification details"],widths:[2400,3650,2950],sourceLabel:""}, true,
+          {columns:[stationSpecifications ? "Station requirement" : "Parameter", "Specification details"],widths:[2400,3650,2950],sourceLabel:""}, true,
         )];
       }
       return [heading(section.title), ...(reviewedRows ? [engineeringTable(section.rows, table)]
