@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { VaultDocument } from "./shared-vault.functions";
 import type { AnalysisRecord } from "./project-analysis-data";
 import type { PersistedDocumentDraftSnapshot } from "./document-draft";
@@ -23,7 +24,16 @@ export function savedDraftBaselineNotice(saved: NonNullable<PersistedDocumentDra
     : "The current approved baseline could not be confirmed in your requirements access. This draft still shows its saved baseline.";
 }
 
-export type VaultDraftSnapshot=PersistedDocumentDraftSnapshot & {ingestionReview?:{status:string;checksum:string;fileName:string;warnings:string[];fields:{key:string;label:string;value:string;confidence:string;provenance:{sourceFile:string;row?:number;column?:string;line?:number;locator?:string}}[];lineItems:{rowNumber:number;mpn:string;description:string;quantity:number;unitRate:string;total:string;provenance:{sourceFile:string;row?:number;column?:string;line?:number;locator?:string}}[];matches:{project:string;customer:string;supplier:string}}};
+export const vaultDraftBrandingSchema = z.object({
+  companyName: z.string().max(500),
+  logoBadge: z.string().max(500),
+  accreditationMarks: z.string().max(500),
+  techCenter: z.string().max(500),
+  plantLocation: z.string().max(500),
+  confidentialityNotice: z.string().max(500),
+  complianceFooter: z.string().max(500),
+});
+export type VaultDraftSnapshot=PersistedDocumentDraftSnapshot & {branding?:z.infer<typeof vaultDraftBrandingSchema>;ingestionReview?:{status:string;checksum:string;fileName:string;warnings:string[];fields:{key:string;label:string;value:string;confidence:string;provenance:{sourceFile:string;row?:number;column?:string;line?:number;locator?:string}}[];lineItems:{rowNumber:number;mpn:string;description:string;quantity:number;unitRate:string;total:string;provenance:{sourceFile:string;row?:number;column?:string;line?:number;locator?:string}}[];matches:{project:string;customer:string;supplier:string}}};
 export type VaultDisplayDocument={id:string;title:string;type:string;url:string;cloudDocumentId:string;departmentId?:string|undefined;projectId?:string|undefined;linkedRecordRefs:string[];part:string;revision?:string|undefined;lifecycle:"Draft";classification:string;uploadScope:"common"|"internal"|"client"|"department";autoDraftSnapshot?:VaultDraftSnapshot|undefined};
 const text=(value:unknown)=>typeof value==="string"?value:"";
 const vaultDocumentParam = "vaultDocument";
@@ -92,6 +102,7 @@ export function parseVaultDraftSnapshot(value:unknown):VaultDraftSnapshot|undefi
     const source=baseline as Record<string,unknown>;
     if(!validText(source["sheetId"])||!validText(source["sourceRecordId"])||!validText(source["projectRecordId"])||typeof source["revision"]!=="number"||typeof source["version"]!=="number"||!["Client","Internal"].includes(String(source["scope"])))return undefined;
   }
+  const branding = vaultDraftBrandingSchema.safeParse(snapshot["branding"]);
   const bomSource=snapshot["bomSource"];
   if(bomSource!==undefined){
     if(!bomSource||typeof bomSource!=="object"||Array.isArray(bomSource))return undefined;
@@ -115,6 +126,7 @@ export function parseVaultDraftSnapshot(value:unknown):VaultDraftSnapshot|undefi
     missingFields:snapshot["missingFields"] as string[],
     sections:sections.map(section=>({title:(section as Record<string,unknown>)["title"] as string,rows:(section as Record<string,unknown>)["rows"] as string[][]})),
     ...(baseline?{requirementBaseline:baseline as NonNullable<PersistedDocumentDraftSnapshot["requirementBaseline"]>}:{}),
+    ...(branding.success?{branding:branding.data}:{}),
     ...(bomSource?{bomSource:bomSource as NonNullable<PersistedDocumentDraftSnapshot["bomSource"]>}:{}),
     ...(snapshot["priorDraft"] && typeof snapshot["priorDraft"] === "object" &&
       typeof (snapshot["priorDraft"] as Record<string,unknown>)["documentId"] === "string" &&

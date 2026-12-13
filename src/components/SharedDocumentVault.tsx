@@ -140,6 +140,7 @@ export function SharedDocumentVault({
   const currentProject=current?.projectId?projects.find(p=>p.id===current.projectId):undefined;
   const currentRecord=current?.linkedRecordRefs.map(id=>records.find(r=>r.id===id)).find((r):r is NonNullable<typeof r>=>Boolean(r)&&r?.type!=="Project");
   const savedDraft=current?.autoDraftSnapshot;
+  const draftBranding = savedDraft?.branding ?? templateSettings;
   const draftOriginals=current?.uploadScope==="internal" ? savedDraftOriginals(savedDraft) : [];
   const printableDraft=savedDraft?restoreDocumentDraftSnapshot(savedDraft):undefined;
   const fixtureSources = savedDraft?.templateType === "STATION-WIRING"
@@ -189,7 +190,7 @@ export function SharedDocumentVault({
       const { buildHardwareDraftWorkbook, buildHsiDraftWorkbook } = await import("@/lib/hardware-draft-xlsx");
       const hsi = savedDraft.templateType === "HSI";
       const bytes = (hsi ? buildHsiDraftWorkbook : buildHardwareDraftWorkbook)(savedDraft, current.title, {
-        company: templateSettings.companyName,
+        company: draftBranding.companyName,
         ...(printableDocument ? { documentId: printableDocument.documentId, revision: printableDocument.revision,
           ...(printableDocument.date ? { date: printableDocument.date } : {}) } : {}),
       });
@@ -214,7 +215,7 @@ export function SharedDocumentVault({
       const [{buildDraftDocx}, {strToU8, zipSync}] = await Promise.all([import("@/lib/document-draft-docx"), import("fflate")]);
       const reference = printableDocument.documentId.replace(/[^\w.-]/g, "_");
       const entries: Record<string, Uint8Array> = {
-        [`${reference}-draft.docx`]: buildDraftDocx(printableDocument, printableDraft, templateSettings),
+        [`${reference}-draft.docx`]: buildDraftDocx(printableDocument, printableDraft, draftBranding),
       };
       const manifest = [];
       for (const original of draftPackage.originals) {
@@ -494,6 +495,7 @@ export function SharedDocumentVault({
       ? [{field, value, section:section.title}] : [])) : [];
   const uploadTypeByKind:Record<string,UploadType>={"Schematic PDF":"SCH","PCB layout":"PCB","Gerber ZIP":"GER","Panel ZIP":"PANEL","Stencil PCB fab":"STENCIL","Mechanical drawing":"DRAWING","Mechanical STEP":"STEP","Prototype STL/DXF":"DXF","BOM":"BOM","Supplier quotation":"QUOTE","Supplier invoice":"INVOICE","Goods receipt / delivery evidence":"RECEIPT","Role / audit supporting document":"ROLE","Standard Operating Procedure (SOP / WI)":"SOP","Hardware Bring-Up & Smoke Test Report":"BRINGUP","Certificate":"CERT","Technical document":"FILE","Policy / procedure":"SOP","D01 common-document draft index":"FILE"};
   const uploadType=uploadTypeByKind[kind]||"FILE";
+  const branding = vaultDraftBrandingSchema.safeParse(templateSettings);
   const draftSnapshot=generatedDraft.supported||ingestionResult?{
     templateType:generatedDraft.type||"INGESTION",
     templateVersion:generatedDraft.templateVersion||"smart-upload-ingestion-v1",
@@ -506,6 +508,7 @@ export function SharedDocumentVault({
     projectPhase:selectedDraftProject?.fields["companyPhase"]||null,
     projectStage:selectedStage||null,
     classification:generatedDraft.snapshot.classification,
+    ...(hardwareTemplate && branding.success ? {branding:branding.data} : {}),
     releaseStatus:"Unissued",
     completionPercentage:generatedDraft.completionPercentage,
     missingFields:generatedDraft.missingFields,
@@ -685,7 +688,7 @@ export function SharedDocumentVault({
       {canUploadAtStage&&<div className="space-y-2 rounded-lg border border-dashed p-3"><p className="text-xs font-semibold">Add a new file revision to this document · maximum 25 MB</p><div className="flex flex-wrap items-center gap-2"><input ref={fileInput} aria-label="Original document file" type="file" disabled={busy} onChange={e=>setFile(e.target.files?.[0]||null)}/><label className="flex items-center gap-2 text-xs">Revision<select aria-label="File revision" className="rounded border bg-background p-2" value={revision} disabled={busy} onChange={e=>setRevision(e.target.value)}>{revisions.map(r=><option key={r} value={r}>{r}{r===revisions.at(-1)?" · Next":" · Existing package"}</option>)}</select></label><Button size="sm" disabled={busy||!file} onClick={()=>void upload()}>{busy?"Saving…":"Upload revision"}</Button></div>{file&&<p className="text-xs">Selected: {file.name}</p>}<p className="text-xs text-muted-foreground">Earlier originals remain in history. Uploading never grants client access or final approval.</p></div>}
       {canUpload&&!stageAllowsRevision&&currentProject&&<p role="note" className="rounded border border-amber-500/40 bg-amber-500/10 p-3 text-xs">This project-linked document is read-only for revisions until its mapped stage is active or immediately previous. Check the project lifecycle and linked draft parameters above.</p>}
     </div>:<><ResponsiveFilterBar label="Vault project"><CompactFilterSelect label="Project" icon={FolderKanban} value={projectFilter} onChange={setProjectFilter} options={[{value:"all",label:"All projects / common documents"},...projects.map(p=>({value:p.id,label:`${p.reference} · ${p.title}`}))]}/></ResponsiveFilterBar>{canManage&&projectFilter==="all"&&<p className="text-xs text-muted-foreground">Add a common document here, or select a project first to create a project document.</p>}{renderLibrary?.({documents:projectFilter==="all"?documents:documents.filter(d=>d.projectId===projectFilter),departmentContext:department?.id||null,onSelectDocument:doc=>{setSelected(doc.id);setNotice("");},onUploadFile:openRegistration,readOnlyReason:canManage?undefined:"Your role can view authorized files. Registration and upload require the responsible lead or Admin."})}</>}
-    {draftPreviewOpen&&printableDraft&&printableDocument&&<DocumentStandardViewer document={printableDocument} draft={printableDraft} source={printableDraft.snapshot.source??undefined} settings={templateSettings} settingsSourceNotice="Header and footer use this browser’s saved settings; shared settings sync is not verified." onClose={()=>setDraftPreviewOpen(false)}/>}
+    {draftPreviewOpen&&printableDraft&&printableDocument&&<DocumentStandardViewer document={printableDocument} draft={printableDraft} source={printableDraft.snapshot.source??undefined} settings={draftBranding} settingsSourceNotice={savedDraft?.branding ? "Header and footer use the branding saved with this draft." : "This draft uses the header and footer settings saved in this browser."} onClose={()=>setDraftPreviewOpen(false)}/>}
     </>}
     {onCloseDraftEditor && !create && !lockedLaunch && <div className="flex items-center gap-2 text-xs">
       <p role={error ? "alert" : "status"}>{error || "Opening draft editor…"}</p>
