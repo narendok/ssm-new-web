@@ -349,6 +349,12 @@ export function recordFormSpec(department: string, configuredTypes?:string[]): R
   return base && configuredTypes ? {...base,sourceSpec:base,types:[...new Set([...base.types,...configuredTypes])]} : base;
 }
 export function recordFields(spec: RecordFormSpec, type: string): RecordField[] {
+  const fields = fieldsForRecordType(spec, type);
+  if (!["Schematic", "BOM", "Pinout schedule", "Fixture wiring", "Firmware release"].includes(type)) return fields;
+  return [...fields, {key:"productVariant", label:"Product variant · enter the exact locked variant or All variants"}];
+}
+
+function fieldsForRecordType(spec: RecordFormSpec, type: string): RecordField[] {
   const baseSpec=spec.sourceSpec||spec;
   if (type === "Test specification") return [
     {key:"testId",label:"Test ID",required:true},

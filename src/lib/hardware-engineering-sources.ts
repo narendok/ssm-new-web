@@ -172,6 +172,40 @@ function approvedSources(records: readonly AnalysisRecord[]) {
   });
 }
 
+export function scopeEngineeringVariants(
+  records: AnalysisRecord[],
+  trace: ReturnType<typeof traceHardwareRequirements>,
+  selectedRecordId?: string,
+) {
+  const variantRows = trace.filter(row => row.id === "INT-0013");
+  const variants = new Set(variantRows.filter(row => !row.missing).map(row => row.value.trim().toLowerCase()));
+  const variant = variants.size === 1 && !variantRows.some(row => row.missing) ? [...variants][0] : undefined;
+  const sources = approvedSources(records);
+  const tagged = sources.filter(({record}) => record.fields["productVariant"]?.trim());
+  const taggedKinds = new Set(tagged.map(({kind}) => kind));
+  const excluded = sources.filter(({record, kind}) => {
+    if (!taggedKinds.has(kind)) return false;
+    const sourceVariant = record.fields["productVariant"]?.trim().toLowerCase();
+    return sourceVariant !== "all variants" && (!variant || sourceVariant !== variant);
+  });
+  const excludedIds = new Set(excluded.map(({record}) => record.id));
+  const eligible = sources.filter(({record}) => !excludedIds.has(record.id));
+  const unresolvedKinds = new Set([...taggedKinds].filter(kind => !eligible.some(source => source.kind === kind)));
+  const blockers = excluded.filter(({record,kind}) => record.id === selectedRecordId || unresolvedKinds.has(kind));
+  const blockedRows = blockers.map(({record,kind,revision}) => [
+    `Product variant applicability · ${record.reference}`,
+    `BLOCKED — ${variant ? `Source variant ${record.fields["productVariant"]?.trim() || "unspecified"} does not match the locked configuration` : "Confirm one locked product variant before using this source"}`,
+    [ `${record.reference} · Rev ${revision} · Record ${record.id}`, ...variantRows.map(row => `${row.value} · ${row.source}`),
+      `Owner ${kind === "firmware" ? "FW" : kind === "fixture" ? "EHW / EMF" : "EHW"} · Release review pending` ].join(" · "),
+  ]);
+  const applicableRows = tagged.filter(({record}) => !excludedIds.has(record.id)).map(({record,revision}) => [
+    `Product variant applicability · ${record.reference}`,
+    record.fields["productVariant"]!.trim(),
+    [`${record.reference} · Rev ${revision} · Record ${record.id}`, ...variantRows.map(row => `${row.value} · ${row.source}`)].join(" · "),
+  ]);
+  return {records:records.filter(record => !excludedIds.has(record.id)), rows:[...blockedRows,...applicableRows], missingFields:blockedRows.map(row => row[0]!)};
+}
+
 export const jigCircuitColumns = ["DUT connector", "DUT pin", "Fixture channel", "Signal", "Direction", "Wire color", "Wire gauge", "Connection state"] as const;
 export const jigCircuitSection = "Reviewed jig circuits";
 

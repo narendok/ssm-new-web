@@ -30,7 +30,7 @@ import { buildDocumentDraft, DOCUMENT_FORMATS, draftType, restoreDocumentDraftSn
 import { getProjectInputs } from "@/lib/project-inputs.functions";
 import { getVerifiedProjectPcbRevisions } from "@/lib/lifecycle-workspace.functions";
 import { buildHardwareRetestHistory, mergeHardwareRetestHistory, reviewUnitExecutionContext, reviewUnitMeasurements, reviewUnitTestOriginals } from "@/lib/hardware-retest-evidence";
-import { annotateHardwareDraftBlockers, applyHardwareOwnerInputs, approvedTestTolerances, blockedTestRequirements, editableHardwareDraftFields, engineeringOriginalRecordIds, hsiDesignSourceOptions, mergeApprovedEngineeringSources, readHardwareOwnerInputs, reviewBringUpSteps, reviewHsiDesignTables, reviewJigCircuits, reviewMcuPinout, reviewStationFixtureTables, reviewTestExecutionPlan, reviewWiredSourceValues, scopeFixtureRecords, scopeHsiDesignRecords, type HardwareOwnerInput, type HsiDesignSourceSelections } from "@/lib/hardware-engineering-sources";
+import { annotateHardwareDraftBlockers, applyHardwareOwnerInputs, approvedTestTolerances, blockedTestRequirements, editableHardwareDraftFields, engineeringOriginalRecordIds, hsiDesignSourceOptions, mergeApprovedEngineeringSources, readHardwareOwnerInputs, reviewBringUpSteps, reviewHsiDesignTables, reviewJigCircuits, reviewMcuPinout, reviewStationFixtureTables, reviewTestExecutionPlan, reviewWiredSourceValues, scopeEngineeringVariants, scopeFixtureRecords, scopeHsiDesignRecords, type HardwareOwnerInput, type HsiDesignSourceSelections } from "@/lib/hardware-engineering-sources";
 import { engineeringOriginalTypes, isUnitTestEvidenceRecord } from "@/lib/engineering-originals";
 import { savedDraftOriginals } from "@/lib/saved-draft-originals";
 import { hardwareCoverageSections, hardwareDraftOptions, hardwareReuseEvidence, isHardwareRequirementDraft, loadMasterRequirements, matchesLockedDraftLaunch, mergeHardwareRequirementFields, reviewHardwareRequirementCoverage, traceHardwareRequirements, type LockedDraftLaunch } from "@/lib/hardware-requirement-trace";
@@ -265,11 +265,12 @@ export function SharedDocumentVault({
   })) : [];
   const relatedEngineeringRecords=internalHardwareDraft
     ? vaultRelatedRecords([...projects,...engineeringRecords.filter(record=>record.type!=="Project")],projectId,coordinatedProjectByRecord) : [];
+  const variantScope = scopeEngineeringVariants(relatedEngineeringRecords, trace, recordId);
   const hsiSelections = hsiDesignSelection[projectId];
   const usesStationFixture = internalHardwareDraft && (hardwareTemplate === "BRINGUP-MATRIX" || hardwareTemplate === "STATION-WIRING");
   const scopedEngineeringRecords = internalHardwareDraft && hardwareTemplate === "HSI"
-    ? scopeHsiDesignRecords(relatedEngineeringRecords, recordId, hsiSelections)
-    : usesStationFixture ? scopeFixtureRecords(relatedEngineeringRecords, recordId) : relatedEngineeringRecords;
+    ? scopeHsiDesignRecords(variantScope.records, recordId, hsiSelections)
+    : usesStationFixture ? scopeFixtureRecords(variantScope.records, recordId) : variantScope.records;
   const retestHistory = hardwareTemplate === "UNIT-EVIDENCE" ? buildHardwareRetestHistory(relatedEngineeringRecords,baseline,recordId) : undefined;
   const originalRecordIds = [...new Set([
     ...engineeringOriginalRecordIds(scopedEngineeringRecords, hardwareTemplate === "BRINGUP-MATRIX" || hardwareTemplate === "UNIT-EVIDENCE"),
@@ -291,14 +292,14 @@ export function SharedDocumentVault({
   const wiringMatrix = usesStationFixture ? reviewJigCircuits(scopedEngineeringRecords) : undefined;
   const pinoutMatrix = internalHardwareDraft && hardwareTemplate === "HSI" ? reviewMcuPinout(scopedEngineeringRecords) : undefined;
   const stationTables = wiringMatrix ? reviewStationFixtureTables(scopedEngineeringRecords, wiringMatrix) : [];
-  const procedure = internalHardwareDraft && hardwareTemplate === "BRINGUP-MATRIX" ? reviewBringUpSteps(relatedEngineeringRecords,recordId) : undefined;
+  const procedure = internalHardwareDraft && hardwareTemplate === "BRINGUP-MATRIX" ? reviewBringUpSteps(variantScope.records,recordId) : undefined;
   const analogRequirements = trace.filter(row => row.id === "INT-0083" && !row.missing);
   const analogCount = new Set(analogRequirements.map(row => row.value));
   const count = analogCount.size === 1 ? analogRequirements[0]?.value.match(/^(\d+)(?:\s+(?:inputs?|channels?))?$/i)?.[1] : undefined;
-  const hsiSources = internalHardwareDraft && hardwareTemplate === "HSI" ? hsiDesignSourceOptions(relatedEngineeringRecords) : [];
+  const hsiSources = internalHardwareDraft && hardwareTemplate === "HSI" ? hsiDesignSourceOptions(variantScope.records) : [];
   const hsiDesignTables = internalHardwareDraft && hardwareTemplate === "HSI"
-    ? reviewHsiDesignTables(relatedEngineeringRecords, recordId, count === undefined ? undefined : { count:Number(count), source:analogRequirements[0]!.source }, hsiSelections, trace) : [];
-  const reviewedSections = [wiringMatrix,pinoutMatrix,procedure,...stationTables,...hsiDesignTables].filter(section=>section!==undefined);
+    ? reviewHsiDesignTables(variantScope.records, recordId, count === undefined ? undefined : { count:Number(count), source:analogRequirements[0]!.source }, hsiSelections, trace) : [];
+  const reviewedSections = [variantScope.rows.length ? {title:"Engineering source applicability", ...variantScope} : undefined,wiringMatrix,pinoutMatrix,procedure,...stationTables,...hsiDesignTables].filter(section=>section!==undefined);
   const draftWithMatrix = reviewedSections.length ? {
     ...engineeringDraft,
     missingFields:[...engineeringDraft.missingFields,...reviewedSections.flatMap(section=>section.missingFields)],
@@ -327,7 +328,7 @@ export function SharedDocumentVault({
   const unitTestPlan = retestHistory && baseline ? reviewTestExecutionPlan(relatedEngineeringRecords,baseline,unitTestTrace) : undefined;
   const unitMeasurements = retestHistory?.evidenceRuns.length ? reviewUnitMeasurements(retestHistory.evidenceRuns,baseline,
     unitTestPlan?.rows ?? [],engineeringOriginals.data ?? [],new Map(unitTestTrace.filter(row=>row.section === "Test Parameters").map(row=>[row.id,row.unit]))) : undefined;
-  const unitExecution = retestHistory?.evidenceRuns.length ? reviewUnitExecutionContext(retestHistory.evidenceRuns,relatedEngineeringRecords,engineeringOriginals.data ?? []) : undefined;
+  const unitExecution = retestHistory?.evidenceRuns.length ? reviewUnitExecutionContext(retestHistory.evidenceRuns,variantScope.records,engineeringOriginals.data ?? []) : undefined;
   const draftWithHistory = evidenceOriginals && unitMeasurements && unitExecution ? {
     ...historyDraft,
     missingFields: [...historyDraft.missingFields, ...evidenceOriginals.missingFields, ...unitMeasurements.missingFields, ...unitExecution.missingFields],

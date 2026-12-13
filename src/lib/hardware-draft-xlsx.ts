@@ -119,6 +119,7 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
             ...(sections.get("Unresolved requirement mappings") ?? []),
             ...(sections.get("Other selected requirement dispositions") ?? []),
             ...(sections.get("Approved engineering sources") ?? []),
+            ...(sections.get("Engineering source applicability") ?? []),
             ...(sections.get("Wired interface source comparisons") ?? []),
             ...(sections.get("Withheld test tolerances") ?? []),
             ...[...nominalIssues].flatMap(([id, issue]) => (tolerances.get(id) ?? []).map(([, limits, source]) =>

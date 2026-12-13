@@ -750,6 +750,18 @@ test('master catalogue coverage keeps missing locked values visible in draft pro
   const variants={...sheet,custom_parameters:[
     {id:'variant-1',label:'INT-0013 · Variant',lead:'EHW'}, {id:'variant-2',label:'INT-0013 · Variant',lead:'QA'}],
     parameter_values:{'variant-1':{finalValue:'Rev A',source:'SOR A'},'variant-2':{finalValue:'Rev B',source:'SOR B'}}};
+  const {scopeEngineeringVariants}=await import('../src/lib/hardware-engineering-sources.ts');
+  const variantSource=(id,type,productVariant)=>({id,reference:id,title:id,type,status:'Approved',fields:{revision:'01',productVariant}});
+  const variantRecords=[variantSource('fixture-A','Fixture wiring','Rev A'),variantSource('fixture-B','Fixture wiring','Rev B'),
+    variantSource('legacy-fixture','Fixture wiring',''),variantSource('common-bom','BOM','All variants'),
+    variantSource('legacy-pinout','Pinout schedule','')];
+  const stationTrace=traceHardwareRequirements(variants,catalogue,'STATION-WIRING');
+  const agreed=scopeEngineeringVariants(variantRecords,stationTrace.slice(0,1),'fixture-B');
+  assert.deepEqual(agreed.records.map(record=>record.id),['fixture-A','common-bom','legacy-pinout']);
+  assert.match(agreed.rows[0].join(' '),/fixture-B.*BLOCKED.*SOR A.*Owner EHW \/ EMF/);
+  const conflict=scopeEngineeringVariants(variantRecords,stationTrace);
+  assert.deepEqual(conflict.records.map(record=>record.id),['common-bom','legacy-pinout']);
+  assert.match(conflict.rows[0].join(' '),/BLOCKED.*Rev A.*SOR A.*Rev B.*SOR B/);
   for(const type of ['HSI','BRINGUP-MATRIX','STATION-WIRING','UNIT-EVIDENCE']){
     const scoped = traceHardwareRequirements(variants,catalogue,type);
     const generated=mergeHardwareRequirementFields(buildDocumentDraft(type,'TEST',undefined,undefined,type),scoped);

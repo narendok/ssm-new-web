@@ -27,7 +27,7 @@ The AIS-140 TCU document set is a reference example for hardware, firmware, test
 
 ## Verification needed
 
-The approved product variant (`INT-0013`) is now routed to the HSI interface baseline, Bring-Up EOL Setup, Station Wiring interconnect and Unit Evidence test record. The existing draft conflict check keeps competing locked variant values and their sources visible for review. This identifies the applicable product variant in each draft. Selecting variant-specific BOM, pinout, fixture and firmware source rows still requires separate verification.
+The approved product variant (`INT-0013`) is routed to the HSI interface baseline, Bring-Up EOL Setup, Station Wiring interconnect and Unit Evidence test record. Approved schematic, BOM, pinout, fixture and firmware records can declare an exact product variant or `All variants`. Once approved sources of a type carry variant tags, the generator uses exact matches and explicitly shared records. An untagged source type continues through its existing approval and exact revision checks. A selected source outside scope or a tagged source type with no eligible record creates a review item citing the source revision, locked values and owner. Live verification with variant-tagged project sources is pending.
 
 After a full localhost reload, Vault previewed the previously saved [Shared TEST scope-routing HSI](http://127.0.0.1:5181/?vaultDocument=b149f10b-c06f-4284-844f-e7787b20aaba), whose snapshot predates the catalogue family field. The saved row retained `INT-0013`, Synthetic variant V2, the Hardware owner, and the Smart SOR citation at approved requirements Rev 1, version 73.
 
