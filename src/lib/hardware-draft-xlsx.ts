@@ -1,6 +1,7 @@
 import { strToU8, zipSync } from "fflate";
 import type { PersistedDocumentDraftSnapshot } from "./document-draft";
 import { verificationScopeSection } from "./hardware-requirement-trace";
+import { engineeringValueKey } from "./engineering-value";
 import { blockedTestRequirements, bringUpProcedureColumns, bringUpProcedureSection, fixtureRequirementColumns, fixtureRequirementSection, jigCircuitColumns, jigCircuitSection, nominalToleranceIssue, reviewedFunctionalCriteriaSection, reviewedTestPlanSection, stationFixtureTables, stationQualificationColumns, stationQualificationSection } from "./hardware-engineering-sources";
 import { analogScalingColumns, analogScalingSection, communicationColumns, communicationSection, connectorPinColumns, connectorPinSection, failSafeColumns, failSafeSection, mcuPinColumns, mcuPinSection, programmingInterfaceColumns, programmingInterfaceSection } from "./hardware-engineering-sources";
 
@@ -70,10 +71,19 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
   for (const row of sections.get("Reviewed test tolerances") ?? []) {
     if (row[0]) tolerances.set(row[0], [...(tolerances.get(row[0]) ?? []), row]);
   }
-  const traced = [
+  const tracedByValue = new Map<string, { label: string; value: string; sources: Set<string> }>();
+  for (const [label = "", value = "", source = ""] of [
     ...testRows.filter(([field]) => /^INT-\d{4} · /.test(field ?? "")),
     ...(sections.get("Applicable locked master requirements") ?? []),
-  ];
+  ]) {
+    const master = label.match(/^INT-\d{4}(?= · |$)/)?.[0];
+    const key = JSON.stringify([master ?? label, engineeringValueKey(value)]);
+    const entry = tracedByValue.get(key);
+    if (entry) {
+      if (source) entry.sources.add(source);
+    } else tracedByValue.set(key, {label,value,sources:new Set(source ? [source] : [])});
+  }
+  const traced = [...tracedByValue.values()].map(({label,value,sources}) => [label,value,[...sources].join(" | ")]);
   const withheld = new Set((sections.get("Withheld test tolerances") ?? []).map(([id]) => id));
   const nominalIssues = new Map<string, string>();
   for (const [label, value] of traced) {
@@ -100,7 +110,7 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
     const matrix = traced.map(([label, value, provenance]) => {
       const [id = "", ...parts] = (label ?? "").split(" · ");
       const [, legacyUnit = "", legacyOwner = ""] = provenance?.split(" · ") ?? [];
-      const units = provenance?.match(/(?:^| · )Unit (.+?)(?= · |$)/)?.[1]
+      const units = provenance?.match(/(?:^| · )Unit (.+?)(?= · | \| |$)/)?.[1]
         ?? (/^[A-Z]{2,5}$/.test(legacyOwner) && !legacyUnit.startsWith("Owner ") ? legacyUnit : "");
       const matches = tolerances.get(id) ?? [];
       const plan = planByMaster.get(id);

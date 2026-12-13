@@ -1649,3 +1649,20 @@ test('HSI distinguishes reviewed microcontroller design from locked storage requ
   assert.ok(generate([{...source,status:'draft'}]).missingFields.includes('mcuPartNumber'));
 });
 
+
+test('Bring-Up merges equivalent locked test rows and preserves both source references', async () => {
+  const {buildHardwareDraftWorkbook}=await import('../src/lib/hardware-draft-xlsx.ts');
+  const {unzipSync,strFromU8}=require('fflate');
+  const render=value=>strFromU8(unzipSync(buildHardwareDraftWorkbook({templateType:'BRINGUP-MATRIX',releaseStatus:'Unissued',sections:[
+    {title:'Test Parameters',rows:[['INT-0047 · Supply','24 V','Requirements Rev 1 v43 · Unit V · Source A']]},
+    {title:'Applicable locked master requirements',rows:[['INT-0047 · Supply',value,'Requirements Rev 1 v43 · Unit mV · Source B']]},
+    {title:'Reviewed test tolerances',rows:[['INT-0047','23.8 to 24.2 V','Synthetic approved specification','V']]},
+  ]},'TEST'))['xl/worksheets/sheet3.xml']);
+  const same=render('24000 mV');
+  assert.equal((same.match(/>INT-0047</g)||[]).length,1);
+  assert.match(same,/23.8 to 24.2 V.*Source A \| Requirements Rev 1 v43 · Unit mV · Source B/);
+  const conflict=render('12 V');
+  assert.equal((conflict.match(/>INT-0047</g)||[]).length,2);
+  assert.match(conflict,/Reference only —/);
+  assert.doesNotMatch(conflict,/>23.8 to 24.2 V</);
+});
