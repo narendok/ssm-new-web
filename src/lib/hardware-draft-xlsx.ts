@@ -129,6 +129,7 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
     if (issue) nominalIssues.set(id, issue);
   }
   const files: Record<string, Uint8Array> = {};
+  const printTitleRows = new Map<number, number>();
   sheetNames.forEach((name, index) => {
     const fixtureRows = stationFixtureTables.filter(table=>table.tab === name).flatMap(table=>{
       const savedRows = sections.get(table.title) ?? [];
@@ -209,6 +210,7 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
             ...(sections.get("Verified reusable PCB evidence") ?? []),
           ] : [])];
     const matrixStart = rows.indexOf(testHeaders) + 1;
+    if (matrixStart) printTitleRows.set(index, matrixStart);
     const filterRange = matrixStart && matrix.length ? `A${matrixStart}:${showFunctional ? "Q" : "O"}${matrixStart + matrix.length}` : undefined;
     files[`xl/worksheets/sheet${index + 1}.xml`] = strToU8(sheetXml(rows, name === "Test Parameters"
       ? [22, 24, 44, 28, 28, 24, 42, 40, 35, 20, 14, 36, 16, 23, 64, ...(showFunctional ? [56,58] : [])]
@@ -216,7 +218,7 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
       : name === "EOL Setup" ? [36, 56, 58, 40, 42, 64]
       : name === "Procedure" ? [32, 56, 34, 48, 48, 48, 58] : [36, 56, 58], { ...control, title }, filterRange));
   });
-  return packageWorkbook(files, sheetNames);
+  return packageWorkbook(files, sheetNames, printTitleRows);
 }
 
 export function buildHsiDraftWorkbook(snapshot: PersistedDocumentDraftSnapshot, title: string, control: Omit<WorkbookControl, "title"> = {}) {
@@ -262,7 +264,7 @@ export function buildHsiDraftWorkbook(snapshot: PersistedDocumentDraftSnapshot, 
   return packageWorkbook(files, ["HSI Baseline", ...specs.map(spec => spec.name)]);
 }
 
-function packageWorkbook(files: Record<string, Uint8Array>, sheetNames: readonly string[]) {
+function packageWorkbook(files: Record<string, Uint8Array>, sheetNames: readonly string[], printTitleRows = new Map<number, number>()) {
   files["xl/styles.xml"] = strToU8(`<styleSheet xmlns="${namespace}">
     <fonts count="2"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts>
     <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF17365D"/><bgColor indexed="64"/></patternFill></fill></fills>
@@ -272,7 +274,11 @@ function packageWorkbook(files: Record<string, Uint8Array>, sheetNames: readonly
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>
     <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs>
     <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`);
-  files["xl/workbook.xml"] = strToU8(`<workbook xmlns="${namespace}" xmlns:r="${relationships}"><sheets>${sheetNames.map((name, i) => `<sheet name="${xml(name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`);
+  const printTitles = [...printTitleRows].map(([index, row]) => {
+    const sheet = sheetNames[index].replaceAll("'", "''");
+    return `<definedName name="_xlnm.Print_Titles" localSheetId="${index}">${xml(`'${sheet}'!$${row}:$${row}`)}</definedName>`;
+  }).join("");
+  files["xl/workbook.xml"] = strToU8(`<workbook xmlns="${namespace}" xmlns:r="${relationships}"><sheets>${sheetNames.map((name, i) => `<sheet name="${xml(name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets>${printTitles ? `<definedNames>${printTitles}</definedNames>` : ""}</workbook>`);
   files["xl/_rels/workbook.xml.rels"] = strToU8(`<Relationships xmlns="${packageRelationships}">${sheetNames.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${relationships}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${sheetNames.length + 1}" Type="${relationships}/styles" Target="styles.xml"/></Relationships>`);
   files["_rels/.rels"] = strToU8(`<Relationships xmlns="${packageRelationships}"><Relationship Id="rId1" Type="${relationships}/officeDocument" Target="xl/workbook.xml"/></Relationships>`);
   files["[Content_Types].xml"] = strToU8(`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheetNames.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`);

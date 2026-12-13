@@ -200,6 +200,12 @@ test('current Bring-Up matrix uses reviewed test point and stimulus before it ex
   assert.match(actual,/<c r="J\d+"[^>]*><is><t[^>]*><\/t>.*<c r="L\d+"[^>]*><is><t[^>]*><\/t>/);
   assert.match(matrix,/<autoFilter ref="A\d+:O\d+"\/>/);
   const filterHeaderRow = matrix.match(/<autoFilter ref="A(\d+):O\d+"\/>/)[1];
+  const workbook = unzipSync(buildHardwareDraftWorkbook({
+    templateType:'BRINGUP-MATRIX', releaseStatus:'Unissued', sections:[sections,execution,tolerance],
+  },'Test'));
+  assert.ok(strFromU8(workbook['xl/workbook.xml']).includes(
+    `<definedName name="_xlnm.Print_Titles" localSheetId="2">&apos;Test Parameters&apos;!$${filterHeaderRow}:$${filterHeaderRow}</definedName>`,
+  ));
   assert.ok(matrix.includes(`<c r="A${filterHeaderRow}" s="2"`));
   assert.doesNotMatch(actual,/>OLD<|>Nominal voltage</);
   const withoutPlan=reviewTestExecutionPlan([{...record,fields:{...fields,netTestPoint:''}}],baseline,trace);
@@ -588,6 +594,12 @@ test('Unit Evidence keeps recorded readings and blocks dispatch when they contra
   const xml=strFromU8(unzipSync(buildDraftDocx({documentId:'UNIT',title:'Evidence',revision:'01'},restored,
     {companyName:'TEST',techCenter:'',plantLocation:'',confidentialityNotice:'',complianceFooter:''}))['word/document.xml']);
   assert.equal((xml.match(/<w:tbl>/g)??[]).length,2);
+  for (const [table] of xml.matchAll(/<w:tbl>.*?<\/w:tbl>/g)) {
+    const grid = table.match(/<w:tblGrid>.*?<\/w:tblGrid>/)[0];
+    const header = table.match(/<w:tr>.*?<\/w:tr>/)[0];
+    assert.match(header, /Reviewed sources/);
+    assert.equal([...grid.matchAll(/<w:gridCol /g)].length, [...header.matchAll(/<w:tc>/g)].length);
+  }
   assert.match(xml,/RUN-FAIL.*11\.2.*FAIL.*file-RUN-FAIL.*RUN-PASS.*24\.1.*PASS.*file-RUN-PASS/);
   const stale=evaluate([failed],{...baseline,version:7},plan,[{...original(failed),revision:'02'}]);
   assert.match(stale.missingFields[0],/current approved requirements baseline.*verify the exact run evidence original/);
