@@ -303,7 +303,10 @@ test('Bring-Up uses a reviewed functional criterion without inventing limits or 
   const sheet=x(snapshot);
   assert.match(sheet,/Functional pass criterion.*ALERT-01.*Not applicable · functional observation.*Outside-route fixture creates one event.*SPEC-TEST · Rev 02/);
   assert.match(sheet,/autoFilter ref="A\d+:Q\d+"/);
-  for(const column of ['J','K','L','M','N'])assert.match(sheet,new RegExp(`r="${column}8" t="inlineStr"><is><t xml:space="preserve"></t>`));
+  assert.match(sheet,/How to use this matrix.*Reference only.*before assigning PASS or FAIL/);
+  const resultRow = sheet.match(/<row r="(\d+)"><c r="A\d+"[^>]*><is><t[^>]*>ALERT-01<\/t>/)?.[1];
+  assert.ok(resultRow);
+  for(const column of ['J','K','L','M','N'])assert.match(sheet,new RegExp(`r="${column}${resultRow}" t="inlineStr"><is><t xml:space="preserve"></t>`));
   for(const bad of [{...record,status:'draft'},{...record,fields:{...record.fields,testFunctionalCriterion:'As expected'}},
      {...record,fields:{...record.fields,minimumTolerance:'0'}},{...record,fields:{...record.fields,requirementVersion:'44'}}]) {
     const rejected=reviewTestExecutionPlan([bad],baseline,trace);

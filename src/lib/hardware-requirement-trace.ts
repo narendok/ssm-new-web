@@ -169,6 +169,17 @@ const draftParameterLabels: Readonly<Record<string, string>> = {
   "INT-0699": "Automotive safety integrity level traceability",
 };
 
+export function hardwareDraftParameterLabel(field: string) {
+  const [, id, title] = /^(INT-\d{4}) · (.+\?)$/.exec(field) ?? [];
+  if (!id || !title) return field;
+  const short = draftParameterLabels[id] ??
+    /^What (?:is|are) (?:the|your) (.+)\?$/i.exec(title)?.[1] ??
+    /^(?:Is|Are) (.+) required\?$/i.exec(title)?.[1]?.concat(" requirement");
+  if (!short) return field;
+  const label = short.replace(/\b(?:esd|emi|emc|gnss|rpm|can|lin|sim|pwm|adc|dac|usb|uart|spi|i2c|dtc|bom|sor)\b/g, acronym => acronym.toUpperCase());
+  return `${id} · ${label[0]!.toUpperCase()}${label.slice(1)}`;
+}
+
 const domainDestinations: Record<string, readonly Destination[] | string> = {
   "Agricultural implement and PTO controls": protocolTest,
   "Analog inputs": interfaceTest,

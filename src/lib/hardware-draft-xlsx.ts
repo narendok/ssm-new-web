@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from "fflate";
 import type { PersistedDocumentDraftSnapshot } from "./document-draft";
-import { verificationScopeSection } from "./hardware-requirement-trace";
+import { hardwareDraftParameterLabel, verificationScopeSection } from "./hardware-requirement-trace";
 import { engineeringValueKey } from "./engineering-value";
 import { blockedTestRequirements, bringUpProcedureColumns, bringUpProcedureSection, fixtureRequirementColumns, fixtureRequirementSection, jigCircuitColumns, jigCircuitSection, nominalToleranceIssue, reviewedFunctionalCriteriaSection, reviewedTestPlanSection, stationFixtureTables, stationQualificationColumns, stationQualificationSection } from "./hardware-engineering-sources";
 import { analogScalingColumns, analogScalingSection, communicationColumns, communicationSection, connectorPinColumns, connectorPinSection, failSafeColumns, failSafeSection, mcuPinColumns, mcuPinSection, programmingInterfaceColumns, programmingInterfaceSection } from "./hardware-engineering-sources";
@@ -21,7 +21,6 @@ const procedureControls = [
   ["Before energizing", "Verify the locked requirements, schematic, BOM, pinout and approved current-limit setting. Stop if any required source or setting is missing.", specificationReference],
   ["Before dispatch", "Verify restoration to the released shipping configuration and retain the applicable inspection and raw test evidence.", specificationReference],
 ];
-
 const runRecordFields = ["DUT serial", "PCB serial and revision", "Firmware build used", "Fixture and station revision", "Instrument and calibration references", "Operator initials", "Run timestamp and time zone", "Recorded disposition", "Evidence or NCR reference"];
 
 function xml(value: string) {
@@ -33,7 +32,7 @@ function xml(value: string) {
 function sheetXml(rows: string[][], widths: number[], filterRange?: string) {
   const columns = widths.map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`).join("");
   const data = rows.map((row, index) => `<row r="${index + 1}">${row.map((value, col) =>
-    `<c r="${String.fromCharCode(65 + col)}${index + 1}" t="inlineStr"><is><t xml:space="preserve">${xml(value)}</t></is></c>`,
+    `<c r="${String.fromCharCode(65 + col)}${index + 1}" t="inlineStr"><is><t xml:space="preserve">${xml(col === 0 ? hardwareDraftParameterLabel(value) : value)}</t></is></c>`,
   ).join("")}</row>`).join("");
   return `<worksheet xmlns="${namespace}"><cols>${columns}</cols><sheetData>${data}</sheetData>${filterRange ? `<autoFilter ref="${filterRange}"/>` : ""}</worksheet>`;
 }
@@ -124,7 +123,7 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
         name !== "Test Parameters" || !/^INT-\d{4} · /.test(row[0] ?? ""))
       .map(([field, value, provenance]) => [field ?? "", value ?? "", provenance ?? ""]);
     const matrix = traced.map(([label, value, provenance]) => {
-      const [id = "", ...parts] = (label ?? "").split(" · ");
+      const [id = "", ...parts] = hardwareDraftParameterLabel(label ?? "").split(" · ");
       const [, legacyUnit = "", legacyOwner = ""] = provenance?.split(" · ") ?? [];
       const units = provenance?.match(/(?:^| · )Unit (.+?)(?= · | \| |$)/)?.[1]
         ?? (/^[A-Z]{2,5}$/.test(legacyOwner) && !legacyUnit.startsWith("Owner ") ? legacyUnit : "");
@@ -147,8 +146,14 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
         id, planSource ?? "", limits ?? referenceOnly, limitSource ?? "", "", functional && !blocker ? "" : limitUnit ?? units, "", "", "", provenance ?? "",
         ...(showFunctional ? [blocker ? "" : functional?.[1] ?? "",blocker ? "" : functional?.[2] ?? ""] : [])];
     });
+    const acceptanceGuidance = matrix.length ? [
+      ["How to use this matrix", "Use the reviewed tolerance or functional criterion shown on the test row to judge its result."],
+      ["Reference-only rows", "A nominal value is a reference. Where the row says Reference only, obtain the missing approval or resolve the blocker before assigning PASS or FAIL."],
+      ["Recording results", "Enter actual readings and results during execution. Retain the original evidence through Unit Test Evidence."],
+      [],
+    ] : [];
     const rows = name === "Test Parameters"
-      ? [...meta, ["Test specification", "Draft value", "Source"], ...templateRows, [], testHeaders, ...matrix,
+      ? [...meta, ...acceptanceGuidance, ["Test specification", "Draft value", "Source"], ...templateRows, [], testHeaders, ...matrix,
          ...(reviewedPlan?.some(row=>row.length === 3) ? [[], ...reviewedPlan.filter(row=>row.length === 3)] : [])]
       : [...meta, ...(name === "EOL Setup" ? variantApplicability : []),
         ["Field", "Draft value", "Source"], ...(name === "Procedure" ? procedureControls : []),
@@ -214,7 +219,7 @@ export function buildHsiDraftWorkbook(snapshot: PersistedDocumentDraftSnapshot, 
     [],
     ["Section", "Field", "Value", "Source"],
     ...snapshot.sections.flatMap(section => section.rows.map(([field, value, source]) =>
-      [section.title, field ?? "", value ?? "", source ?? ""])),
+      [section.title, hardwareDraftParameterLabel(field ?? ""), value ?? "", source ?? ""])),
     ...snapshot.missingFields.map(field => ["Open review items", field, "Release review pending"]),
   ];
   const files: Record<string, Uint8Array> = {

@@ -3,9 +3,8 @@ import type { PrintableDocumentProps, TemplateSettingsProps } from "@/components
 import { supportsDraftDocx, type buildDocumentDraft, type PersistedDocumentDraftSnapshot } from "./document-draft";
 import { analogScalingColumns, analogScalingSection, communicationColumns, communicationSection, connectorPinColumns, connectorPinSection, failSafeColumns, failSafeSection, fixtureRequirementColumns, fixtureRequirementSection, jigCircuitColumns, jigCircuitSection, mcuPinColumns, mcuPinSection, programmingInterfaceColumns, programmingInterfaceSection, stationFixtureTables, stationQualificationColumns, stationQualificationSection } from "./hardware-engineering-sources";
 import { dispatchRestorationColumns, dispatchRestorationSection, unitMeasurementColumns, unitMeasurementSection } from "./hardware-retest-evidence";
-import { isHardwareRequirementDraft } from "./hardware-requirement-trace";
-
-import { engineeringValueKey } from "./engineering-value";
+import { hardwareDraftParameterLabel, isHardwareRequirementDraft } from "./hardware-requirement-trace";
+import { hardwareDraftSummary } from "./hardware-draft-summary";
 
 const word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -17,27 +16,6 @@ function escapeXml(value: string) {
     return point === 9 || point === 10 || point === 13 ||
       (point >= 32 && point <= 0xd7ff) || (point >= 0xe000 && point <= 0xfffd) || point >= 0x10000;
   }).join("").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
-function hsiInterfaceSummary(sections: PersistedDocumentDraftSnapshot["sections"]) {
-  const rows = sections.find(section => section.title === "Interface baseline")?.rows ?? [];
-  const locked = (id: string, alias: string) => {
-    const candidates = rows.filter(([field]) => field?.startsWith(`${id} · `));
-    const values = candidates.map(([,value]) => value?.trim() ?? "");
-    const value = values[0];
-    const aliasBlocked = rows.some(([field, entered]) => field === alias && /^BLOCKED\b/i.test(entered ?? ""));
-    return !aliasBlocked && value && values.every(entry => entry && !/^(?:TBD|BLOCKED|pending|unknown)\b/i.test(entry) &&
-      engineeringValueKey(entry) === engineeringValueKey(value)) ? value : undefined;
-  };
-  const voltage = locked("INT-0047", "nominalSupplyVoltage");
-  const signals = locked("INT-0073", "digitalInputSignals");
-  const reuse = sections.find(section => section.title === "Verified reusable PCB evidence")?.rows ?? [];
-  const signalDifference = reuse.some(([field,value]) => field?.startsWith("INT-0073 · ") && value?.startsWith("Review difference:"));
-  return [
-    voltage && `The locked baseline specifies a nominal supply of ${voltage} (INT-0047).`,
-    signals && `The required digital input signals are ${signals} (INT-0073).`,
-    signalDifference && "Hardware review is required for the digital input allocation. The reusable PCB declaration differs from the locked baseline. See the verified reusable PCB evidence below.",
-  ].filter((line): line is string => Boolean(line)).join(" ");
 }
 
 function paragraph(value: string, heading = false) {
@@ -91,7 +69,7 @@ export function buildDraftDocx(
 
   const baseline = draft.snapshot.requirementBaseline;
   const hsi = draft.type === "HSI";
-  const interfaceSummary = hsi && draft.snapshot.requirementBaseline ? hsiInterfaceSummary(draft.sections) : "";
+  const summary = hardwareDraftSummary(draft.type, draft.sections, Boolean(baseline));
   const variantRows = hsi ? draft.sections.flatMap(section => section.rows.filter(row => row[0]?.startsWith("INT-0013 · "))) : [];
   const hsiHeader = `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${["top","left","bottom","right","insideV"].map(side=>`<w:${side} w:val="single" w:sz="4"/>`).join("")}</w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="3400"/><w:gridCol w:w="3620"/></w:tblGrid><w:tr><w:tc>${paragraph(settings.companyName,true)}</w:tc><w:tc>${paragraph("Hardware–Software Interface")}${paragraph(document.project || "Project pending")}</w:tc><w:tc>${paragraph(document.documentId)}${paragraph(document.revision)}${paragraph(document.date || "Effective date pending")}</w:tc></w:tr></w:tbl>`;
   const hardware = isHardwareRequirementDraft(draft.type ?? "");
@@ -115,7 +93,7 @@ export function buildDraftDocx(
     paragraph(draft.snapshot.classification),
     paragraph(`Source: ${draft.snapshot.source?.reference ?? "No linked source"}`),
     ...(baseline ? [paragraph(`Requirements baseline: Rev ${baseline.revision} · version ${baseline.version} · ${baseline.sheetId}`)] : []),
-    ...(interfaceSummary ? [heading("Power supply and digital inputs"), paragraph(interfaceSummary)] : []),
+    ...(summary ? [heading(summary.title), ...summary.lines.map(line => paragraph(line))] : []),
     ...(hsi ? [heading("Variant applicability"), ...(!variantRows.length ? [paragraph("Variant not recorded in the saved requirements. Owner EHW · Release review pending")] : [engineeringTable(
       variantRows.map(([field,value,source])=>[field!,value!,source!,field!,value!]),
       {columns:["Variant requirement","Applicability"],widths:[2400,3650,2950],sourceLabel:""},true,
@@ -125,7 +103,7 @@ export function buildDraftDocx(
     ],{columns:["Revision or document reference","Saved status"],widths:[4700,4300],sourceLabel:""})] : []),
     ...draft.sections.flatMap(savedSection => {
       const section = hsi && variantRows.length ? {...savedSection,rows:savedSection.rows.filter(row=>!variantRows.includes(row))} : savedSection;
-      const renderRow = ([field,value,source]:string[]) => paragraph(`${field}: ${value ?? ""}${source ? ` (${source})` : ""}`);
+      const renderRow = ([field,value,source]:string[]) => paragraph(`${hardware && field ? hardwareDraftParameterLabel(field) : field}: ${value ?? ""}${source ? ` (${source})` : ""}`);
       if (draft.type === "UNIT-EVIDENCE" && section.title.startsWith(`${unitMeasurementSection} · `)) {
         const detailed = section.rows.filter(row=>row.length === unitMeasurementColumns.length + 3);
         return [heading(section.title),
@@ -152,7 +130,7 @@ export function buildDraftDocx(
         (section.title === "Station and fixture interconnect" || section.title === "Instrumentation and protection");
       if ((hsi || stationSpecifications) && !table && section.rows.length && section.rows.every(row => row.length === 3)) {
         const parameterLabel = (field: string) => /^[a-z][a-zA-Z0-9]+$/.test(field)
-          ? field.replace(/([a-z0-9])([A-Z])/g,"$1 $2").replace(/^./, letter => letter.toUpperCase()) : field;
+          ? field.replace(/([a-z0-9])([A-Z])/g,"$1 $2").replace(/^./, letter => letter.toUpperCase()) : hardwareDraftParameterLabel(field);
         return [heading(section.title), engineeringTable(
           section.rows.map(([field, value, source]) => [field!, value!, source!, parameterLabel(field!), value!]),
           {columns:[stationSpecifications ? "Station requirement" : "Parameter", "Specification details"],widths:[2400,3650,2950],sourceLabel:""}, true,

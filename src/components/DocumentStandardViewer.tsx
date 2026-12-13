@@ -18,7 +18,8 @@ import {
 } from "lucide-react";
 import { supportsDraftDocx, type buildDocumentDraft, type DraftSource, type PersistedDocumentDraftSnapshot } from "@/lib/document-draft";
 import { NativeAttachmentCard } from "./NativeAttachmentCard";
-import { isHardwareRequirementDraft } from "@/lib/hardware-requirement-trace";
+import { hardwareDraftParameterLabel, isHardwareRequirementDraft } from "@/lib/hardware-requirement-trace";
+import { hardwareDraftSummary } from "@/lib/hardware-draft-summary";
 
 export type PrintableDocumentProps = {
   documentId: string;
@@ -87,6 +88,8 @@ export function DocumentStandardViewer({
   const formattedDate = document.date || new Date().toISOString().slice(0, 10);
   const baseline = draft.snapshot.requirementBaseline;
   const hardware = isHardwareRequirementDraft(draft.type ?? "");
+  const summary = hardwareDraftSummary(draft.type, draft.sections, Boolean(baseline));
+  const fieldLabel = (field = "") => hardware ? hardwareDraftParameterLabel(field) : field;
   const signers = [["Prepared By",document.preparedBy],["Reviewed By",document.reviewedBy],["Controlled By",document.approvedBy]] as const;
   const historicalDecisions = signers.filter(([,person]) => person && person.status !== "Pending");
   const baselineLabel = baseline ? `Rev ${baseline.revision} · version ${baseline.version} · Sheet ${baseline.sheetId}` : undefined;
@@ -104,12 +107,13 @@ export function DocumentStandardViewer({
       `### Scope & Source Baseline: ${source?.reference || "None"}`,
       ...(baselineLabel ? [`**Approved requirements baseline:** ${baselineLabel}`] : []),
       source?.notes ? `> Notes: ${source.notes}\n` : "",
+      ...(summary ? ["", `### ${summary.title}`, ...summary.lines, ""] : []),
       ...draft.sections.map((sec, idx) =>
         [
           `### ${idx + 1}.0 ${sec.title}`,
           "| Field | Available Information | Source Reference |",
           "| :--- | :--- | :--- |",
-          ...sec.rows.map((row) => `| ${cell(row[0])} | ${cell(row[1])} | ${cell(row[2])} |`),
+          ...sec.rows.map((row) => `| ${cell(fieldLabel(row[0]))} | ${cell(row[1])} | ${cell(row[2])} |`),
           "",
         ].join("\n")
       ),
@@ -336,6 +340,12 @@ export function DocumentStandardViewer({
               </div>
             </section>
 
+            {summary && (
+              <section className="mt-5 space-y-2 rounded-lg border border-border p-3 text-xs">
+                <h3 className="font-semibold text-foreground">{summary.title}</h3>
+                {summary.lines.map((line, index) => <p key={index} className="leading-relaxed">{line}</p>)}
+              </section>
+            )}
             {draft.missingFields.length > 0 && (
               <section aria-label="Outstanding review items" className="mt-5 rounded-lg border border-warning/40 p-3 text-xs">
                 <h3 className="font-semibold text-foreground">Outstanding review items</h3>
@@ -431,7 +441,7 @@ export function DocumentStandardViewer({
                               className="border-t border-border hover:bg-muted/10 transition-colors"
                             >
                               <td className="p-2.5 font-medium text-foreground align-top font-mono text-[11px]">
-                                {row[0] ?? ""}
+                                {fieldLabel(row[0])}
                               </td>
                               <td className="p-2.5 align-top">
                                 {isTbd ? (

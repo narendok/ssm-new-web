@@ -1,0 +1,75 @@
+import type { PersistedDocumentDraftSnapshot } from "./document-draft";
+import { engineeringValueKey } from "./engineering-value";
+import { stationFixtureTables } from "./hardware-engineering-sources";
+
+function hsiInterfaceSummary(sections: PersistedDocumentDraftSnapshot["sections"]) {
+  const rows = sections.find(section => section.title === "Interface baseline")?.rows ?? [];
+  const locked = (id: string, alias: string) => {
+    const candidates = rows.filter(([field]) => field?.startsWith(`${id} · `));
+    const values = candidates.map(([,value]) => value?.trim() ?? "");
+    const value = values[0];
+    const aliasBlocked = rows.some(([field, entered]) => field === alias && /^BLOCKED\b/i.test(entered ?? ""));
+    return !aliasBlocked && value && values.every(entry => entry && !/^(?:TBD|BLOCKED|pending|unknown)\b/i.test(entry) &&
+      engineeringValueKey(entry) === engineeringValueKey(value)) ? value : undefined;
+  };
+  const voltage = locked("INT-0047", "nominalSupplyVoltage");
+  const signals = locked("INT-0073", "digitalInputSignals");
+  const reuse = sections.find(section => section.title === "Verified reusable PCB evidence")?.rows ?? [];
+  const signalDifference = reuse.some(([field,value]) => field?.startsWith("INT-0073 · ") && value?.startsWith("Review difference:"));
+  return [
+    voltage && `The locked baseline specifies a nominal supply of ${voltage} (INT-0047).`,
+    signals && `The required digital input signals are ${signals} (INT-0073).`,
+    signalDifference && "Hardware review is required for the digital input allocation. The reusable PCB declaration differs from the locked baseline. See the verified reusable PCB evidence below.",
+  ].filter((line): line is string => Boolean(line)).join(" ");
+}
+
+function unitEvidenceSummary(sections: PersistedDocumentDraftSnapshot["sections"]) {
+  const history = sections.find(section => section.title === "NCR evidence and retest history")?.rows ?? [];
+  const runs = history.flatMap(([label, value]) => {
+    const ncr = /^Original failed run · (.+)$/.exec(label ?? "")?.[1];
+    const failure = /^(.+) · FAIL$/.exec(value ?? "")?.[1];
+    if (!ncr || !failure) return [];
+    const linked = history.find(([field]) => field === `Linked retest · ${ncr}`)?.[1];
+    const retest = /^(.+) · (PASS|FAIL|BLOCKED|NT|NA)$/.exec(linked ?? "");
+    return [`For ${ncr}, the original run ${failure} recorded FAIL.${retest ? ` Linked retest ${retest[1]} recorded ${retest[2]}.` : ""}`];
+  });
+  if (!runs.length) return [];
+  const dispatch = sections.find(section => section.title === "Dispatch sign-off")?.rows ?? [];
+  const approval = dispatch.find(([field]) => field === "approvalEvidence")?.[1]?.trim();
+  if (!approval || /^(?:TBD|BLOCKED|pending|unknown)\b/i.test(approval)) {
+    runs.push("Dispatch approval evidence is still open. See Dispatch sign-off for the outstanding items.");
+  }
+  return runs;
+}
+
+function stationReadinessSummary(sections: PersistedDocumentDraftSnapshot["sections"]) {
+  const readiness = [
+    ["stationProtectionRows", "Safety controls"],
+    ["stationRoutineCheckRows", "Routine station checks"],
+    ["stationReactionRows", "EOL reaction instructions"],
+  ] as const;
+  return readiness.map(([key, label]) => {
+    const spec = stationFixtureTables.find(table => table.key === key)!;
+    const rows = sections.find(section => section.title === spec.title)?.rows ?? [];
+    const blocker = rows.find(([,value]) => value?.startsWith("BLOCKED — "))?.[1];
+    if (blocker) return `${label} require review: ${blocker.slice("BLOCKED — ".length)}.`;
+    if (!rows.length || !rows.every(row => row.length === spec.columns.length + 3 && row[2])) {
+      return `${label} lack complete reviewed details in this draft. Hardware, Manufacturing, and QA should confirm them against the approved fixture revision.`;
+    }
+    return `${label} are documented in the reviewed fixture tables below.`;
+  });
+}
+
+export function hardwareDraftSummary(type: string | undefined, sections: PersistedDocumentDraftSnapshot["sections"], hasBaseline: boolean) {
+  if (type === "HSI" && hasBaseline) {
+    const text = hsiInterfaceSummary(sections);
+    return text ? { title: "Power supply and digital inputs", lines: [text] } : undefined;
+  }
+  if (type === "UNIT-EVIDENCE") {
+    const lines = unitEvidenceSummary(sections);
+    return lines.length ? { title: "Recorded results and dispatch", lines } : undefined;
+  }
+  if (type === "STATION-WIRING") {
+    return { title: "Station readiness review", lines: stationReadinessSummary(sections) };
+  }
+}
