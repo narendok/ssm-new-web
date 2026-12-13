@@ -24,7 +24,7 @@ export async function loadMasterRequirements(): Promise<MasterRequirement[]> {
 export const verificationScopeSection = "Planned verification scope and applicability";
 
 const sections = {
-  HSI: ["Interface baseline", "Protocol and verification"],
+  HSI: ["Interface baseline", "Protocol and verification", "Microcontroller and storage"],
   "BRINGUP-MATRIX": ["Procedure", "EOL Setup", "Test Parameters", "Jig Connection Map", "Firmware and Jig Handoff", verificationScopeSection],
   "STATION-WIRING": ["Station and fixture interconnect", "Instrumentation and protection"],
   "UNIT-EVIDENCE": ["Unit test record", "NCR and retest", "Dispatch sign-off", verificationScopeSection],
@@ -118,6 +118,9 @@ const parameterDestinations: Readonly<Record<string, readonly Destination[] | st
   "INT-0123": networkWiring,
   "INT-0124": networkWiring,
   "INT-0125": handoff,
+  "INT-0178": [["HSI",2], ["BRINGUP-MATRIX",2]],
+  "INT-0179": [["HSI",2], ["BRINGUP-MATRIX",2]],
+  "INT-0180": [["HSI",2], ["BRINGUP-MATRIX",2]],
   "INT-0219": handoff,
   "INT-0220": handoff,
   "INT-0221": handoff,

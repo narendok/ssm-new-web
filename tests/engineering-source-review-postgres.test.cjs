@@ -38,6 +38,7 @@ test('engineering source revisions require fresh review without changing approva
 
   await db.exec(readFileSync(join(__dirname, '..', 'supabase', 'migrations', '20261213120649_protect_reviewed_engineering_fields.sql'), 'utf8'));
   await db.exec(readFileSync(join(__dirname, '..', 'supabase', 'migrations', '20261213120748_compare_reviewed_engineering_status_as_text.sql'), 'utf8'));
+  await db.exec(readFileSync(join(__dirname, '..', 'supabase', 'migrations', '20261213124857_allow_engineering_review_status_update.sql'), 'utf8'));
   await db.exec(`INSERT INTO operational_records VALUES
     (8,'Test specification','draft','{"revision":"01","maximumTolerance":"25"}'),
     (9,'Fixture wiring','released','{"revision":"01"}')`);
@@ -46,7 +47,9 @@ test('engineering source revisions require fresh review without changing approva
   await assert.rejects(db.exec(`UPDATE operational_records SET fields = fields || '{"maximumTolerance":"30"}' WHERE id=8`), /ENGINEERING_SOURCE_NEW_REVISION_REQUIRED/);
   await assert.rejects(db.exec(`UPDATE operational_records SET fields = fields || '{"fixtureReference":"new"}' WHERE id=9`), /ENGINEERING_SOURCE_NEW_REVISION_REQUIRED/);
   await db.exec(`UPDATE approvals SET outcome='approved' WHERE id=8`);
-  await db.exec(`UPDATE operational_records SET status='approved' WHERE id=8`);
+  await db.exec(`UPDATE operational_records SET status='in_review' WHERE id=8`);
+  await assert.rejects(db.exec(`UPDATE operational_records SET status='approved', fields=fields || '{"verification_status":"Approved","maximumTolerance":"30"}' WHERE id=8`), /ENGINEERING_SOURCE_NEW_REVISION_REQUIRED/);
+  await db.exec(`UPDATE operational_records SET status='approved', fields=fields || '{"verification_status":"Approved"}' WHERE id=8`);
   await db.exec(`UPDATE operational_records SET fields = fields WHERE id=8`);
   await assert.rejects(db.exec(`UPDATE operational_records SET fields = fields || '{"revision":"01 "}' WHERE id=8`), /ENGINEERING_SOURCE_NEW_REVISION_REQUIRED/);
   await db.exec(`UPDATE operational_records SET fields = fields || '{"revision":"02","maximumTolerance":"30"}' WHERE id=8`);
@@ -55,7 +58,9 @@ test('engineering source revisions require fresh review without changing approva
   await assert.rejects(db.exec(`INSERT INTO approvals VALUES (9,8,'pending','01')`), /ENGINEERING_SOURCE_REVIEW_REVISION_CHANGED/);
   await db.exec(`INSERT INTO approvals VALUES (9,8,'pending','02')`);
   const revised = await db.query(`SELECT status, fields FROM operational_records WHERE id=8`);
-  assert.deepEqual(revised.rows[0], {status:'draft',fields:{revision:'02',maximumTolerance:'30'}});
+  assert.equal(revised.rows[0].status,'draft');
+  assert.equal(revised.rows[0].fields.revision,'02');
+  assert.equal(revised.rows[0].fields.maximumTolerance,'30');
   const history = await db.query(`SELECT outcome, evidence_revision FROM approvals WHERE record_id=8 ORDER BY id`);
   assert.deepEqual(history.rows, [{outcome:'approved',evidence_revision:'01'},{outcome:'pending',evidence_revision:'02'}]);
 });

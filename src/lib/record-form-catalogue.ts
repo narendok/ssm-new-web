@@ -463,6 +463,12 @@ function fieldsForRecordType(spec: RecordFormSpec, type: string): RecordField[] 
   ];
   if (type === "Schematic") return [
     ...fields,
+    {key:"mcuPartNumber",label:"Microcontroller part number"},
+    {key:"mcuPackage",label:"Microcontroller package"},
+    {key:"mcuCoreSupply",label:"Microcontroller core or logic supply and source rail"},
+    {key:"mcuOperatingClock",label:"Microcontroller operating clock and conditions"},
+    {key:"externalMemoryConfiguration",label:"External memory part, capacity and interface, or reviewed N/A reason"},
+    {key:"removableStorageInterface",label:"Removable storage medium, interface and signals, or reviewed N/A reason"},
     {key:"railEnablePins",label:"Rail enable pins and polarity"},
     {key:"powerGoodTiming",label:"Power-good timing and conditions"},
     ...powerTimingFields,

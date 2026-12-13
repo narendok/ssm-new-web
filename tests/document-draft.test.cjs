@@ -1629,3 +1629,19 @@ test('HSI Word document controls retain only the saved variant and recorded prio
   assert.match(strFromU8(exportDoc({...snapshot,priorDraft:undefined,sections:[]})['word/document.xml']),/Variant not recorded.*Owner EHW/);
 });
 
+
+test('HSI distinguishes reviewed microcontroller design from locked storage requirements', async () => {
+  const {mergeApprovedEngineeringSources}=await import('../src/lib/hardware-engineering-sources.ts');
+  const {mergeHardwareRequirementFields,traceHardwareRequirements}=await import('../src/lib/hardware-requirement-trace.ts');
+  const source={id:'sch',reference:'SYNTH-SCH',type:'Schematic',status:'approved',fields:{revision:'03',mcuPartNumber:'SYNTH-MCU',externalMemoryConfiguration:'Synthetic 16 MB SPI'}};
+  const catalogue=[{id:'INT-0179',cat:'Sensors and memory',name:'External storage requirement',unit:'MB',trigger:'When applicable'}];
+  const sheet={status:'Approved',project_record_id:'p',revision:2,version:7,custom_parameters:[{id:'storage',label:'INT-0179 · External storage',lead:'EHW'}],parameter_values:{storage:{finalValue:'At least 8 MB',source:'Synthetic SOR'}}};
+  const generate=records=>mergeHardwareRequirementFields(mergeApprovedEngineeringSources(buildDocumentDraft('HSI','TEST',undefined,undefined,'HSI'),records),traceHardwareRequirements(sheet,catalogue,'HSI'));
+  const draft=generate([source]);
+  const rows=draft.sections.find(s=>s.title==='Microcontroller and storage').rows;
+  assert.match(rows.find(row=>row[0]==='mcuPartNumber').join(' '),/SYNTH-MCU.*SYNTH-SCH · Rev 03/);
+  assert.match(rows.find(row=>row[0]==='externalMemoryConfiguration')[1],/16 MB SPI/);
+  assert.match(rows.find(row=>row[0].startsWith('INT-0179')).join(' '),/At least 8 MB.*Rev 2 v7.*Synthetic SOR/);
+  assert.ok(generate([{...source,status:'draft'}]).missingFields.includes('mcuPartNumber'));
+});
+

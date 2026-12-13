@@ -114,6 +114,7 @@ export const DOCUMENT_FORMATS: Record<string, Section[]> = {
     { title: "Review preparation", fields: ["unitEvidenceReviewNotes"] },
   ],
   HSI: [
+    { title: "Microcontroller and storage", fields: ["mcuPartNumber", "mcuPackage", "mcuCoreSupply", "mcuOperatingClock", "externalMemoryConfiguration", "removableStorageInterface"] },
     { title: "Interface baseline", fields: ["hardwareRevision", "firmwareRevision", "interfaceOwners", "pinMap", "signalLevels", "powerDomains", "nominalSupplyVoltage", "minimumOperatingVoltage", "maximumOperatingVoltage", "batteryNominalVoltage", "requiredBackupDuration", "digitalInputCount", "digitalInputSignals", "analogInputCount", "pulseInputCount", "outputCount"] },
     { title: "Power sequencing and current budgets", fields: ["railEnablePins", "powerGoodTiming", "startupSequence", "resetReleaseTiming", "watchdogWindow", "watchdogServiceInterval", "shutdownSequence", "activeCurrentBudget", "standbyCurrentBudget", "sleepCurrentBudget", "deepSleepCurrentBudget", "wakeSources", "maximumWakeLatency"] },
     { title: "Protocol and verification", fields: ["protocolDefinitions", "timingConstraints", "programmingDebugConstraints", "faultHandling", "acceptanceCriteria", "verificationLinks", "changeImpact"] },

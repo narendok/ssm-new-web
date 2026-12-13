@@ -165,6 +165,7 @@ export function reviewTestExecutionPlan(records: readonly AnalysisRecord[], base
 
 const fieldRules: Record<string, readonly string[]> = {
   schematic: [
+    "mcuPartNumber", "mcuPackage", "mcuCoreSupply", "mcuOperatingClock", "externalMemoryConfiguration", "removableStorageInterface",
     "hardwareRevision", "pinMap", "signalLevels", "powerDomains", "startupSequence", "faultHandling",
     "railEnablePins", "powerGoodTiming", "resetReleaseTiming", "watchdogWindow", "watchdogServiceInterval", "shutdownSequence",
     "activeCurrentBudget", "standbyCurrentBudget", "sleepCurrentBudget", "deepSleepCurrentBudget", "wakeSources",
@@ -173,7 +174,7 @@ const fieldRules: Record<string, readonly string[]> = {
     "modeCurrentBudgets", "analogScaling", "programmingDebugConstraints", "reversePolarityProtection",
   ],
   pinout: ["hardwareRevision", "pinMap", "signalLevels", "digitalInputSignals", "fixtureWiring", "loadMap", "harnessCircuitMap", "harnessWireSpecification", "signalDirections", "ncDnpCircuits", "pogoPinMap", "programmingDebugConstraints"],
-  bom: ["hardwareRevision", "partsList", "approvedSubstitutions", "instrumentList", "loadMap"],
+  bom: ["hardwareRevision", "partsList", "approvedSubstitutions", "instrumentList", "loadMap", "mcuPartNumber", "mcuPackage"],
   fixture: ["stationRevision", "jigRevision", "fixtureWiring", "pogoPinMap", "harnessCircuitMap", "harnessWireSpecification", "signalDirections", "ncDnpCircuits", "relayMatrix", "loadMap", "instrumentList", "benchSupplyRating", "currentLimitSetting", "protectionLimits", "esdControls", "emergencyStop", "reversePolarityProtection", "currentFoldback"],
   firmware: ["firmwareRevision", "firmwareBuildDate", "supportedPcbRevision", "programmingInstructions", "commandProtocol", "testModeEntry", "testModeExit", "expectedResponses", "serialLoggingContract", "startupSequence", "resetReleaseTiming", "watchdogWindow", "watchdogServiceInterval", "shutdownSequence", "wakeSources"],
   calibration: ["calibrationEvidence"],
@@ -926,6 +927,8 @@ const verificationOwners: Readonly<Record<string, string>> = {
   shutdownSequence: "EHW / FW", activeCurrentBudget: "EHW / FW", standbyCurrentBudget: "EHW / FW",
   sleepCurrentBudget: "EHW / FW", deepSleepCurrentBudget: "EHW / FW", wakeSources: "EHW / FW", maximumWakeLatency: "EHW / FW",
   firmwareRevision: "FW", protocolDefinitions: "FW", commandProtocol: "FW", timingConstraints: "FW / EHW", programmingDebugConstraints: "EHW / FW",
+  mcuPartNumber: "EHW", mcuPackage: "EHW", mcuCoreSupply: "EHW", mcuOperatingClock: "EHW / FW",
+  externalMemoryConfiguration: "EHW / FW", removableStorageInterface: "EHW / FW",
   firmwareBuildDate: "FW", firmwareOriginal: "FW", firmwareChecksum: "FW", supportedPcbRevision: "FW / EHW", programmingInstructions: "FW",
   testModeEntry: "FW / QA", testModeExit: "FW / QA", expectedResponses: "FW", serialLoggingContract: "FW / QA",
   fixtureWiring: "EHW / EMF", stationRevision: "EMF", jigRevision: "EMF", instrumentList: "EMF / QA",
