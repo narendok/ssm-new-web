@@ -679,7 +679,7 @@ test('master catalogue coverage keeps missing locked values visible in draft pro
   assert.equal(new Set(coverage.map(row => row.id)).size, 699);
   assert.equal(coverage.length, 699);
   assert.ok(coverage.every(row => row.destinations.length || row.reason));
-  assert.equal(coverage.filter(row => row.destinations.length).length, 615);
+  assert.equal(coverage.filter(row => row.destinations.length).length, 621);
   const mappings = new Map(coverage.map(row => [row.id, row.destinations]));
   assert.deepEqual(mappings.get('INT-0121').map(row => row.section), ['Protocol and verification', 'Test Parameters']);
   assert.ok(mappings.get('INT-0123').some(row => row.template === 'STATION-WIRING'));
@@ -687,6 +687,10 @@ test('master catalogue coverage keeps missing locked values visible in draft pro
   assert.deepEqual(mappings.get('INT-0657').map(row => row.section), ['Protocol and verification', 'Test Parameters', 'Firmware and Jig Handoff']);
   assert.deepEqual(mappings.get('INT-0699').map(row => row.section), ['Protocol and verification', 'Firmware and Jig Handoff']);
   assert.deepEqual(mappings.get('INT-0228'), []);
+  assert.deepEqual(mappings.get('INT-0224').map(row => row.section), ['Protocol and verification']);
+  for (const id of ['INT-0219', 'INT-0220', 'INT-0221', 'INT-0222', 'INT-0223']) {
+    assert.deepEqual(mappings.get(id).map(row => row.section), ['Protocol and verification', 'Firmware and Jig Handoff']);
+  }
   assert.deepEqual(mappings.get('INT-0009').map(row=>row.section), ['Interface baseline']);
   assert.deepEqual(mappings.get('INT-0013').map(row=>row.section), ['Interface baseline','EOL Setup','Station and fixture interconnect','Unit test record']);
   assert.deepEqual(mappings.get('INT-0367').map(row=>row.section), ['Protocol and verification','Firmware and Jig Handoff']);
@@ -704,6 +708,39 @@ test('master catalogue coverage keeps missing locked values visible in draft pro
   const workbook = unzipSync(buildWorkbook({templateType:'BRINGUP-MATRIX',releaseStatus:'Unissued',sections:[{title:'Test Parameters',rows:heartbeat.filter(row=>row.section==='Test Parameters').map(row=>[row.field,row.value,row.source])}]}, 'TEST telemetry'));
   assert.match(strFromU8(workbook['xl/worksheets/sheet3.xml']), /1800 s/);
   assert.doesNotMatch(strFromU8(workbook['xl/worksheets/sheet3.xml']), /60 min/);
+  const integration = {
+    ...telemetry,
+    custom_parameters: ['INT-0219', 'INT-0221', 'INT-0224', 'INT-0228'].map(id => ({
+      id, label: `${id} · ${catalogue.find(row => row.id === id).name}`, lead: 'SW',
+    })),
+    parameter_values: {
+      'INT-0219': { finalValue: 'External government server; existing Fleet App integration', source: 'Synthetic scope decision Rev 02' },
+      'INT-0221': { finalValue: '', source: 'Synthetic interface review Rev 03' },
+      'INT-0224': { finalValue: 'Government-operated external service' },
+      'INT-0228': { required: false, exclusionReason: 'Existing dashboard unchanged' },
+    },
+  };
+  const hsiInterfaces = traceHardwareRequirements(integration, catalogue, 'HSI');
+  assert.deepEqual(hsiInterfaces.map(row => row.id), ['INT-0219', 'INT-0221', 'INT-0224']);
+  assert.match(hsiInterfaces[0].source, /Rev 1 v7 · Owner SW.*Synthetic scope decision Rev 02/);
+  assert.equal(hsiInterfaces[1].missing, true);
+  assert.match(hsiInterfaces[1].source, /Synthetic interface review Rev 03/);
+  const firmwareInterfaces = traceHardwareRequirements(integration, catalogue, 'BRINGUP-MATRIX');
+  const integrationDraft = mergeHardwareRequirementFields(
+    buildDocumentDraft('TEST', 'TEST', undefined, undefined, 'BRINGUP-MATRIX'),
+    firmwareInterfaces,
+  );
+  const integrationWorkbook = unzipSync(buildWorkbook({ ...integrationDraft, templateType: 'BRINGUP-MATRIX', releaseStatus: 'Unissued' }, 'TEST tracker integration'));
+  const handoffXml = strFromU8(integrationWorkbook['xl/worksheets/sheet5.xml']);
+  assert.match(handoffXml, /External government server; existing Fleet App integration/);
+  assert.match(handoffXml, /INT-0221.*Synthetic interface review Rev 03/);
+  assert.doesNotMatch(strFromU8(integrationWorkbook['xl/worksheets/sheet3.xml']), /INT-022[014]/);
+  const excludedApi = { ...integration, parameter_values: {
+    ...integration.parameter_values,
+    'INT-0219': { required: false, exclusionReason: 'Fleet App integration outside approved scope' },
+  } };
+  assert.ok(!traceHardwareRequirements(excludedApi, catalogue, 'HSI').some(row => row.id === 'INT-0219'));
+  assert.match(reviewHardwareRequirementCoverage(excludedApi, catalogue, 'HSI')[0].disposition, /Fleet App integration outside approved scope/);
   const supportedSections = new Map(['HSI', 'BRINGUP-MATRIX', 'STATION-WIRING', 'UNIT-EVIDENCE'].map(type => [
     type, new Set(buildDocumentDraft(type, 'TEST', undefined, undefined, type).sections.map(section => section.title)),
   ]));
