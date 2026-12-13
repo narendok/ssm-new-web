@@ -8,7 +8,7 @@ const checksum = " · Rev (?<revision>[^·\\r\\n]+) · SHA-256 (?<checksum>[a-f0
 const engineering = new RegExp(`${fileAndRevision}${documentRef}${checksum}$`, "i");
 const firmware = new RegExp(`${fileAndRevision}${documentRef}${checksum} · Verified original$`, "i");
 const reusable = new RegExp(`^Asset ${uuid}${fileAndRevision}${checksum}$`, "i");
-const sor = new RegExp(`(?:^| · )Vault document (?<documentId>${uuid})${fileAndRevision}${checksum}(?=$| · SOR(?: \\(| · |$))`, "i");
+const sor = new RegExp(`(?:^| · )Vault document (?<documentId>${uuid})${fileAndRevision}${checksum}(?=$| · HLPL-[A-Z0-9-]+ · INT-[0-9]{4} · [^·\\r\\n]+ · SOR import(?: · |$)| · SOR(?: \\(| · |$))`, "i");
 
 export function savedDraftOriginals(snapshot: Pick<PersistedDocumentDraftSnapshot, "templateType" | "sections"> | undefined) {
   const originals = new Map<string, { label: string; fileName?: string; fileId: string; documentId?: string; revision: string; checksum: string }>();
