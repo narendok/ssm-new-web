@@ -39,6 +39,22 @@ export const hardwareDraftOptions = [
   { type:"UNIT-EVIDENCE", label:"Unit Test Evidence", detail:"Recorded tests, retests and dispatch evidence" },
 ] as const satisfies readonly {type:HardwareDraft;label:string;detail:string}[];
 
+const hardwareDraftDepartments: Readonly<Record<HardwareDraft, readonly string[]>> = {
+  HSI: ["EHW", "FW"],
+  "BRINGUP-MATRIX": ["EHW", "EMF"],
+  "STATION-WIRING": ["EMF", "EHW"],
+  "UNIT-EVIDENCE": ["QA", "EMF"],
+};
+
+export function defaultHardwareDraftDepartment(type: HardwareDraft, manageableCodes: readonly string[], activeCode?: string) {
+  const permitted = permittedHardwareDraftDepartments(type,manageableCodes);
+  return activeCode && permitted.includes(activeCode) ? activeCode : permitted[0];
+}
+
+export function permittedHardwareDraftDepartments(type: HardwareDraft, manageableCodes: readonly string[]) {
+  return hardwareDraftDepartments[type].filter(code => manageableCodes.includes(code));
+}
+
 export type LockedDraftLaunch = {type:HardwareDraft | LifecycleIntakeDraft;projectId:string;sheetId:string;revision:number;version:number};
 export type RequirementsEntryMode = "guided" | "sor";
 

@@ -992,6 +992,19 @@ test('locked DVP planning values and applicability remain separate from test exe
   assert.doesNotMatch(word,/Recorded PASS|Calculated PASS/);
 });
 
+test('locked hardware drafts default to a permitted technical department', async () => {
+  const { defaultHardwareDraftDepartment, permittedHardwareDraftDepartments } = await import('../src/lib/hardware-requirement-trace.ts');
+  const available=['SAL','QA','EMF','EHW','FW'];
+  assert.equal(defaultHardwareDraftDepartment('HSI',available,'SAL'),'EHW');
+  assert.equal(defaultHardwareDraftDepartment('BRINGUP-MATRIX',available,'SAL'),'EHW');
+  assert.equal(defaultHardwareDraftDepartment('STATION-WIRING',available,'SAL'),'EMF');
+  assert.equal(defaultHardwareDraftDepartment('UNIT-EVIDENCE',available,'SAL'),'QA');
+  assert.equal(defaultHardwareDraftDepartment('UNIT-EVIDENCE',available,'EMF'),'EMF');
+  assert.equal(defaultHardwareDraftDepartment('STATION-WIRING',['EHW'],'QA'),'EHW');
+  assert.equal(defaultHardwareDraftDepartment('STATION-WIRING',['QA','SAL'],'QA'),undefined);
+  assert.deepEqual(permittedHardwareDraftDepartments('UNIT-EVIDENCE',['EMF','SAL']),['EMF']);
+});
+
 test('master catalogue coverage keeps missing locked values visible in draft progress', async () => {
   const { hardwareCoverageSections, hardwareRequirementCoverage, reviewHardwareRequirementCoverage, traceHardwareRequirements, mergeHardwareRequirementFields } = await import('../src/lib/hardware-requirement-trace.ts');
   const catalogueHtml = fs.readFileSync(path.resolve(__dirname, '../public/design-previews/master-700-parameters.html'), 'utf8');
