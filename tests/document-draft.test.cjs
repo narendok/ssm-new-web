@@ -204,9 +204,10 @@ test('current Bring-Up matrix uses reviewed test point and stimulus before it ex
     templateType:'BRINGUP-MATRIX', releaseStatus:'Unissued', sections:[sections,execution,tolerance],
   },'Test'));
   assert.ok(strFromU8(workbook['xl/workbook.xml']).includes(
-    `<definedName name="_xlnm.Print_Titles" localSheetId="2">&apos;Test Parameters&apos;!$${filterHeaderRow}:$${filterHeaderRow}</definedName>`,
+    `<definedName name="_xlnm.Print_Titles" localSheetId="2">&apos;Test Parameters&apos;!$${filterHeaderRow}:$${filterHeaderRow},&apos;Test Parameters&apos;!$A:$A</definedName>`,
   ));
   assert.ok(matrix.includes(`<c r="A${filterHeaderRow}" s="2"`));
+  assert.match(matrix, /<pageSetup[^>]*scale="85"/);
   assert.doesNotMatch(actual,/>OLD<|>Nominal voltage</);
   const withoutPlan=reviewTestExecutionPlan([{...record,fields:{...fields,netTestPoint:''}}],baseline,trace);
   assert.ok(withoutPlan.missingFields.some(item=>item.includes('test point')));

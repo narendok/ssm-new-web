@@ -37,7 +37,7 @@ type WorkbookControl = {
   date?: string;
 };
 
-function sheetXml(rows: string[][], widths: number[], control: WorkbookControl, filterRange?: string) {
+function sheetXml(rows: string[][], widths: number[], control: WorkbookControl, filterRange?: string, printAcrossPages = false) {
   const filterHeader = Number(filterRange?.match(/^A(\d+)/)?.[1] ?? 0);
   const columns = widths.map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`).join("");
   const data = rows.map((row, index) => `<row r="${index + 1}">${row.map((value, col) =>
@@ -52,9 +52,9 @@ function sheetXml(rows: string[][], widths: number[], control: WorkbookControl, 
     printText(control.company ?? "", 30), printText(control.documentId ?? "", 95), printText(control.revision ?? "", 15),
   ].filter(Boolean).join(" · ")}`;
   const footer = `&L&"Arial,Regular"&9Draft · Unissued${control.date ? ` · ${printText(control.date, 70)}` : ""}&RPage &P of &N`;
-  return `<worksheet xmlns="${namespace}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><cols>${columns}</cols><sheetData>${data}</sheetData>${filterRange ? `<autoFilter ref="${filterRange}"/>` : ""}
+  return `<worksheet xmlns="${namespace}"><sheetPr><pageSetUpPr fitToPage="${printAcrossPages ? 0 : 1}"/></sheetPr><cols>${columns}</cols><sheetData>${data}</sheetData>${filterRange ? `<autoFilter ref="${filterRange}"/>` : ""}
     <pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>
-    <pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>
+    <pageSetup paperSize="9" orientation="landscape" ${printAcrossPages ? `scale="85"` : `fitToWidth="1" fitToHeight="0"`}/>
     <headerFooter scaleWithDoc="0"><oddHeader>${xml(header)}</oddHeader><oddFooter>${xml(footer)}</oddFooter></headerFooter></worksheet>`;
 }
 
@@ -216,7 +216,7 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
       ? [22, 24, 44, 28, 28, 24, 42, 40, 35, 20, 14, 36, 16, 23, 64, ...(showFunctional ? [56,58] : [])]
       : name === "Jig Connection Map" ? [33, 40, 45, 26, 20, 20, 18, 20, 64]
       : name === "EOL Setup" ? [36, 56, 58, 40, 42, 64]
-      : name === "Procedure" ? [32, 56, 34, 48, 48, 48, 58] : [36, 56, 58], { ...control, title }, filterRange));
+      : name === "Procedure" ? [32, 56, 34, 48, 48, 48, 58] : [36, 56, 58], { ...control, title }, filterRange, Boolean(matrixStart)));
   });
   return packageWorkbook(files, sheetNames, printTitleRows);
 }
@@ -276,7 +276,7 @@ function packageWorkbook(files: Record<string, Uint8Array>, sheetNames: readonly
     <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`);
   const printTitles = [...printTitleRows].map(([index, row]) => {
     const sheet = sheetNames[index].replaceAll("'", "''");
-    return `<definedName name="_xlnm.Print_Titles" localSheetId="${index}">${xml(`'${sheet}'!$${row}:$${row}`)}</definedName>`;
+    return `<definedName name="_xlnm.Print_Titles" localSheetId="${index}">${xml(`'${sheet}'!$${row}:$${row},'${sheet}'!$A:$A`)}</definedName>`;
   }).join("");
   files["xl/workbook.xml"] = strToU8(`<workbook xmlns="${namespace}" xmlns:r="${relationships}"><sheets>${sheetNames.map((name, i) => `<sheet name="${xml(name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets>${printTitles ? `<definedNames>${printTitles}</definedNames>` : ""}</workbook>`);
   files["xl/_rels/workbook.xml.rels"] = strToU8(`<Relationships xmlns="${packageRelationships}">${sheetNames.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${relationships}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${sheetNames.length + 1}" Type="${relationships}/styles" Target="styles.xml"/></Relationships>`);
