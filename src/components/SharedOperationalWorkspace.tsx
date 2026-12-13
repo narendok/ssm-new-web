@@ -403,9 +403,11 @@ function SharedOperationalWorkspaceContent({
   const usesTestSpec = creatingTestSpec || editingTestSpec;
   const isUnitMeasurementRun = ["Unit test record","Unit retest"].includes(form === "update_record" ? originalRecord?.record_type ?? "" : form === "create_record" ? values["record_type"] ?? "" : "");
   const pinsMeasurementBaseline = isUnitMeasurementRun && Boolean(values["unitMeasurementRows"]?.trim());
-  const evidenceProject = editingDispatch || editingTestSpec || pinsMeasurementBaseline && form === "update_record"
+  const isFixtureRecord = (form === "update_record" ? originalRecord?.record_type : form === "create_record" ? values["record_type"] : undefined) === "Fixture wiring";
+  const pinsFixtureBaseline = isFixtureRecord && Boolean(values["fixtureRequirementRows"]?.trim());
+  const evidenceProject = editingDispatch || editingTestSpec || (pinsMeasurementBaseline || pinsFixtureBaseline) && form === "update_record"
     ? data.records.find(record => record.record_type === "Project" && [record.id, record.reference].includes(String(originalRecord?.fields["projectId"] ?? "")))
-    : creatingDispatch || creatingTestSpec || pinsMeasurementBaseline ? selectedProjectRecord : undefined;
+    : creatingDispatch || creatingTestSpec || pinsMeasurementBaseline || pinsFixtureBaseline ? selectedProjectRecord : undefined;
   const loadEvidenceInputs = useServerFn(getProjectInputs);
   const evidenceInputs = useQuery({
     queryKey:["project-inputs",membership.organizationId,membership.membershipId],
@@ -602,7 +604,7 @@ function SharedOperationalWorkspaceContent({
   }
 
   const renderFieldInput = (field: RecordField) => {
-    if (field.key === "unitMeasurementRows") return <textarea rows={4} className={fieldClass}
+    if (field.key === "unitMeasurementRows" || field.key === "fixtureRequirementRows") return <textarea rows={4} className={fieldClass}
       value={values[field.key] || ""} onChange={event=>setValues(previous=>({...previous,[field.key]:event.target.value}))}/>;
     if (field.readOnly) {
       return <input className={fieldClass} value={field.automaticLabel || field.automaticValue || ""} readOnly aria-readonly="true" />;
@@ -1349,7 +1351,7 @@ function SharedOperationalWorkspaceContent({
               e.preventDefault();
               if (!form) return;
               let evidenceBinding: Record<string,string> = {};
-              if (creatingDispatch || editingDispatch || usesTestSpec || pinsMeasurementBaseline) {
+              if (creatingDispatch || editingDispatch || usesTestSpec || pinsMeasurementBaseline || pinsFixtureBaseline) {
                 if (awaitingEvidenceBaseline) return;
                 if (evidenceInputs.isError) {
                   setError("Could not load the approved requirements baseline. Try again.");
@@ -1379,7 +1381,7 @@ function SharedOperationalWorkspaceContent({
                     return;
                   }
                   Object.assign(evidenceBinding,{masterId:testRequirement.id,testId,toleranceUnit:testRequirement.unit,minimumTolerance:minimum,maximumTolerance:maximum});
-                } else if (!pinsMeasurementBaseline) {
+                } else if (creatingDispatch || editingDispatch) {
                   if (!dispatchRun) {
                     setError("Choose an approved passing unit run.");
                     return;
@@ -1588,6 +1590,10 @@ function SharedOperationalWorkspaceContent({
             {pinsMeasurementBaseline && <p className="rounded-md border border-border p-2 text-xs">
               {evidenceBaseline ? `Instrument readings will be bound to approved requirements Rev ${evidenceBaseline.revision} · version ${evidenceBaseline.version}.`
                 : "An approved requirements baseline is required before saving itemized readings."}
+            </p>}
+            {pinsFixtureBaseline && <p className="rounded-md border border-border p-2 text-xs">
+              {evidenceBaseline ? `Fixture links will cite approved requirements Rev ${evidenceBaseline.revision} · version ${evidenceBaseline.version}.`
+                : "An approved requirements baseline is required before saving fixture links."}
             </p>}
             {(creatingDispatch || editingDispatch) && <DispatchRestorationEditor value={values["dispatchRestorationRows"] || ""}
               disabled={busy || Boolean(persistedRecord)}

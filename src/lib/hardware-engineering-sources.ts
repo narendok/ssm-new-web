@@ -271,6 +271,8 @@ export function scopeEngineeringVariants(
 }
 
 export const jigCircuitColumns = ["DUT connector", "DUT pin", "Fixture channel", "Signal", "Direction", "Wire color", "Wire gauge", "Connection state"] as const;
+export const fixtureRequirementSection = "Fixture circuit requirement traceability";
+export const fixtureRequirementColumns = ["DUT connector", "DUT pin", "Fixture channel", "Master ID", "Locked requirement value"] as const;
 export const jigCircuitSection = "Reviewed jig circuits";
 
 export const stationFixtureTables = [
@@ -554,6 +556,7 @@ export function reviewJigCircuits(records: readonly AnalysisRecord[], selectedRe
     title: jigCircuitSection,
     rows: [[reviewLabel, `BLOCKED — ${reason}`, [...sources, reviewOwner].join(" · ")]],
     missingFields: [reviewLabel],
+    fixture: undefined,
   });
   if (fixtures.length !== 1) return block(fixtures.length ? "Select the intended approved fixture revision" : "No approved fixture revision is visible", fixtures.map(cite));
   const fixture = fixtures[0]!;
@@ -577,7 +580,67 @@ export function reviewJigCircuits(records: readonly AnalysisRecord[], selectedRe
     const summary = connected ? `${signal} · ${direction} · Fixture ${channel} · ${color} · ${gauge}` : `${state}${signal ? ` · ${signal}` : ""}`;
     rows.push([`${connector} · ${pin}`, summary, source, ...cells]);
   }
-  return { title: jigCircuitSection, rows, missingFields: [] };
+  return { title: jigCircuitSection, rows, missingFields: [], fixture: fixture.record };
+}
+
+export function reviewFixtureRequirementLinks(
+  circuitReview: ReturnType<typeof reviewJigCircuits>,
+  baseline: Pick<InputSheet,"id"|"version"> | undefined,
+  trace: ReturnType<typeof traceHardwareRequirements>,
+) {
+  const fixture = circuitReview.fixture;
+  if (!fixture) return undefined;
+  const declared = fixture.fields["fixtureRequirementRows"]?.trim();
+  const source = circuitReview.rows[0]?.[2] ?? fixture.reference;
+  const rows: string[][] = [], missingFields: string[] = [];
+  const block = (label: string, reason: string, requirementSources: string[] = []) => {
+    missingFields.push(`${label} · ${reason}`);
+    rows.push([label,`BLOCKED — ${reason}`,[source,...requirementSources,"Owner EHW / EMF · Release review pending"].join(" · ")]);
+  };
+  const result = {title:fixtureRequirementSection,rows,missingFields};
+  if (!declared) {
+    if (!trace.length) return undefined;
+    block("Fixture requirement links","record which reviewed fixture circuits implement the selected requirements");
+    return result;
+  }
+  if (!baseline || fixture.fields["requirementSheetId"] !== baseline.id || fixture.fields["requirementVersion"] !== String(baseline.version)) {
+    block("Fixture requirement links","review the fixture links against the exact locked requirements baseline",[
+      `Fixture cited version ${fixture.fields["requirementVersion"] || "unrecorded"}`,
+      baseline ? `Current locked version ${baseline.version} · Sheet ${baseline.id}` : "Current approved baseline unavailable",
+    ]);
+    return result;
+  }
+  const key = (connector: string, pin: string) => `${connector.toUpperCase()}|${pin.toUpperCase()}`;
+  const circuits = new Map(circuitReview.rows.filter(row=>row.at(-1) === "CONNECTED")
+    .map(([, , , connector = "", pin = "", channel = ""]) => [key(connector,pin),{connector,pin,channel}]));
+  const requirements = new Map<string, typeof trace>();
+  for (const row of trace) requirements.set(row.id,[...(requirements.get(row.id) ?? []),row]);
+  const links = declared.split(/;|\r?\n/).filter(row=>row.trim()).map(row=>row.split("|").map(cell=>cell.trim()));
+  const counts = new Map<string,number>();
+  for (const [connector = "",pin = "",master = ""] of links) {
+    const id = `${key(connector,pin)}|${master}`;
+    counts.set(id,(counts.get(id) ?? 0)+1);
+  }
+  for (const [index,cells] of links.entries()) {
+    const [connector = "",pin = "",master = ""] = cells;
+    const link = `${connector} · ${pin} · ${master}`;
+    const circuitKey = key(connector,pin);
+    const circuit = circuits.get(circuitKey);
+    if (cells.length !== 3 || !/^INT-\d{4}$/.test(master) || !circuit || counts.get(`${circuitKey}|${master}`) !== 1) {
+      block(`Fixture requirement link ${index+1}`,`confirm a unique connected DUT connector and pin with one valid Master ID (${link})`);
+      continue;
+    }
+    const locked = requirements.get(master) ?? [];
+    const effective = new Set(locked.map(row=>engineeringValueKey(row.value)));
+    const lockedSources = [...new Set(locked.map(row=>row.source))];
+    if (!locked[0] || locked.some(row=>row.missing) || effective.size !== 1) {
+      block(link,"resolve missing, inapplicable or conflicting locked fixture requirements",lockedSources);
+      continue;
+    }
+    rows.push([link,locked[0].value,[source,...lockedSources].join(" · "),circuit.connector,circuit.pin,circuit.channel,master,locked[0].value]);
+  }
+  if (!links.length) block("Fixture requirement links","record at least one reviewed circuit and Master ID");
+  return result;
 }
 
 const wiredFields = [

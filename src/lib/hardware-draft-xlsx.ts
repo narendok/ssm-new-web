@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from "fflate";
 import type { PersistedDocumentDraftSnapshot } from "./document-draft";
 import { verificationScopeSection } from "./hardware-requirement-trace";
-import { blockedTestRequirements, bringUpProcedureColumns, bringUpProcedureSection, jigCircuitColumns, jigCircuitSection, nominalToleranceIssue, reviewedFunctionalCriteriaSection, reviewedTestPlanSection, stationFixtureTables, stationQualificationColumns, stationQualificationSection } from "./hardware-engineering-sources";
+import { blockedTestRequirements, bringUpProcedureColumns, bringUpProcedureSection, fixtureRequirementColumns, fixtureRequirementSection, jigCircuitColumns, jigCircuitSection, nominalToleranceIssue, reviewedFunctionalCriteriaSection, reviewedTestPlanSection, stationFixtureTables, stationQualificationColumns, stationQualificationSection } from "./hardware-engineering-sources";
 import { analogScalingColumns, analogScalingSection, communicationColumns, communicationSection, connectorPinColumns, connectorPinSection, failSafeColumns, failSafeSection, mcuPinColumns, mcuPinSection, programmingInterfaceColumns, programmingInterfaceSection } from "./hardware-engineering-sources";
 
 const sheetNames = ["Procedure", "EOL Setup", "Test Parameters", "Jig Connection Map", "Firmware and Jig Handoff"];
@@ -50,6 +50,8 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
   const plannedVerification = sections.get(verificationScopeSection) ?? [];
   const circuitReview = sections.get(jigCircuitSection) ?? [];
   const circuitRows = circuitReview.filter(row => row.length === jigCircuitColumns.length + 3).map(row => [...row.slice(3), row[2] ?? ""]);
+  const fixtureLinks = sections.get(fixtureRequirementSection) ?? [];
+  const detailedFixtureLinks = fixtureLinks.filter(row => row.length === fixtureRequirementColumns.length + 3);
   const procedureReview = sections.get(bringUpProcedureSection) ?? [];
   const procedureRows = procedureReview.filter(row => row.length === bringUpProcedureColumns.length + 3).map(row => [...row.slice(3), row[2] ?? ""]);
   const testRows = sections.get("Test Parameters") ?? [];
@@ -124,6 +126,10 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
         ...templateRows, ...(name === "Jig Connection Map" && circuitReview.length ? [[],
           ...circuitReview.filter(row => row.length === 3),
           [...jigCircuitColumns,"Reviewed fixture revision"], ...circuitRows,
+        ] : []), ...(name === "Jig Connection Map" && fixtureLinks.length ? [[],[fixtureRequirementSection],
+          ...fixtureLinks.filter(row => row.length === 3),
+          ...(detailedFixtureLinks.length ? [[...fixtureRequirementColumns,"Reviewed sources"],
+            ...detailedFixtureLinks.map(row=>[...row.slice(3),row[2] ?? ""])] : []),
         ] : []), ...fixtureRows, ...(qualification.length ? [[],[stationQualificationSection],
           ...qualification.filter(row=>row.length === 3), [...stationQualificationColumns,"Reviewed qualification"],
           ...challengeRows.map(row=>[...row.slice(3),row[2] ?? ""])] : []), ...(name === "Procedure" ? [

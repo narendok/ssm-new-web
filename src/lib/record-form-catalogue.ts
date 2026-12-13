@@ -511,6 +511,7 @@ function fieldsForRecordType(spec: RecordFormSpec, type: string): RecordField[] 
     {key:"fixtureInstrumentIds",label:"Calibration-controlled instrument IDs, separated by semicolons"},
     {key:"harnessCircuitMap",label:"Harness connections"}, {key:"harnessWireSpecification",label:"Wire colors and gauges"},
     {key:"jigCircuitRows",label:"Jig rows separated by ; — connector | pin | channel | signal | DRIVE/SENSE/BIDIRECTIONAL/PASSIVE | color | gauge | CONNECTED/NC/DNP. For NC or DNP leave channel, direction, color and gauge empty."},
+    {key:"fixtureRequirementRows",label:"Circuit requirement links — DUT connector | DUT pin | Master ID. Use one link per line."},
     {key:"pogoProbeRows",label:"Pogo rows separated by ; — probe | connected fixture channel | board test point | contact specification. For inapplicability use N/A: reason."},
     {key:"fixtureSwitchRows",label:"Relay/switch rows separated by ; — relay or switch | connected channel or FIXTURE ONLY: reason | normal state | test state | safe state | drawing reference. For inapplicability use N/A: reason."},
     {key:"simulatedLoadRows",label:"Load rows separated by ; — load | connected channel or FIXTURE ONLY: reason | type | approved rating or setting | source reference. For inapplicability use N/A: reason."},

@@ -31,7 +31,7 @@ import { buildDocumentDraft, DOCUMENT_FORMATS, draftType, restoreDocumentDraftSn
 import { getProjectInputs } from "@/lib/project-inputs.functions";
 import { getVerifiedProjectPcbRevisions } from "@/lib/lifecycle-workspace.functions";
 import { applyReviewedDispatchEvidence, buildHardwareRetestHistory, mergeHardwareRetestHistory, reviewUnitExecutionContext, reviewUnitMeasurements, reviewUnitRunTraceability, reviewUnitTestOriginals } from "@/lib/hardware-retest-evidence";
-import { annotateHardwareDraftBlockers, applyHardwareOwnerInputs, approvedTestTolerances, bindControlledReviewDecisions, blockedTestRequirements, editableHardwareDraftFields, engineeringOriginalRecordIds, hsiDesignSourceOptions, mergeApprovedEngineeringSources, readHardwareOwnerInputs, reviewBringUpSteps, reviewHsiDesignTables, reviewJigCircuits, reviewMcuPinout, reviewStationFixtureTables, reviewTestExecutionPlan, reviewedFunctionalCriteriaSection, reviewWiredSourceValues, scopeEngineeringVariants, scopeFixtureRecords, scopeHsiDesignRecords, type HardwareOwnerInput, type HsiDesignSourceSelections } from "@/lib/hardware-engineering-sources";
+import { annotateHardwareDraftBlockers, applyHardwareOwnerInputs, approvedTestTolerances, bindControlledReviewDecisions, blockedTestRequirements, editableHardwareDraftFields, engineeringOriginalRecordIds, hsiDesignSourceOptions, mergeApprovedEngineeringSources, readHardwareOwnerInputs, reviewBringUpSteps, reviewFixtureRequirementLinks, reviewHsiDesignTables, reviewJigCircuits, reviewMcuPinout, reviewStationFixtureTables, reviewTestExecutionPlan, reviewedFunctionalCriteriaSection, reviewWiredSourceValues, scopeEngineeringVariants, scopeFixtureRecords, scopeHsiDesignRecords, type HardwareOwnerInput, type HsiDesignSourceSelections } from "@/lib/hardware-engineering-sources";
 import { engineeringOriginalTypes, isUnitEvidenceDraftSource, isUnitTestEvidenceRecord } from "@/lib/engineering-originals";
 import { savedDraftOriginals } from "@/lib/saved-draft-originals";
 import { hardwareCoverageSections, hardwareDraftOptions, hardwareReuseEvidence, isHardwareRequirementDraft, loadMasterRequirements, matchesLockedDraftLaunch, mergeHardwareRequirementFields, reviewHardwareRequirementCoverage, traceHardwareRequirements, type LockedDraftLaunch } from "@/lib/hardware-requirement-trace";
@@ -353,6 +353,8 @@ export function SharedDocumentVault({
   const engineeringDraft = internalHardwareDraft
     ? mergeApprovedEngineeringSources(draft,scopedEngineeringRecords,undefined,engineeringOriginals.data??[]) : draft;
   const wiringMatrix = usesStationFixture ? reviewJigCircuits(scopedEngineeringRecords) : undefined;
+  const fixtureTrace = wiringMatrix && baseline && catalogueQuery.data ? traceHardwareRequirements(baseline,catalogueQuery.data,"STATION-WIRING") : [];
+  const fixtureLinks = wiringMatrix ? reviewFixtureRequirementLinks(wiringMatrix,baseline,fixtureTrace) : undefined;
   const pinoutMatrix = internalHardwareDraft && hardwareTemplate === "HSI" ? reviewMcuPinout(scopedEngineeringRecords) : undefined;
   const stationTables = wiringMatrix ? reviewStationFixtureTables(scopedEngineeringRecords, wiringMatrix) : [];
   const procedure = internalHardwareDraft && hardwareTemplate === "BRINGUP-MATRIX" ? reviewBringUpSteps(variantScope.records,recordId) : undefined;
@@ -362,7 +364,7 @@ export function SharedDocumentVault({
   const hsiSources = internalHardwareDraft && hardwareTemplate === "HSI" ? hsiDesignSourceOptions(variantScope.records) : [];
   const hsiDesignTables = internalHardwareDraft && hardwareTemplate === "HSI"
     ? reviewHsiDesignTables(variantScope.records, recordId, count === undefined ? undefined : { count:Number(count), source:analogRequirements[0]!.source }, hsiSelections, trace) : [];
-  const reviewedSections = [variantScope.rows.length ? {title:"Engineering source applicability", ...variantScope} : undefined,wiringMatrix,pinoutMatrix,procedure,...stationTables,...hsiDesignTables].filter(section=>section!==undefined);
+  const reviewedSections = [variantScope.rows.length ? {title:"Engineering source applicability", ...variantScope} : undefined,wiringMatrix,fixtureLinks,pinoutMatrix,procedure,...stationTables,...hsiDesignTables].filter(section=>section!==undefined);
   const draftWithMatrix = reviewedSections.length ? {
     ...engineeringDraft,
     missingFields:[...engineeringDraft.missingFields,...reviewedSections.flatMap(section=>section.missingFields)],

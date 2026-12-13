@@ -287,8 +287,8 @@ const revisedHardwareTemplates = new Set(["HSI", "BRINGUP-MATRIX", "STATION-WIRI
 
 function documentTemplateVersion(type: string | undefined) {
   if (type === "HSI") return "2026-12-13.1";
-  if (type === "BRINGUP-MATRIX") return "2026-12-13.6";
-  if (type === "STATION-WIRING") return "2026-12-13.3";
+  if (type === "BRINGUP-MATRIX") return "2026-12-13.7";
+  if (type === "STATION-WIRING") return "2026-12-13.4";
   if (type === "UNIT-EVIDENCE") return "2026-12-13.7";
   return type && revisedHardwareTemplates.has(type) ? "2026-12-11.6" : DOCUMENT_TEMPLATE_VERSION;
 }

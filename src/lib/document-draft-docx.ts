@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from "fflate";
 import type { PrintableDocumentProps, TemplateSettingsProps } from "@/components/DocumentStandardViewer";
 import { supportsDraftDocx, type buildDocumentDraft, type PersistedDocumentDraftSnapshot } from "./document-draft";
-import { analogScalingColumns, analogScalingSection, communicationColumns, communicationSection, connectorPinColumns, connectorPinSection, failSafeColumns, failSafeSection, jigCircuitColumns, jigCircuitSection, mcuPinColumns, mcuPinSection, programmingInterfaceColumns, programmingInterfaceSection, stationFixtureTables, stationQualificationColumns, stationQualificationSection } from "./hardware-engineering-sources";
+import { analogScalingColumns, analogScalingSection, communicationColumns, communicationSection, connectorPinColumns, connectorPinSection, failSafeColumns, failSafeSection, fixtureRequirementColumns, fixtureRequirementSection, jigCircuitColumns, jigCircuitSection, mcuPinColumns, mcuPinSection, programmingInterfaceColumns, programmingInterfaceSection, stationFixtureTables, stationQualificationColumns, stationQualificationSection } from "./hardware-engineering-sources";
 import { dispatchRestorationColumns, dispatchRestorationSection, unitMeasurementColumns, unitMeasurementSection } from "./hardware-retest-evidence";
 import { isHardwareRequirementDraft } from "./hardware-requirement-trace";
 
@@ -38,6 +38,7 @@ const engineeringTables = {
     { title: communicationSection, columns: communicationColumns, widths: [950, 1050, 1400, 1150, 1600, 1150, 1400, 1500, 1500, 1850], sourceLabel: "Reviewed pinout" },
   ],
   "STATION-WIRING": [
+    { title:fixtureRequirementSection,columns:fixtureRequirementColumns,widths:[1050,650,1050,1000,1950,3300],sourceLabel:"" },
     { title: jigCircuitSection, columns: jigCircuitColumns, widths: [1000, 650, 1000, 1700, 1050, 850, 900, 1850], sourceLabel: "Reviewed fixture" },
     {title:stationQualificationSection,columns:stationQualificationColumns,widths:[2000,1750,1750,3200],sourceLabel:"Reviewed qualification"},
     ...stationFixtureTables.map(table=>({ title:table.title, columns:table.columns, widths:table.columns.map(()=>Math.floor(9000/table.columns.length)), sourceLabel:"Reviewed fixture" })),
@@ -95,11 +96,11 @@ export function buildDraftDocx(
           ...section.rows.filter(row=>row.length !== unitMeasurementColumns.length + 3).map(renderRow)];
       }
       const table = tables.find(candidate => candidate.title === section.title);
-      if (table && section.title === stationQualificationSection) {
+      if (table && (section.title === stationQualificationSection || section.title === fixtureRequirementSection)) {
         const details = section.rows.filter(row=>row.length === table.columns.length + 3);
         return [heading(section.title),
           ...section.rows.filter(row=>row.length !== table.columns.length + 3).map(renderRow),
-          ...(details.length ? [engineeringTable(details,table)] : [])];
+          ...(details.length ? [engineeringTable(details,table,section.title === fixtureRequirementSection)] : [])];
       }
       const reviewedRows = table && section.rows.length > 0 &&
         section.rows.every(row => row.length === table.columns.length + 3 && row[2] && row[2] === section.rows[0]?.[2]);

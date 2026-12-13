@@ -244,6 +244,40 @@ test('approved fixture circuit rows reach the Jig Connection Map as separate col
   }
 });
 
+test('fixture circuit links require a reviewed pin and the exact applicable locked Master ID', async () => {
+  const { fixtureRequirementSection, reviewFixtureRequirementLinks, reviewJigCircuits } = await import('../src/lib/hardware-engineering-sources.ts');
+  const { buildHardwareDraftWorkbook } = await import('../src/lib/hardware-draft-xlsx.ts');
+  const { buildDraftDocx } = await import('../src/lib/document-draft-docx.ts');
+  const { unzipSync, strFromU8 } = require('fflate');
+  const baseline={id:'sheet',version:43};
+  const trace=[{id:'INT-0047',value:'24 V',source:'Requirements Rev 1 v43 · Owner EHW · Synthetic SOR',missing:false}];
+  const fixture={id:'fixture',type:'Fixture wiring',status:'approved',reference:'TEST-FIXTURE',fields:{
+    revision:'02',jigCircuitRows:'J1|1|CH-24|Rail sense|SENSE|Red|24 AWG|CONNECTED',
+    fixtureRequirementRows:'j1|1|INT-0047',requirementSheetId:'sheet',requirementVersion:'43',
+  }};
+  const read=(changes={},locked=baseline,requirements=trace)=>reviewFixtureRequirementLinks(
+    reviewJigCircuits([{...fixture,fields:{...fixture.fields,...changes}}]),locked,requirements);
+  const section=read();
+  assert.deepEqual(section.missingFields,[]);
+  assert.deepEqual(section.rows[0].slice(3),['J1','1','CH-24','INT-0047','24 V']);
+  assert.match(section.rows[0][2],/TEST-FIXTURE · Rev 02 · Record fixture.*Rev 1 v43 · Owner EHW · Synthetic SOR/);
+  for(const failed of [read({requirementVersion:'42'}),read({}, {id:'another',version:43}),read({fixtureRequirementRows:'J1|3|INT-0047'}),
+    read({jigCircuitRows:'J1|1||Reserved||||NC'}),
+    read({fixtureRequirementRows:'J1|1|INT-0047;j1|1|INT-0047'}),read({},baseline,[]),
+    read({},baseline,[...trace,{...trace[0],value:'12 V'}]),read({},baseline,[{...trace[0],missing:true}])]){
+    assert.ok(failed.missingFields.length);
+    assert.ok(failed.rows.every(row=>row.length===3 && row[1].startsWith('BLOCKED')));
+  }
+  const mixed=read({fixtureRequirementRows:'J1|1|INT-0047\nJ1|1|INT-0100'});
+  const snapshot={templateVersion:'test',releaseStatus:'Unissued',sections:[mixed],missingFields:mixed.missingFields};
+  const excel=strFromU8(unzipSync(buildHardwareDraftWorkbook({...snapshot,templateType:'BRINGUP-MATRIX'},'Synthetic fixture'))['xl/worksheets/sheet4.xml']);
+  assert.match(excel,new RegExp(fixtureRequirementSection+'.*Master ID.*CH-24.*INT-0047.*24 V.*Rev 02'));
+  const docx=buildDraftDocx({documentId:'FIX-TEST',title:'Synthetic fixture',revision:'01'},restoreDocumentDraftSnapshot({...snapshot,templateType:'STATION-WIRING'}),
+    {companyName:'TEST',techCenter:'',plantLocation:'',confidentialityNotice:'',complianceFooter:''});
+  const word=strFromU8(unzipSync(docx)['word/document.xml']);
+  assert.match(word,/Fixture circuit requirement traceability.*INT-0100.*BLOCKED.*<w:tbl>.*Master ID.*CH-24.*INT-0047.*24 V.*Rev 02/);
+});
+
 test('Bring-Up uses a reviewed functional criterion without inventing limits or observed results', async () => {
   const {bindControlledReviewDecisions,reviewTestExecutionPlan,reviewedFunctionalCriteriaSection,approvedTestTolerances}=await import('../src/lib/hardware-engineering-sources.ts');
   const {buildHardwareDraftWorkbook}=await import('../src/lib/hardware-draft-xlsx.ts');
