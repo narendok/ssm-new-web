@@ -373,6 +373,10 @@ test('Bring-Up exports reviewed procedure steps in gated order and holds incompl
   assert.deepEqual(reviewed.rows.map(row=>row[0]),stages);
   const sheet=strFromU8(unzipSync(buildHardwareDraftWorkbook({templateType:'BRINGUP-MATRIX',releaseStatus:'Unissued',sections:[reviewed]},'Synthetic procedure'))['xl/worksheets/sheet1.xml']);
   assert.match(sheet,/Power the DUT off.*Operator action.*Preconditions and safety checks.*Expected observation.*Stop and recovery.*PROC-01 · Rev 02/);
+  assert.match(sheet,/>Per-unit run record<.*>Operator entry<.*>DUT serial<.*>Instrument and calibration references<.*>Recorded disposition<.*>Evidence or NCR reference</);
+  for(const label of ['DUT serial','Recorded disposition','Evidence or NCR reference']) {
+    assert.match(sheet,new RegExp('>'+label+'<\\/t><\\/is><\\/c><c r="B\\d+" t="inlineStr"><is><t xml:space="preserve"><\\/t>'));
+  }
   for(const sources of [[{...record,status:'draft'}],[record,{...record,id:'other'}],[{...record,fields:{...record.fields,bringUpSteps:lines.toReversed().join(';')}}]]){
     const blocked=reviewBringUpSteps(sources);
     assert.equal(blocked.missingFields.length,1);

@@ -21,6 +21,8 @@ const procedureControls = [
   ["Before dispatch", "Verify restoration to the released shipping configuration and retain the applicable inspection and raw test evidence.", specificationReference],
 ];
 
+const runRecordFields = ["DUT serial", "PCB serial and revision", "Firmware build used", "Fixture and station revision", "Instrument and calibration references", "Operator initials", "Run timestamp and time zone", "Recorded disposition", "Evidence or NCR reference"];
+
 function xml(value: string) {
   return value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "")
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
@@ -134,6 +136,9 @@ export function buildHardwareDraftWorkbook(snapshot: PersistedDocumentDraftSnaps
           ...qualification.filter(row=>row.length === 3), [...stationQualificationColumns,"Reviewed qualification"],
           ...challengeRows.map(row=>[...row.slice(3),row[2] ?? ""])] : []), ...(name === "Procedure" ? [
           ...(procedureRows.length ? [[], [...bringUpProcedureColumns,"Reviewed procedure revision"], ...procedureRows] : procedureReview),
+          [], ["Per-unit run record"], ["Field", "Operator entry"],
+          ...runRecordFields.map(field => [field, ""]),
+          ["Save the completed observations and originals through the controlled Unit Test Evidence workflow."],
           ...(plannedVerification.length ? [[],[verificationScopeSection],
             ["Master requirement", "Locked planning value", "Source"], ...plannedVerification] : []),
           ...(snapshot.missingFields ?? []).map(field => ["Outstanding review item", field, "Saved draft review register"]),
