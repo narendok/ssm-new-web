@@ -28,6 +28,13 @@ export function savedDraftOriginals(snapshot: Pick<PersistedDocumentDraftSnapsho
         match = engineering.exec(source);
         label = field;
         fileName = value.slice(0, -" · Verified original".length).trim();
+      } else if (snapshot.templateType === "UNIT-EVIDENCE" && section.title === "Reviewed unit execution setup" &&
+        field.endsWith(" · Firmware used")) {
+        const citation = engineering.exec(source);
+        if (citation?.groups?.checksum && value.endsWith(` · SHA-256 ${citation.groups.checksum}`) && !value.startsWith("BLOCKED")) {
+          match = citation;
+          label = field;
+        }
       } else if (section.title === "Firmware and Jig Handoff" && field === "firmwareOriginal" && !value.startsWith("BLOCKED")) {
         match = firmware.exec(source);
         label = value;

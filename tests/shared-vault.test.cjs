@@ -87,6 +87,12 @@ test('Unit Evidence independently links the verified run original and waveform a
   assert.deepEqual(saved([waveform,original]).map(file=>file.fileId), [original.fileId,waveform.fileId]);
   assert.deepEqual(saved([waveform,original]).map(file=>file.fileName), ['run.log','scope.csv']);
   assert.match(saved([waveform])[0].label,/Waveform/);
+  const executionSource = `RUN-01 · Rev 02 · FW-01 · File ${original.fileId} · Document ${original.documentId} · Rev 02 · SHA-256 ${original.checksum}`;
+  const executionOriginals = value => savedDraftOriginals({templateType:'UNIT-EVIDENCE',
+    sections:[{title:'Reviewed unit execution setup',rows:[['RUN-01 · Firmware used',value,executionSource]]}]});
+  assert.equal(executionOriginals(`FW-01 · SHA-256 ${original.checksum}`)[0].fileId,original.fileId);
+  assert.deepEqual(executionOriginals('BLOCKED — confirm firmware'),[]);
+  assert.deepEqual(executionOriginals(`FW-01 · SHA-256 ${waveform.checksum}`),[]);
   const draft = { sections:[{title:'Unit test record',rows:[['waveformEvidence','TBD','']]}], missingFields:['waveformEvidence'], completionPercentage:0 };
   const history = { title:'Run history', rows:[['First pass','PASS','approved']], missingFields:[], verifiedFields:new Map() };
   const merged = mergeHardwareRetestHistory(draft,history,review([waveform,original]));
