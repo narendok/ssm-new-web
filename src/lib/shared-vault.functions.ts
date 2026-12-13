@@ -9,11 +9,23 @@ import { engineeringOriginalTypes } from "./engineering-originals";
 export type SerializableJson = string | number | boolean | null | SerializableJson[] | { [key:string]:SerializableJson };
 const jsonValue:z.ZodType<SerializableJson>=z.lazy(()=>z.union([z.string(),z.number(),z.boolean(),z.null(),z.array(jsonValue),z.record(jsonValue)]));
 const document = z.object({id:z.string().uuid(),department_id:z.string().uuid().nullable(),record_id:z.string().uuid().nullable(),title:z.string(),document_type:z.string(),metadata:z.record(jsonValue),updated_at:z.string()});
-export type VaultDocument = z.infer<typeof document>;
+export type VaultDocument = z.infer<typeof document> & {
+  registration?: { at: string; by: string | null };
+};
 export const getSharedVaultDocuments=createServerFn({method:"GET"}).middleware([requireSupabaseAuth]).handler(async({context}):Promise<VaultDocument[]>=>{
-  const result=await context.supabase.from("documents").select("id,department_id,record_id,title,document_type,metadata,updated_at").order("updated_at",{ascending:false});
+  const result=await context.supabase.from("documents").select("id,department_id,record_id,title,document_type,metadata,updated_at,organization_id,created_by,created_at").order("updated_at",{ascending:false});
   if(result.error)throw new Error(result.error.message);
-  return z.array(document).parse(result.data);
+  const rows = result.data ?? [];
+  if (!rows.length) return [];
+  const { data: authors } = await context.supabase.from("organization_members")
+    .select("organization_id,user_id,display_name")
+    .in("organization_id", [...new Set(rows.map(row => row.organization_id))])
+    .in("user_id", [...new Set(rows.map(row => row.created_by))]);
+  const names = new Map(authors?.map(author => [author.organization_id + "/" + author.user_id, author.display_name]));
+  return rows.map(row => ({
+    ...document.parse(row),
+    registration: { at: row.created_at, by: names.get(row.organization_id + "/" + row.created_by) || null },
+  }));
 });
 const draftSnapshot=z.record(jsonValue).superRefine((value,ctx)=>{
   const hardwareWithBaseline =

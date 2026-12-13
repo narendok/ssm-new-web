@@ -135,6 +135,7 @@ export function SharedDocumentVault({
   const department=people.data?.departments.find(d=>d.code===activeCode);
   const canManage=!membership.isClient&&!!department&&(membership.role==="admin"||manageableDepartmentCodes.includes(department.code));
   const current=documents.find(d=>d.id===selected);
+  const registration = query.data?.find(document => document.id === current?.id)?.registration;
   const currentProject=current?.projectId?projects.find(p=>p.id===current.projectId):undefined;
   const currentRecord=current?.linkedRecordRefs.map(id=>records.find(r=>r.id===id)).find((r):r is NonNullable<typeof r>=>Boolean(r)&&r?.type!=="Project");
   const savedDraft=current?.autoDraftSnapshot;
@@ -241,9 +242,9 @@ export function SharedDocumentVault({
     revision: `Rev ${current.revision || "01"}`,
     date: "Not effective · unissued",
     status: "Draft · Unissued",
-    preparedBy: {name:"Not recorded",role:"Author",date:"Not recorded",status:"Pending"},
-    reviewedBy: {name:"Department lead",role:"Reviewer",date:"Awaiting review",status:"Pending"},
-    approvedBy: {name:"Authorized approver",role:"Approver",date:"Awaiting release",status:"Pending"},
+    ...(registration ? { preparedBy: {name:registration.by || "Name unavailable",role:"Draft registrant",
+      date:new Intl.DateTimeFormat("en-IN", {dateStyle:"medium", timeZone:"Asia/Kolkata"}).format(new Date(registration.at)),
+      status:"Pending" as const} } : {}),
   } : undefined;
   const stageCode=(value:string|undefined)=>value?.match(/(?:^|\b)((?:G[0-9]|CM|CL|INT|RM|HW|FW|SW|QA|C)_[0-9]{2}|C[0-9]{2})(?:\b|$)/)?.[1];
   const projectStageCode=stageCode(currentProject?.fields["currentStage"]||currentProject?.fields["lifecycleStage"]||currentProject?.fields["stage"]);

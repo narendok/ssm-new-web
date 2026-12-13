@@ -23,11 +23,24 @@ function paragraph(value: string, heading = false) {
   return `<w:p><w:r>${heading ? '<w:rPr><w:b/><w:sz w:val="28"/></w:rPr>' : ""}${lines.join("<w:br/>")}</w:r></w:p>`;
 }
 
+function controlText(value: string, bold = false) {
+  return `<w:p><w:pPr><w:spacing w:before="0" w:after="25" w:line="220" w:lineRule="auto"/></w:pPr><w:r><w:rPr>${bold ? "<w:b/>" : ""}<w:sz w:val="18"/></w:rPr><w:t xml:space="preserve">${escapeXml(value)}</w:t></w:r></w:p>`;
+}
+
 function styledParagraph(value: string, style: "Title" | "Heading1") {
   return `<w:p><w:pPr><w:pStyle w:val="${style}"/></w:pPr><w:r><w:t xml:space="preserve">${escapeXml(value)}</w:t></w:r></w:p>`;
 }
 
-const hardwareStyles = `<w:styles xmlns:w="${word}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:pPr><w:jc w:val="center"/></w:pPr><w:rPr><w:b/><w:color w:val="000000"/><w:sz w:val="36"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:pPr><w:keepNext/><w:spacing w:before="200" w:after="80"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:color w:val="17365D"/><w:sz w:val="28"/></w:rPr></w:style></w:styles>`;
+const hardwareStyles = `<w:styles xmlns:w="${word}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="Arial" w:cs="Arial"/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:widowControl/><w:spacing w:after="85" w:line="264" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:pPr><w:keepNext/><w:spacing w:before="140" w:after="160"/><w:jc w:val="center"/></w:pPr><w:rPr><w:b/><w:color w:val="000000"/><w:sz w:val="36"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:pPr><w:keepNext/><w:spacing w:before="200" w:after="80"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:color w:val="17365D"/><w:sz w:val="28"/></w:rPr></w:style></w:styles>`;
+
+// AIS-140 reference side margins with clearance for the repeating control blocks.
+const wordPageMargins = {
+  HSI: { side: 850, top: 1220, bottom: 1730, header: 453, footer: 453 },
+  bringUp: { side: 1000, top: 1440, bottom: 1710, header: 480, footer: 420 },
+  station: { side: 979, top: 1440, bottom: 1810, header: 720, footer: 600 },
+  unit: { side: 979, top: 1440, bottom: 1810, header: 720, footer: 600 },
+  standard: { side: 1440, top: 1440, bottom: 1440, header: 720, footer: 720 },
+} as const;
 
 const engineeringTables = {
   HSI: [
@@ -57,7 +70,7 @@ function engineeringTable(rows: string[][], spec: {columns:readonly string[];wid
   const borders = ["top", "left", "bottom", "right", "insideH", "insideV"].map(side => `<w:${side} w:val="single" w:sz="4" w:color="B8B8B8"/>`).join("");
   const grid = `<w:tblGrid>${spec.widths.map(width => `<w:gridCol w:w="${width}"/>`).join("")}</w:tblGrid>`;
   const caption = !sourcePerRow && spec.sourceLabel && rows[0]?.[2] ? paragraph(`${spec.sourceLabel}: ${rows[0][2]}`) : "";
-  return `${caption}<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${borders}</w:tblBorders></w:tblPr>${grid}${tableRow(sourcePerRow ? [...spec.columns,"Reviewed sources"] : spec.columns,true)}${rows.map(row => tableRow(sourcePerRow ? [...row.slice(3),row[2] ?? ""] : row.slice(3))).join("")}</w:tbl>`;
+  return `${caption}<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${borders}</w:tblBorders><w:tblCellMar><w:top w:w="65" w:type="dxa"/><w:left w:w="90" w:type="dxa"/><w:bottom w:w="65" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tblCellMar></w:tblPr>${grid}${tableRow(sourcePerRow ? [...spec.columns,"Reviewed sources"] : spec.columns,true)}${rows.map(row => tableRow(sourcePerRow ? [...row.slice(3),row[2] ?? ""] : row.slice(3))).join("")}</w:tbl>`;
 }
 
 export function buildDraftDocx(
@@ -73,12 +86,26 @@ export function buildDraftDocx(
   const variantRows = hsi ? draft.sections.flatMap(section => section.rows.filter(row => row[0]?.startsWith("INT-0013 · "))) : [];
   const hsiHeader = `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${["top","left","bottom","right","insideV"].map(side=>`<w:${side} w:val="single" w:sz="4"/>`).join("")}</w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="3400"/><w:gridCol w:w="3620"/></w:tblGrid><w:tr><w:tc>${paragraph(settings.companyName,true)}</w:tc><w:tc>${paragraph("Hardware–Software Interface")}${paragraph(document.project || "Project pending")}</w:tc><w:tc>${paragraph(document.documentId)}${paragraph(document.revision)}${paragraph(document.date || "Effective date pending")}</w:tc></w:tr></w:tbl>`;
   const hardware = isHardwareRequirementDraft(draft.type ?? "");
+  const margins = hsi ? wordPageMargins.HSI
+    : draft.type === "BRINGUP" || draft.type === "BRINGUP-SOP" ? wordPageMargins.bringUp
+    : draft.type === "STATION-WIRING" ? wordPageMargins.station
+    : draft.type === "UNIT-EVIDENCE" || draft.type === "EOL" ? wordPageMargins.unit
+    : wordPageMargins.standard;
+  const controlledHeader = hardware ? `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/>
+    <w:tblBorders>${["top","left","bottom","right","insideV"].map(side=>`<w:${side} w:val="single" w:sz="4" w:color="B8B8B8"/>`).join("")}</w:tblBorders>
+    <w:tblCellMar><w:top w:w="80" w:type="dxa"/><w:bottom w:w="80" w:type="dxa"/><w:left w:w="110" w:type="dxa"/><w:right w:w="110" w:type="dxa"/></w:tblCellMar></w:tblPr>
+    <w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="3600"/><w:gridCol w:w="3400"/></w:tblGrid>
+    <w:tr><w:trPr><w:cantSplit/></w:trPr>
+    <w:tc>${controlText(settings.companyName, true)}${settings.logoBadge ? controlText(settings.logoBadge) : ""}</w:tc>
+    <w:tc>${controlText(document.title, true)}${hsi ? controlText("Hardware–Software Interface") : ""}${controlText(document.project || "Project pending")}</w:tc>
+    <w:tc>${controlText(document.documentId)}${controlText(document.revision)}${controlText(document.date || "Effective date pending")}</w:tc>
+    </w:tr></w:tbl>` : "";
   const heading = (label: string) => hardware ? styledParagraph(label,"Heading1") : paragraph(label,true);
   const signers = [["Prepared By", document.preparedBy], ["Reviewed By", document.reviewedBy],
     [hardware ? "Controlled By" : "Approved By", document.approvedBy]] as const;
   const historical = signers.filter(([,person]) => person && person.status !== "Pending");
   const decisions = hardware ? historical : signers;
-  const signOff = hardware ? `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/></w:tblPr><w:tblGrid>${signers.map(() => '<w:gridCol w:w="3000"/>').join("")}</w:tblGrid><w:tr>${signers.map(([label]) => `<w:tc>${paragraph(label)}${paragraph("Sign: __________________")}${paragraph("Date: __________________")}</w:tc>`).join("")}</w:tr></w:tbl>` : "";
+  const signOff = hardware ? `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/></w:tblPr><w:tblGrid>${signers.map(() => '<w:gridCol w:w="3000"/>').join("")}</w:tblGrid><w:tr>${signers.map(([label, person]) => `<w:tc>${controlText(label, true)}${person?.role === "Draft registrant" ? controlText(`Registered by ${person.name} · ${person.date}`) : person?.name ? controlText(person.name) : ""}${controlText("Sign: __________________")}${controlText(person?.status === "Completed" && person.date ? `Date: ${person.date}` : "Date: __________________")}</w:tc>`).join("")}</w:tr></w:tbl>` : "";
   const tables = draft.type === "HSI" || draft.type === "STATION-WIRING" || draft.type === "UNIT-EVIDENCE" ? engineeringTables[draft.type] : [];
   const wideTables = tables.filter(table => table.title === communicationSection || table.title === dispatchRestorationSection);
   const pageSize = draft.sections.some(section => wideTables.some(table => section.title === table.title && section.rows.some(row => row.length === table.columns.length + 3)) ||
@@ -153,9 +180,9 @@ export function buildDraftDocx(
     "[Content_Types].xml": strToU8(`<Types xmlns="${packageBase}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>${contentTypes}</Types>`),
     "_rels/.rels": strToU8(`<Relationships xmlns="${packageBase}/relationships"><Relationship Id="rId1" Type="${office}/officeDocument" Target="word/document.xml"/></Relationships>`),
     "word/_rels/document.xml.rels": strToU8(`<Relationships xmlns="${packageBase}/relationships"><Relationship Id="rId1" Type="${office}/header" Target="header.xml"/><Relationship Id="rId2" Type="${office}/footer" Target="footer.xml"/>${hardware ? `<Relationship Id="rId3" Type="${office}/styles" Target="styles.xml"/>` : ""}</Relationships>`),
-    "word/document.xml": strToU8(`<w:document xmlns:w="${word}" xmlns:r="${office}"><w:body>${body}<w:sectPr><w:headerReference w:type="default" r:id="rId1"/><w:footerReference w:type="default" r:id="rId2"/>${pageSize}<w:pgMar w:top="1440" w:right="1440" w:bottom="${hardware ? "2160" : "1440"}" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`),
-    "word/header.xml": strToU8(`<w:hdr xmlns:w="${word}">${hsi ? hsiHeader : paragraph(settings.companyName, true)+(hardware ? paragraph(`${document.title} · ${document.documentId} · ${document.revision} · ${document.date || "Date pending"}`) : paragraph([settings.techCenter, settings.plantLocation].filter(Boolean).join(" · ")))}</w:hdr>`),
-    "word/footer.xml": strToU8(`<w:ftr xmlns:w="${word}">${signOff}${paragraph(settings.confidentialityNotice)}${paragraph(settings.complianceFooter)}${hardware ? paragraph(draft.snapshot.classification) : ""}<w:p><w:r><w:t xml:space="preserve">DRAFT · UNISSUED · Page </w:t></w:r><w:fldSimple w:instr="PAGE"/></w:p></w:ftr>`),
+    "word/document.xml": strToU8(`<w:document xmlns:w="${word}" xmlns:r="${office}"><w:body>${body}<w:sectPr><w:headerReference w:type="default" r:id="rId1"/><w:footerReference w:type="default" r:id="rId2"/>${pageSize}<w:pgMar w:top="${margins.top}" w:right="${margins.side}" w:bottom="${margins.bottom}" w:left="${margins.side}" w:header="${margins.header}" w:footer="${margins.footer}" w:gutter="0"/></w:sectPr></w:body></w:document>`),
+    "word/header.xml": strToU8(`<w:hdr xmlns:w="${word}">${controlledHeader || paragraph(settings.companyName, true)+paragraph([settings.techCenter, settings.plantLocation].filter(Boolean).join(" · "))}</w:hdr>`),
+    "word/footer.xml": strToU8(`<w:ftr xmlns:w="${word}">${signOff}${hardware ? [settings.confidentialityNotice, settings.complianceFooter, draft.snapshot.classification].filter(Boolean).map(value => controlText(value)).join("") : paragraph(settings.confidentialityNotice)+paragraph(settings.complianceFooter)}<w:p><w:r><w:t xml:space="preserve">DRAFT · UNISSUED · Page </w:t></w:r><w:fldSimple w:instr="PAGE"/></w:p></w:ftr>`),
     ...(hardware ? {"word/styles.xml":strToU8(hardwareStyles)} : {}),
   });
 }

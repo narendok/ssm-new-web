@@ -280,11 +280,11 @@ export function DocumentStandardViewer({
               </div>
 
               {/* Right: Controlled Numbers, Classification & Status */}
-              <div className="bg-card p-3.5 text-[10px] flex flex-col justify-between">
+              <div className="min-w-0 bg-card p-3.5 text-[10px] flex flex-col justify-between">
                 <div className="space-y-1">
-                  <p className="flex justify-between">
-                    <span className="text-muted-foreground">Doc ID:</span>
-                    <strong className="font-mono text-foreground">{document.documentId}</strong>
+                  <p className="flex gap-2">
+                    <span className="shrink-0 text-muted-foreground">Doc ID:</span>
+                    <strong className="min-w-0 font-mono text-foreground [overflow-wrap:anywhere]">{document.documentId}</strong>
                   </p>
                   <p className="flex justify-between">
                     <span className="text-muted-foreground">Revision:</span>
@@ -555,8 +555,9 @@ export function DocumentStandardViewer({
             {/* Document Footer */}
             <footer className="mt-8 border-t-2 border-foreground/40 pt-4 text-center text-[9px] leading-relaxed text-muted-foreground">
               {hardware && <div className="mb-3 grid grid-cols-3 gap-3 break-inside-avoid text-left text-xs text-foreground" aria-label="Draft sign-off">
-                {signers.map(([label]) => <div key={label} className="min-w-0 space-y-1 border border-border p-2">
+                {signers.map(([label, person]) => <div key={label} className="min-w-0 space-y-1 border border-border p-2">
                   <p className="font-semibold">{label}</p>
+                  {person?.role === "Draft registrant" && <p>Registered by {person.name} · {person.date}</p>}
                   <p className="flex items-baseline gap-1">Sign <span className="flex-1 border-b border-foreground" /></p>
                   <p className="flex items-baseline gap-1">Date <span className="flex-1 border-b border-foreground" /></p>
                 </div>)}
