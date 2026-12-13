@@ -156,6 +156,7 @@ const draftParameterLabels: Readonly<Record<string, string>> = {
   "INT-0222": "Authentication requirements by application or server interface",
   "INT-0223": "Encryption requirements by application or server interface",
   "INT-0224": "Server ownership and external responsibility",
+  "INT-0228": "Dashboard and reporting scope",
   "INT-0361": "Commissioning responsibility",
   "INT-0367": "Applicable customer cybersecurity and privacy policy",
   "INT-0625": "On-device polygon geofence capacity",
@@ -282,11 +283,14 @@ export function reviewHardwareRequirementCoverage(sheet: InputSheet, catalogue: 
     const entry = masterId ? master.get(masterId) : undefined;
     const excluded = saved?.required === false;
     const reason = saved?.exclusionReason?.trim();
+    const lockedValue = saved?.finalValue?.trim();
+    const showScopeValue = mapping?.reason === capabilityOnly || mapping?.reason === applicationOnly;
     const disposition = excluded ? reason ? `Not applicable · ${reason}` : "Excluded without a recorded applicability reason"
       : sections.length ? `${sections.join(", ")}${saved?.finalValue?.trim() ? "" : " · Missing locked value"}`
       : !masterId ? (saved?.finalValue?.trim() ? `Locked project value: ${saved.finalValue.trim()}` : "Missing locked project value")
       : !mapping ? "Master ID missing from the loaded catalogue"
-      : mapping.reason || `Used by ${mapping.destinations.map(({template, section}) => `${template} / ${section}`).join("; ")}`;
+      : mapping.reason ? `${mapping.reason}${showScopeValue && lockedValue ? ` · Locked scope: ${lockedValue}` : ""}`
+      : `Used by ${mapping.destinations.map(({template, section}) => `${template} / ${section}`).join("; ")}`;
     const blocker = excluded ? !reason ? `Confirm applicability or document the exclusion` : undefined
       : !masterId ? "Confirm the project-specific requirement's document placement"
       : !mapping || mapping.reason === mappingReview ? `Confirm catalogue mapping`
