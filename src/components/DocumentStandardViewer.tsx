@@ -1,3 +1,4 @@
+import { parseDocumentLogo } from "@/lib/document-logo";
 import React, { useState } from "react";
 import {
   FileText,
@@ -38,6 +39,7 @@ export type PrintableDocumentProps = {
 export type TemplateSettingsProps = {
   companyName: string;
   logoBadge: string;
+  logoImage?: string | undefined;
   accreditationMarks: string;
   techCenter: string;
   plantLocation: string;
@@ -251,9 +253,9 @@ export function DocumentStandardViewer({
               {/* Left: Organization Identity */}
               <div className="bg-card p-3.5 flex flex-col justify-between">
                 <div className="flex items-center gap-2.5">
-                  <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary font-bold text-primary-foreground text-sm">
+                  {parseDocumentLogo(settings.logoImage) ? <img src={settings.logoImage} alt="" className="max-h-10 max-w-20 shrink-0 object-contain" /> : <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary font-bold text-primary-foreground text-sm">
                     {settings.logoBadge || "SSM"}
-                  </span>
+                  </span>}
                   <div>
                     <p className="text-xs font-bold leading-tight text-foreground">{settings.companyName}</p>
                     <p className="text-[10px] text-muted-foreground font-mono">Automotive Tech Center</p>

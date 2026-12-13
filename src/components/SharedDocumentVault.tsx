@@ -508,7 +508,7 @@ export function SharedDocumentVault({
     projectPhase:selectedDraftProject?.fields["companyPhase"]||null,
     projectStage:selectedStage||null,
     classification:generatedDraft.snapshot.classification,
-    ...(hardwareTemplate && branding.success ? {branding:branding.data} : {}),
+    ...(hardwareTemplate && branding.success ? {branding:{...branding.data, logoImage: baseline ? branding.data.logoImage : ""}} : {}),
     releaseStatus:"Unissued",
     completionPercentage:generatedDraft.completionPercentage,
     missingFields:generatedDraft.missingFields,

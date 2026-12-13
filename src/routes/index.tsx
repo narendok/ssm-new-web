@@ -1,3 +1,4 @@
+import { maxDocumentLogoBytes, parseDocumentLogo } from "@/lib/document-logo";
 import { createUuid } from "@/lib/id";
 import { configuredTicketGroups } from "@/lib/department-ticket-groups";
 import { validateApprovalProjectLink } from "@/lib/approval-master-links";
@@ -464,6 +465,7 @@ type TemplateSettings = {
   plantLocation: string;
   accreditationMarks: string;
   prefix: string;
+  logoImage?: string | undefined;
   logoBadge: string;
   confidentialityNotice: string;
   complianceFooter: string;
@@ -17477,6 +17479,26 @@ function TemplateSettingsEditor({
   onChange: (settings: TemplateSettings) => void;
   onSave: () => void;
 }) {
+  const [logoError, setLogoError] = useState("");
+  async function uploadLogo(file: File | undefined) {
+    if (!file) return;
+    setLogoError("");
+    if (file.type !== "image/png" || file.size > maxDocumentLogoBytes) {
+      setLogoError("Choose a PNG logo up to 64 KB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => setLogoError("The logo file could not be read.");
+    reader.onload = () => {
+      const image = typeof reader.result === "string" ? reader.result : undefined;
+      if (!parseDocumentLogo(image)) {
+        setLogoError("Choose a valid PNG no larger than 960 × 320 pixels.");
+        return;
+      }
+      onChange({ ...settings, logoImage: image });
+    };
+    reader.readAsDataURL(file);
+  }
   const update = (key: keyof TemplateSettings, value: string) =>
     onChange({ ...settings, [key]: value });
   return (
@@ -17499,6 +17521,20 @@ function TemplateSettingsEditor({
             value={settings.logoBadge}
             onChange={(value) => update("logoBadge", value)}
           />
+          <div className="grid gap-2 text-xs">
+            <label className="grid gap-1 font-medium">
+              Approved document logo (PNG)
+              <input type="file" accept="image/png" onChange={event => {
+                void uploadLogo(event.target.files?.[0]);
+                event.target.value = "";
+              }} />
+            </label>
+            {logoError && <p role="alert" className="text-destructive">{logoError}</p>}
+            {settings.logoImage && <div className="flex items-center gap-3">
+              <img src={settings.logoImage} alt="Configured document logo" className="max-h-10 max-w-24 object-contain" />
+              <button type="button" className="underline" onClick={() => onChange({ ...settings, logoImage: undefined })}>Remove logo</button>
+            </div>}
+          </div>
           <TextField
             label="Document prefix"
             value={settings.prefix}

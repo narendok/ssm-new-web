@@ -1,3 +1,4 @@
+import { parseDocumentLogo } from "./document-logo";
 import { z } from "zod";
 import type { VaultDocument } from "./shared-vault.functions";
 import type { AnalysisRecord } from "./project-analysis-data";
@@ -27,6 +28,7 @@ export function savedDraftBaselineNotice(saved: NonNullable<PersistedDocumentDra
 export const vaultDraftBrandingSchema = z.object({
   companyName: z.string().max(500),
   logoBadge: z.string().max(500),
+  logoImage: z.string().refine(value => value === "" || Boolean(parseDocumentLogo(value))).default(""),
   accreditationMarks: z.string().max(500),
   techCenter: z.string().max(500),
   plantLocation: z.string().max(500),

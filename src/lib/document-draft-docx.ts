@@ -1,3 +1,4 @@
+import { parseDocumentLogo } from "./document-logo";
 import { strToU8, zipSync } from "fflate";
 import type { PrintableDocumentProps, TemplateSettingsProps } from "@/components/DocumentStandardViewer";
 import { supportsDraftDocx, type buildDocumentDraft, type PersistedDocumentDraftSnapshot } from "./document-draft";
@@ -93,12 +94,18 @@ export function buildDraftDocx(
     : draft.type === "STATION-WIRING" ? wordPageMargins.station
     : draft.type === "UNIT-EVIDENCE" || draft.type === "EOL" ? wordPageMargins.unit
     : wordPageMargins.standard;
+  const logo = hardware ? parseDocumentLogo(settings.logoImage) : undefined;
+  const logoDrawing = logo ? (() => {
+    const scale = Math.min(900000 / logo.width, 295000 / logo.height);
+    const cx = Math.round(logo.width * scale), cy = Math.round(logo.height * scale);
+    return `<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="1" name="Company logo"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="Company logo"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdLogo"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+  })() : "";
   const controlledHeader = hardware ? `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/>
     <w:tblBorders>${["top","left","bottom","right","insideV"].map(side=>`<w:${side} w:val="single" w:sz="4" w:color="B8B8B8"/>`).join("")}</w:tblBorders>
     <w:tblCellMar><w:top w:w="80" w:type="dxa"/><w:bottom w:w="80" w:type="dxa"/><w:left w:w="110" w:type="dxa"/><w:right w:w="110" w:type="dxa"/></w:tblCellMar></w:tblPr>
     <w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="3600"/><w:gridCol w:w="3400"/></w:tblGrid>
     <w:tr><w:trPr><w:cantSplit/></w:trPr>
-    <w:tc>${controlText(settings.companyName, true)}${settings.logoBadge ? controlText(settings.logoBadge) : ""}</w:tc>
+    <w:tc>${controlText(settings.companyName, true)}${logoDrawing || (settings.logoBadge ? controlText(settings.logoBadge) : "")}</w:tc>
     <w:tc>${controlText(document.title, true)}${hsi ? controlText("Hardware–Software Interface") : ""}${controlText(document.project || "Project pending")}</w:tc>
     <w:tc>${controlText(document.documentId)}${controlText(document.revision)}${controlText(document.date || "Effective date pending")}</w:tc>
     </w:tr></w:tbl>` : "";
@@ -183,12 +190,16 @@ export function buildDraftDocx(
     `<Override PartName="/word/${part}.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${part === "document" ? "document.main" : part}+xml"/>`,
   ).join("");
   return zipSync({
-    "[Content_Types].xml": strToU8(`<Types xmlns="${packageBase}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>${contentTypes}</Types>`),
+    "[Content_Types].xml": strToU8(`<Types xmlns="${packageBase}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>${logo ? `<Default Extension="png" ContentType="image/png"/>` : ""}${contentTypes}</Types>`),
     "_rels/.rels": strToU8(`<Relationships xmlns="${packageBase}/relationships"><Relationship Id="rId1" Type="${office}/officeDocument" Target="word/document.xml"/></Relationships>`),
     "word/_rels/document.xml.rels": strToU8(`<Relationships xmlns="${packageBase}/relationships"><Relationship Id="rId1" Type="${office}/header" Target="header.xml"/><Relationship Id="rId2" Type="${office}/footer" Target="footer.xml"/>${hardware ? `<Relationship Id="rId3" Type="${office}/styles" Target="styles.xml"/>` : ""}</Relationships>`),
     "word/document.xml": strToU8(`<w:document xmlns:w="${word}" xmlns:r="${office}"><w:body>${body}<w:sectPr><w:headerReference w:type="default" r:id="rId1"/><w:footerReference w:type="default" r:id="rId2"/>${pageSize}<w:pgMar w:top="${margins.top}" w:right="${margins.side}" w:bottom="${margins.bottom}" w:left="${margins.side}" w:header="${margins.header}" w:footer="${margins.footer}" w:gutter="0"/></w:sectPr></w:body></w:document>`),
-    "word/header.xml": strToU8(`<w:hdr xmlns:w="${word}">${controlledHeader || paragraph(settings.companyName, true)+paragraph([settings.techCenter, settings.plantLocation].filter(Boolean).join(" · "))}</w:hdr>`),
+    "word/header.xml": strToU8(`<w:hdr xmlns:w="${word}" xmlns:r="${office}">${controlledHeader || paragraph(settings.companyName, true)+paragraph([settings.techCenter, settings.plantLocation].filter(Boolean).join(" · "))}</w:hdr>`),
     "word/footer.xml": strToU8(`<w:ftr xmlns:w="${word}">${signOff}${hardware ? [settings.confidentialityNotice, settings.complianceFooter, draft.snapshot.classification].filter(Boolean).map(value => controlText(value)).join("") : paragraph(settings.confidentialityNotice)+paragraph(settings.complianceFooter)}<w:p><w:r><w:t xml:space="preserve">DRAFT · UNISSUED · Page </w:t></w:r><w:fldSimple w:instr="PAGE"/></w:p></w:ftr>`),
+    ...(logo ? {
+      "word/media/logo.png": logo.bytes,
+      "word/_rels/header.xml.rels": strToU8(`<Relationships xmlns="${packageBase}/relationships"><Relationship Id="rIdLogo" Type="${office}/image" Target="media/logo.png"/></Relationships>`),
+    } : {}),
     ...(hardware ? {"word/styles.xml":strToU8(hardwareStyles(hsi ? 22 : 20))} : {}),
   });
 }
