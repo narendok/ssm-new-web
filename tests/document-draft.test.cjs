@@ -239,7 +239,7 @@ test('approved fixture circuit rows reach the Jig Connection Map as separate col
     {companyName:'TEST',techCenter:'',plantLocation:'',confidentialityNotice:'',complianceFooter:''}))['word/document.xml']);
   const wiring = word(verified);
   assert.match(wiring, /Reviewed fixture: JIG-TEST-01 · Rev 04.*<w:tbl>.*<w:tblHeader\/>.*DUT connector.*Connection state/);
-  assert.match(wiring, /<w:tc><w:p><w:r><w:t[^>]*>A1<\/w:t>.*>24 AWG<.*>CONNECTED<.*>NC<.*>DNP</);
+  assert.match(wiring, /<w:tc><w:tcPr><w:tcW[^>]+\/><\/w:tcPr><w:p><w:r><w:t[^>]*>A1<\/w:t>.*>24 AWG<.*>CONNECTED<.*>NC<.*>DNP</);
   assert.deepEqual(reviewJigCircuits([fixture,{...fixture,id:'other',reference:'JIG-TEST-02'}],fixture.id).rows,verified.rows);
   assert.equal(reviewJigCircuits([fixture,{...fixture,id:'other',status:'draft'}],'other').missingFields.length,1);
   const changed = mapValue => ({...fixture,fields:{...fixture.fields,jigCircuitRows:mapValue}});

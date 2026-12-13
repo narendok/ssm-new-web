@@ -63,14 +63,16 @@ const engineeringTables = {
 
 const measurementTable = {columns:unitMeasurementColumns,widths:[1350,950,1050,1000,850,650,900,1050,1450,1800,2850],sourceLabel:""};
 
-function engineeringTable(rows: string[][], spec: {columns:readonly string[];widths:readonly number[];sourceLabel:string}, sourcePerRow = false) {
-  const tableRow = (values: readonly string[], header = false) => `<w:tr><w:trPr><w:cantSplit/>${header ? "<w:tblHeader/>" : ""}</w:trPr>${values.map(value =>
-    header ? `<w:tc><w:tcPr><w:shd w:fill="17365D"/></w:tcPr><w:p><w:pPr><w:keepNext/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>${escapeXml(value)}</w:t></w:r></w:p></w:tc>`
-      : `<w:tc>${paragraph(value)}</w:tc>`).join("")}</w:tr>`;
+function renderEngineeringTable(pageWidth: number, rows: string[][], spec: {columns:readonly string[];widths:readonly number[];sourceLabel:string}, sourcePerRow = false) {
+  const preferredWidth = spec.widths.reduce((total, width) => total + width, 0);
+  const widths = spec.widths.map(width => Math.floor(width * pageWidth / preferredWidth));
+  const tableRow = (values: readonly string[], header = false) => `<w:tr><w:trPr><w:cantSplit/>${header ? "<w:tblHeader/>" : ""}</w:trPr>${values.map((value, index) =>
+    header ? `<w:tc><w:tcPr><w:tcW w:w="${widths[index]}" w:type="dxa"/><w:shd w:fill="17365D"/></w:tcPr><w:p><w:pPr><w:keepNext/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>${escapeXml(value)}</w:t></w:r></w:p></w:tc>`
+      : `<w:tc><w:tcPr><w:tcW w:w="${widths[index]}" w:type="dxa"/></w:tcPr>${paragraph(value)}</w:tc>`).join("")}</w:tr>`;
   const borders = ["top", "left", "bottom", "right", "insideH", "insideV"].map(side => `<w:${side} w:val="single" w:sz="4" w:color="B8B8B8"/>`).join("");
-  const grid = `<w:tblGrid>${spec.widths.map(width => `<w:gridCol w:w="${width}"/>`).join("")}</w:tblGrid>`;
+  const grid = `<w:tblGrid>${widths.map(width => `<w:gridCol w:w="${width}"/>`).join("")}</w:tblGrid>`;
   const caption = !sourcePerRow && spec.sourceLabel && rows[0]?.[2] ? paragraph(`${spec.sourceLabel}: ${rows[0][2]}`) : "";
-  return `${caption}<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${borders}</w:tblBorders><w:tblCellMar><w:top w:w="65" w:type="dxa"/><w:left w:w="90" w:type="dxa"/><w:bottom w:w="65" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tblCellMar></w:tblPr>${grid}${tableRow(sourcePerRow ? [...spec.columns,"Reviewed sources"] : spec.columns,true)}${rows.map(row => tableRow(sourcePerRow ? [...row.slice(3),row[2] ?? ""] : row.slice(3))).join("")}</w:tbl>`;
+  return `${caption}<w:tbl><w:tblPr><w:tblW w:w="${pageWidth}" w:type="dxa"/><w:tblBorders>${borders}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="65" w:type="dxa"/><w:left w:w="90" w:type="dxa"/><w:bottom w:w="65" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tblCellMar></w:tblPr>${grid}${tableRow(sourcePerRow ? [...spec.columns,"Reviewed sources"] : spec.columns,true)}${rows.map(row => tableRow(sourcePerRow ? [...row.slice(3),row[2] ?? ""] : row.slice(3))).join("")}</w:tbl>`;
 }
 
 export function buildDraftDocx(
@@ -108,10 +110,11 @@ export function buildDraftDocx(
   const signOff = hardware ? `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/></w:tblPr><w:tblGrid>${signers.map(() => '<w:gridCol w:w="3000"/>').join("")}</w:tblGrid><w:tr>${signers.map(([label, person]) => `<w:tc>${controlText(label, true)}${person?.role === "Draft registrant" ? controlText(`Registered by ${person.name} · ${person.date}`) : person?.name ? controlText(person.name) : ""}${controlText("Sign: __________________")}${controlText(person?.status === "Completed" && person.date ? `Date: ${person.date}` : "Date: __________________")}</w:tc>`).join("")}</w:tr></w:tbl>` : "";
   const tables = draft.type === "HSI" || draft.type === "STATION-WIRING" || draft.type === "UNIT-EVIDENCE" ? engineeringTables[draft.type] : [];
   const wideTables = tables.filter(table => table.title === communicationSection || table.title === dispatchRestorationSection);
-  const pageSize = draft.sections.some(section => wideTables.some(table => section.title === table.title && section.rows.some(row => row.length === table.columns.length + 3)) ||
-    draft.type === "UNIT-EVIDENCE" && section.title.startsWith(`${unitMeasurementSection} · `) && section.rows.some(row=>row.length === unitMeasurementColumns.length + 3))
-    ? '<w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>'
+  const landscape = draft.sections.some(section => wideTables.some(table => section.title === table.title && section.rows.some(row => row.length === table.columns.length + 3)) ||
+    draft.type === "UNIT-EVIDENCE" && section.title.startsWith(`${unitMeasurementSection} · `) && section.rows.some(row=>row.length === unitMeasurementColumns.length + 3));
+  const pageSize = landscape ? '<w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>'
     : '<w:pgSz w:w="11906" w:h="16838"/>';
+  const engineeringTable = renderEngineeringTable.bind(null, (landscape ? 16838 : 11906) - 2 * margins.side - 180);
   const body = [
     paragraph("DRAFT · UNISSUED", true), hardware ? styledParagraph(document.title,"Title") : paragraph(document.title,true),
     paragraph(`Document ${document.documentId} · ${document.revision}`),
