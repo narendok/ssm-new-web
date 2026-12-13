@@ -108,7 +108,7 @@ The new-development Gateway Pilot example uses 27 selected catalogue requirement
 
 Hardware Lead saved and reopened owner-note follow-ups for all four draft families in Gateway Pilot and Fleet OBD Tracker. Each retained its previous draft link and unissued status after reloading localhost. The Unit Evidence follow-up accepts review preparation notes with a reference. The evidence workflow supplies recorded results and sign-off separately.
 
-The Cold-Chain Shared TEST example traces INT-0047 and INT-0116 from its privately uploaded Smart SOR original through the locked Rev 1, version 51 requirements to a saved HSI. Localhost reload preserved the agreed values, file ID, revision and SHA-256. The Internal Harness Unit Evidence follow-up also preserved the mapped serial and both reviewed runs after reload, with QA dispatch approval pending.
+The Cold-Chain Shared TEST example traces INT-0047 and INT-0116 from its privately uploaded Smart SOR original through the locked Rev 1, version 51 requirements to a saved HSI. Localhost reload preserved the agreed values, file ID, revision and SHA-256. The synthetic Smart SOR original downloaded from the saved Cold-Chain HSI in the side browser and its bytes matched the recorded SHA-256. The Internal Harness Unit Evidence follow-up also preserved the mapped serial and both reviewed runs after reload, with QA dispatch approval pending.
 
 Export verification from freshly retrieved Shared TEST snapshots confirmed that the Cold-Chain HSI Word file carries the saved review register and SOR checksum, and that the Gateway workbook carries its review register on the Procedure tab and the approved tolerance on the Test Parameters tab.
 
