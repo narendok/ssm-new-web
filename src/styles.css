@@ -170,13 +170,100 @@
 }
 
 @media print {
-  @page { size: A4 portrait; margin: 10mm; }
-  html, body { background: white !important; color: black !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-  body > *:not(#root), .no-print, nav, aside, button { display: none !important; }
-  #root > main > * { display: none !important; }
-  #printable-document, .printable-document-content { display: block !important; width: 100% !important; max-width: none !important; margin: 0 !important; padding: 0 !important; color: black !important; background: white !important; box-shadow: none !important; }
-  #printable-document *, .printable-document-content * { color: black !important; background: white !important; border-color: black !important; }
-  #printable-document section, #printable-document header, #printable-document footer, #printable-document table { break-inside: avoid; page-break-inside: avoid; }
+  @page vault-document {
+    size: A4 portrait;
+    margin: 12mm;
+    @bottom-right {
+      content: "Page " counter(page) " of " counter(pages);
+      font: 9pt Arial, sans-serif;
+    }
+  }
+
+  body:has(#printable-document) {
+    page: vault-document;
+    background: white !important;
+    color: black !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  body:has(#printable-document) > :not(:has(#printable-document), #printable-document),
+  body:has(#printable-document) :has(#printable-document) > :not(:has(#printable-document), #printable-document),
+  #printable-document .no-print {
+    display: none !important;
+  }
+
+  body:has(#printable-document) :has(#printable-document) {
+    display: block !important;
+    position: static !important;
+    height: auto !important;
+    max-height: none !important;
+    min-height: 0 !important;
+    width: auto !important;
+    max-width: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: white !important;
+    box-shadow: none !important;
+    transform: none !important;
+  }
+
+  #printable-document {
+    --color-foreground: #111827;
+    --color-muted-foreground: #374151;
+    --color-card: white;
+    --color-border: #b8b8b8;
+    width: auto !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: white !important;
+    color: #111827 !important;
+    font-family: Arial, sans-serif !important;
+    box-shadow: none !important;
+    overflow-wrap: anywhere;
+  }
+
+  #printable-document * {
+    color: #111827 !important;
+    background-color: transparent !important;
+    border-color: #b8b8b8 !important;
+  }
+
+  #printable-document h1,
+  #printable-document h2,
+  #printable-document h3 {
+    break-after: avoid;
+  }
+
+  #printable-document header,
+  #printable-document footer,
+  #printable-document tr {
+    break-inside: avoid;
+  }
+
+  #printable-document table {
+    width: 100%;
+    table-layout: fixed;
+  }
+
+  #printable-document thead {
+    display: table-header-group;
+    background: #17365d !important;
+    color: white !important;
+  }
+
+  #printable-document thead *,
+  #printable-document thead th {
+    color: white !important;
+  }
+
+  #printable-document .overflow-x-auto {
+    overflow: visible !important;
+  }
 }
 
 @layer base {
