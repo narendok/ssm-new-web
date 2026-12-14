@@ -289,6 +289,13 @@ const requiredStationItems: Readonly<Partial<Record<(typeof stationFixtureTables
   stationReactionRows: ["PASS","FIRST FAIL","RETEST FAIL","REPEATED FAILURE"],
 };
 
+export function reviewedFixtureOptions(records: readonly AnalysisRecord[]) {
+  return approvedSources(records).filter(({ kind }) => kind === "fixture").map(({ record, revision }) => ({
+    value: record.id,
+    label: record.reference + " · Rev " + revision + " · " + record.title,
+  }));
+}
+
 export function scopeFixtureRecords(records: readonly AnalysisRecord[], selectedRecordId?: string) {
   const selected = records.find(record => record.id === selectedRecordId);
   return sourceKind(selected?.type ?? "") === "fixture"
