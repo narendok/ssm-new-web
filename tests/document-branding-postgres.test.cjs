@@ -14,6 +14,7 @@ test("Organization branding is versioned, auditable, and isolated by membership"
       CREATE ROLE authenticated;
       CREATE TABLE organizations(id uuid PRIMARY KEY);
       CREATE TABLE auth.users(id uuid PRIMARY KEY);
+      CREATE TABLE documents(id int PRIMARY KEY, organization_id uuid, metadata jsonb);
       CREATE TABLE audit_events(organization_id uuid,actor_id uuid,entity_type text,entity_id uuid,action text,detail jsonb);
       CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
         'SELECT nullif(current_setting(''test.user'',true),'''')::uuid';
@@ -27,6 +28,8 @@ test("Organization branding is versioned, auditable, and isolated by membership"
     await db.query("INSERT INTO organizations VALUES($1),($2)", [primary, other]);
     await db.query("INSERT INTO auth.users VALUES($1)", [primary]);
     await db.exec(fs.readFileSync(path.join(__dirname, "../supabase/migrations/20261214000100_organization_document_branding.sql"), "utf8"));
+
+    await db.exec(fs.readFileSync(path.join(__dirname, "../supabase/migrations/20261214000200_stamp_approved_document_branding.sql"), "utf8"));
 
     const settings = {
       companyName: "Synthetic Entity", logoBadge: "TEST", accreditationMarks: "",
@@ -55,8 +58,28 @@ test("Organization branding is versioned, auditable, and isolated by membership"
     await selectMembership(other, "admin");
     assert.equal(await read(), null);
 
+    const register = async (id, organization) => {
+      const posted = {
+        scope: "internal",
+        draftSnapshot: {templateType: "HSI", requirementBaseline: {version: 43}, branding: {companyName: "Unapproved"}, brandingVersion: 999},
+      };
+      const result = await db.query("INSERT INTO documents VALUES($1,$2,$3::jsonb) RETURNING metadata", [id, organization, JSON.stringify(posted)]);
+      return result.rows[0].metadata.draftSnapshot;
+    };
+    const approvedDraft = await register(1, primary);
+    assert.equal(approvedDraft.branding.companyName, "Updated Synthetic Entity");
+    assert.equal(approvedDraft.brandingVersion, 2);
+    assert.equal((await register(2, other)).brandingVersion, undefined);
+    await assert.rejects(db.query("UPDATE documents SET metadata = metadata #- '{draftSnapshot,brandingVersion}' WHERE id = 1"), /DOCUMENT_BRANDING_SNAPSHOT_IMMUTABLE/);
+    await db.query("UPDATE documents SET metadata = metadata || '{\"uploadVerified\":true}'::jsonb WHERE id = 1");
+    await selectMembership(primary, "admin");
+    assert.equal((await publish(2, {...settings,companyName:"Next Synthetic Entity"})).version, 3);
+    const retained = (await db.query("SELECT metadata FROM documents WHERE id = 1")).rows[0].metadata.draftSnapshot;
+    assert.equal(retained.brandingVersion, 2);
+    assert.equal((await register(3, primary)).brandingVersion,3);
+
     const audit = await db.query("SELECT detail FROM audit_events ORDER BY (detail->>'version')::int");
-    assert.deepEqual(audit.rows.map(row => row.detail.version), [1, 2]);
+    assert.deepEqual(audit.rows.map(row => row.detail.version), [1, 2, 3]);
   } finally {
     await db.close();
   }
