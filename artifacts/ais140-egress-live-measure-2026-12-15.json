@@ -1,0 +1,23 @@
+{
+  "measuredAt": "2026-12-15",
+  "environment": "localhost portal authenticated to Shared TEST project nbmsfpdwpbfawxnfcdlo; localhost root page",
+  "method": "Chrome DevTools Protocol Network.loadingFinished encodedDataLength for browser-to-localhost TanStack Start server-function responses",
+  "startupWindowSeconds": 25,
+  "startupServerFunctionRequests": 7,
+  "startupEncodedBytes": 11439819,
+  "startupResponses": [
+    {"function":"getTestMembership","status":200,"encodedBytes":742},
+    {"function":"getOrganizationConfiguration","status":200,"encodedBytes":8247},
+    {"function":"getSharedTestWorkspace","status":200,"encodedBytes":6627859},
+    {"function":"getSharedDepartmentRoleConfiguration","status":200,"encodedBytes":9554},
+    {"function":"getLifecycleWorkspace","status":200,"encodedBytes":276860},
+    {"function":"getProjectInputs","status":200,"encodedBytes":516474},
+    {"function":"getCoordination","status":200,"encodedBytes":4000083}
+  ],
+  "idleWindowSeconds": 31,
+  "idleServerFunctionRequests": 0,
+  "idleEncodedBytes": 0,
+  "interpretation": "No duplicate or polling server-function calls occurred in the observed idle window after the authenticated root page loaded. Startup still returns large workspace and coordination payloads. These browser-to-localhost byte counts are not the Supabase organization billed-egress counter.",
+  "relatedScreenshot": "ais140-egress-measure-current.png"
+}
+
