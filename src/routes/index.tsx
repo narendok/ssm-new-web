@@ -1613,7 +1613,7 @@ function defaultTemplateSettings(): TemplateSettings {
     confidentialityNotice:
       "Fictional TEST content for internal workflow validation. No customer or production information is represented.",
     complianceFooter:
-      "Fictional browser-local TEST draft. Verify company details, standards, approval, release, and customer acceptance before any real use.",
+      "Synthetic TEST draft for internal workflow validation only. Not approved for product release, certification, or customer use.",
   };
 }
 
