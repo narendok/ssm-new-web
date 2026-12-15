@@ -7,6 +7,39 @@ function safeText(value: unknown) {
   return typeof value === "string" ? value.trim() : "";
 }
 
+function architectureRawLabel(parameter: InputSheet["custom_parameters"][number]) {
+  return safeText(parameter.label)
+    .replace(new RegExp(`^${parameter.id}\\s*[·:–-]\\s*`, "i"), "")
+    .replace(/^[A-Z][A-Z0-9]{1,}-\d+\s*[·:–-]\s*/i, "");
+}
+
+function architectureRequirementId(parameter: InputSheet["custom_parameters"][number]) {
+  // Catalogue selections are stored under generated per-sheet UUIDs. Keep the
+  // stable master ID in the document row so Vault coverage and downstream
+  // traceability count the same frozen requirement the reviewer selected.
+  return safeText(parameter.id).match(/^INT-\d{4}$/i)?.[0]
+    ?? safeText(parameter.label).match(/(?:^| · )(INT-\d{4})(?= · |$)/i)?.[1]
+    ?? safeText(parameter.id);
+}
+
+function architectureRequirementLabel(parameter: InputSheet["custom_parameters"][number]) {
+  const raw = architectureRawLabel(parameter);
+  const name = raw
+    .replace(/[?？]+$/, "")
+    .replace(/^(?:what\s+(?:is|are)|is|are|does|do)\s+/i, "")
+    .replace(/\s+required$/i, "")
+    .replace(/^(?:the|a|an)\s+/i, "")
+    .trim()
+    .replace(/\b(gnss|rfid|ais[- ]?140|tcu|vcu|ecu|can|obd|rpm)\b/gi, term => ({ gnss: "GNSS", rfid: "RFID", ais140: "AIS140", "ais-140": "AIS-140", "ais 140": "AIS 140", tcu: "TCU", vcu: "VCU", ecu: "ECU", can: "CAN", obd: "OBD", rpm: "RPM" }[term.toLowerCase()] ?? term))
+    .replace(/^./, first => first.toUpperCase());
+  return name || safeText(parameter.label) || parameter.id;
+}
+
+function isRequiredQuestion(parameter: InputSheet["custom_parameters"][number]) {
+  const raw = architectureRawLabel(parameter);
+  return /^is\s+.+\s+required$/i.test(raw.replace(/[?？]+$/, "").trim());
+}
+
 function frozenBaselineFollowUp(value: string) {
   return value
     .replace(/\bpending criteria review\b/gi, "require documented acceptance criteria")
@@ -40,7 +73,8 @@ export function buildSystemArchitectureDraft(sheet: InputSheet | undefined): Sys
   const approved: string[][] = [];
   const excluded: string[][] = [];
   for (const parameter of sheet.custom_parameters) {
-    const label = safeText(parameter.label) || parameter.id;
+    const label = `${architectureRequirementId(parameter)} · ${architectureRequirementLabel(parameter)}`;
+    const displayName = architectureRequirementLabel(parameter);
     const value = sheet.parameter_values[parameter.id];
     if (!value) continue;
     const source = frozenBaselineFollowUp(safeText(value.source) || safeText(sheet.source_record?.reference) || "Source citation not recorded");
@@ -50,8 +84,13 @@ export function buildSystemArchitectureDraft(sheet: InputSheet | undefined): Sys
       approved.push([
         label,
         finalValue
-          ? `The approved Rev ${sheet.revision} design basis records ${label.toLowerCase()} as ${finalValue}.${note ? ` Source note: ${note}.` : ""}`
-          : `The approved Rev ${sheet.revision} sheet marks ${label.toLowerCase()} applicable, but no final value is recorded. This is an open design input, not a pending requirements approval.`,
+          ? (isRequiredQuestion(parameter) && /^(?:yes|true)$/i.test(finalValue)
+              ? `${displayName} is required in this sample.`
+              : isRequiredQuestion(parameter) && /^(?:no|false)$/i.test(finalValue)
+                ? `${displayName} is not required in this sample.`
+                : `${displayName} is ${finalValue}.`)
+            + (note ? ` Source note: ${note}.` : "")
+          : `The approved Rev ${sheet.revision} baseline includes ${displayName.toLowerCase()}, but no final value is recorded. This is an open design input, not a pending requirements approval.`,
         source,
       ]);
     } else {
@@ -59,8 +98,8 @@ export function buildSystemArchitectureDraft(sheet: InputSheet | undefined): Sys
       excluded.push([
         label,
         reason
-          ? `The approved Rev ${sheet.revision} baseline excludes ${label.toLowerCase()}: ${reason}.`
-          : `The approved Rev ${sheet.revision} baseline marks ${label.toLowerCase()} not applicable; the exclusion rationale needs review before architecture freeze.`,
+          ? `The approved Rev ${sheet.revision} baseline excludes ${displayName.toLowerCase()}: ${reason}.`
+          : `The approved Rev ${sheet.revision} baseline marks ${displayName.toLowerCase()} not applicable; the exclusion rationale needs review before architecture freeze.`,
         source,
       ]);
     }

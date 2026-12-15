@@ -353,3 +353,10 @@ The current Shared TEST workspace snapshot contains one linked generated AIS140 
 - Updated `mappedLockedRequirementCount` to recognize the catalogue ID in that custom-field label while continuing to count only populated, selected rows from the exact approved baseline. Added a regression assertion for the UUID-prefixed label and for drafts without an approved baseline.
 - After reload, the live preview reports `3 Master IDs mapped to this draft`, `Frozen / Approved · Rev 1 · version 129`, and explicitly says requirements approval is not pending. The four rows include three catalogue IDs and one custom Amendment 3 RFID requirement. The draft remains `Draft / unissued`; document technical review and release authorization remain `Not recorded`.
 - Verification: `tests/document-draft.test.cjs` passed 64/64 and `npm run build` succeeded. The in-app browser live preview screenshot was shown. No Shared TEST records or lifecycle approvals were changed.
+
+## Frozen-baseline catalogue mapping correction — 16 Dec 2026
+
+- Refreshed localhost Shared TEST as EHW Lead Avery Vale and reopened the AIS140 Amendment 3 project-linked System Architecture draft preview. Before correction, the frozen design-basis rows used internal generated parameter IDs, so the preview incorrectly reported `0 Master IDs mapped` while the project shortlist held three selected catalogue requirements.
+- The architecture builder now preserves the stable `INT-####` catalogue ID from each selected parameter label when the sheet stores the row under a generated UUID. The wording continues to state that the requirement baseline is approved/frozen; outstanding items are document details/evidence and technical design inputs, not pending requirement review.
+- After reload, the live preview reported 4 frozen requirement rows, 3 Master IDs mapped, 15 document details/evidence to complete, and baseline approved/frozen in Rev 1. No TEST draft or source records were saved or changed during this check.
+- Verification: system architecture and document-draft suites passed 68/68; `npm run build` succeeded. Existing deprecated TanStack input-validator and large-chunk notices remain.
