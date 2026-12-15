@@ -92,22 +92,26 @@ export function DocumentStandardViewer({
       "---",
       "",
       `### Scope & Source Baseline: ${source?.reference || "None"}`,
+      ...(baselineLabel ? [`**Approved requirements baseline:** ${baselineLabel}`] : []),
       source?.notes ? `> Notes: ${source.notes}\n` : "",
+      ...(summary ? ["", `### ${summary.title}`, ...summary.lines, ""] : []),
       ...draft.sections.map((sec, idx) =>
         [
           `### ${idx + 1}.0 ${sec.title}`,
           "| Field | Available Information | Source Reference |",
           "| :--- | :--- | :--- |",
-          ...sec.rows.map((row) => `| ${row[0] ?? ""} | ${row[1] ?? ""} | ${row[2] ?? ""} |`),
+          ...sec.rows.map((row) => `| ${cell(fieldLabel(row[0]))} | ${cell(row[1])} | ${cell(row[2])} |`),
           "",
         ].join("\n")
       ),
-      "### Review & Sign-off Ledger",
+      ...(draft.missingFields.length ? ["### Open document inputs & evidence", ...(baselineLabel ? ["These items concern document completeness and technical review; the requirements baseline above is already frozen."] : []), ...draft.missingFields.flatMap(field => { const label = documentOpenItemLabel(draft.type, field, draft.snapshot.requirementBaseline); return label ? [`- ${cell(label)}`] : []; }), ""] : []),
+      "### Document Review & Release (separate from requirements approval)",
+      ...(baselineLabel ? ["The linked requirements baseline is already approved; the statuses below apply only to this document."] : []),
       `| Role | Name | Status | Date |`,
       `| :--- | :--- | :--- | :--- |`,
-      `| Prepared By | ${document.preparedBy?.name || "Author"} | ${document.preparedBy?.status || "Draft"} | ${document.preparedBy?.date || formattedDate} |`,
-      `| Reviewed By | ${document.reviewedBy?.name || "Department HOD"} | ${document.reviewedBy?.status || "Pending"} | ${document.reviewedBy?.date || "—"} |`,
-      `| Approved By | ${document.approvedBy?.name || "Lead Authority / Admin"} | ${document.approvedBy?.status || "Pending"} | ${document.approvedBy?.date || "—"} |`,
+      `| Prepared By | ${document.preparedBy?.name || "Not recorded"} | ${documentSignoffStatus(document.preparedBy, "Draft · not submitted")} | ${document.preparedBy?.date || "—"} |`,
+      `| Reviewed By | ${document.reviewedBy?.name || "Not recorded"} | ${documentSignoffStatus(document.reviewedBy, "Not recorded — document technical review not submitted")} | ${document.reviewedBy?.date || "—"} |`,
+      `| Approved By | ${document.approvedBy?.name || "Not recorded"} | ${documentSignoffStatus(document.approvedBy, "Not recorded — document release authorization not submitted")} | ${document.approvedBy?.date || "—"} |`,
       "",
       `*${settings.confidentialityNotice}*`,
     ].join("\n");
@@ -471,18 +475,18 @@ export function DocumentStandardViewer({
                               : "bg-warning/15 text-warning"
                           }`}
                         >
-                          {document.reviewedBy?.status || "Pending Technical Endorsement"}
+                          {documentSignoffStatus(document.reviewedBy, "Not recorded — document technical review not submitted")}
                         </span>
                       </td>
                       <td className="p-2.5 font-mono text-[10px] text-muted-foreground">
-                        {document.reviewedBy?.date || "Awaiting Gate"}
+                        {document.reviewedBy?.date || "Not recorded"}
                       </td>
                     </tr>
 
                     {/* Approved By */}
                     <tr className="border-t border-border">
                       <td className="p-2.5 font-semibold text-foreground">3. Lead Authority / Executive</td>
-                      <td className="p-2.5 text-foreground">{document.approvedBy?.name || "Lead Authority"}</td>
+                      <td className="p-2.5 text-foreground">{document.approvedBy?.name || "Not recorded"}</td>
                       <td className="p-2.5">
                         <span
                           className={`rounded px-2 py-0.5 text-[10px] font-bold ${
@@ -491,20 +495,28 @@ export function DocumentStandardViewer({
                               : "bg-warning/15 text-warning"
                           }`}
                         >
-                          {document.approvedBy?.status || "Pending Release Authorization"}
+                          {documentSignoffStatus(document.approvedBy, "Not recorded — document release authorization not submitted")}
                         </span>
                       </td>
                       <td className="p-2.5 font-mono text-[10px] text-muted-foreground">
-                        {document.approvedBy?.date || "Awaiting Release"}
+                        {document.approvedBy?.date || "Not recorded"}
                       </td>
                     </tr>
                   </tbody>
                 </table>
               </div>
-            </section>
+            </section>}
 
             {/* Document Footer */}
             <footer className="mt-8 border-t-2 border-foreground/40 pt-4 text-center text-[9px] leading-relaxed text-muted-foreground">
+              {hardware && <div className="mb-3 grid grid-cols-3 gap-3 break-inside-avoid text-left text-xs text-foreground" aria-label="Draft sign-off">
+                {signers.map(([label, person]) => <div key={label} className="min-w-0 space-y-1 border border-border p-2">
+                  <p className="font-semibold">{label}</p>
+                  {person?.role === "Draft registrant" && <p>Registered by {person.name} · {person.date}</p>}
+                  <p className="flex items-baseline gap-1">Sign <span className="flex-1 border-b border-foreground" /></p>
+                  <p className="flex items-baseline gap-1">Date <span className="flex-1 border-b border-foreground" /></p>
+                </div>)}
+              </div>}
               <p className="font-semibold">{settings.confidentialityNotice}</p>
               <p className="mt-1">{settings.complianceFooter}</p>
               <p className="mt-2 text-steel font-mono">

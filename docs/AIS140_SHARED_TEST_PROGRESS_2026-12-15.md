@@ -282,3 +282,11 @@ The current Shared TEST workspace snapshot contains one linked generated AIS140 
 - Saved an unissued metadata-only Vault draft: `HLPL-AIS140-A3-TEST-01-EHW-DOC-D58227EBFC3E4D248BA624114C634EC7-01`. It contains four frozen requirement rows, maps three catalogue Master IDs, and identifies eight open document details/evidence. Requirements Rev 1 v129 remains approved/frozen; the preview says requirement approval is complete and not pending.
 - Opened the draft in Vault and performed a full browser reload. The EHW TEST session restored, and the same draft ID, `Draft / unissued`, `Release: Not recorded`, and approved/frozen Rev 1 baseline were still visible.
 - No original file, approval, release, or lifecycle progression was recorded. The PRS draft is a portal preview/index linked to the project, not a claim that a physical product design or certification is complete.
+
+## Frozen-baseline draft status wording and localhost reload — 16 Dec 2026
+
+- Reopened localhost `http://127.0.0.1:5199/` in the in-app browser, confirmed the existing TEST admin session restored after reload, and opened the AIS140 Product Requirements draft preview.
+- Preview confirms the linked Rev 1 v129 requirements baseline is `Frozen / Approved` and explicitly says requirements approval is complete and not pending. The remaining items are document inputs/evidence and the document's own review/release record.
+- Replaced the document-signoff fallback wording `Awaiting …` with `Not recorded — document … not submitted` in the portal preview, copied Markdown and Word draft generator. Updated the regression expectations. This keeps document control status distinct from requirement approval without claiming the unissued draft is reviewed or released.
+- Focused AIS140 and Vault regression suite passed 81/81. The live TEST preview showed the revised document-review status and retained `Draft / unissued`, `Release: Not recorded`, and `Requirements baseline: Approved / frozen · Rev 1` after reload.
+- No Shared TEST requirement, review, lifecycle gate, or release state was modified. The full AIS140 lifecycle remains in progress; this is a status-language refinement only.

@@ -35,3 +35,31 @@ test('shared Vault auto-draft retains the exact locked requirements revision and
   assert.deepEqual(parseVaultDraftSnapshot(bomSnapshot).bomSource,bomSnapshot.bomSource);
   assert.equal(parseVaultDraftSnapshot({...bomSnapshot,bomSource:{...bomSnapshot.bomSource,recordId:'another-record'}}),undefined);
 });
+test('Vault preview treats intake status notes as historical once the linked baseline is frozen',()=>{
+  const source='Requirements Rev 1 v129 · Owner SAL · Shared TEST enquiry scope · provisional intake · controlled Amendment 3 source and applicability pending · Separate reviewed test criteria required · Confirm precise applicability and criteria with QA. · Release review pending';
+  const snapshot={templateType:'HSI',templateVersion:'v1',sourceRecordId:null,projectRecordId:'project-1',releaseStatus:'Unissued',completionPercentage:6,missingFields:['mcuPartNumber'],
+    sections:[{title:'Locked Customer Requirements',rows:[['AIS140-A3-TRAILER-ID','Synthetic TEST scope',source]]}],
+    requirementBaseline:{sheetId:'sheet-1',sourceRecordId:'enquiry-1',projectRecordId:'project-1',revision:1,version:129,scope:'Client'}};
+  const parsed=parseVaultDraftSnapshot(snapshot);
+  assert.ok(parsed);
+  assert.match(parsed.sections[0].rows[0][2],/applicability finalized in approved Rev 1 v129/);
+  assert.match(parsed.sections[0].rows[0][2],/Applicability is frozen in approved Rev 1 v129; confirm test acceptance criteria with QA/);
+  assert.match(parsed.sections[0].rows[0][2],/Test acceptance criteria remain a document-level follow-up/);
+  assert.match(parsed.sections[0].rows[0][2],/document input open/i);
+  assert.doesNotMatch(parsed.sections[0].rows[0][2],/provisional intake|applicability pending|confirm precise applicability|release review pending/i);
+  assert.equal(snapshot.sections[0].rows[0][2],source,'the persisted source snapshot is not mutated');
+  assert.deepEqual(parsed.missingFields,['mcuPartNumber'],'open document inputs remain visible');
+});
+test('saved frozen requirement values call technical reviews open follow-ups, not pending requirements',()=>{
+  const snapshot={templateType:'ARCH',templateVersion:'v1',sourceRecordId:null,projectRecordId:'project-1',releaseStatus:'Unissued',completionPercentage:10,missingFields:[],
+    sections:[{title:'Locked requirement design basis',rows:[
+      ['INT-0022 · GNSS','GNSS output format and acceptance limits pending Firmware and QA review.','Locked Rev 1'],
+      ['Document review','Not recorded — document technical review not submitted','Not recorded — document release sign-off not submitted'],
+    ]}],
+    requirementBaseline:{sheetId:'sheet-1',sourceRecordId:'enquiry-1',projectRecordId:'project-1',revision:1,version:129,scope:'Client'}};
+  const parsed=parseVaultDraftSnapshot(snapshot);
+  assert.match(parsed.sections[0].rows[0][1],/acceptance limits remain open for Firmware and QA technical review/i);
+  assert.doesNotMatch(parsed.sections[0].rows[0][1],/pending/i);
+  assert.equal(parsed.sections[0].rows[1][1],'Not recorded — document technical review not submitted');
+  assert.equal(parsed.sections[0].rows[1][2],'Not recorded — document release sign-off not submitted');
+});
