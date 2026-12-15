@@ -5,7 +5,7 @@ export type DraftSource = {
   attachments?: AttachmentMeta[] | undefined;
 };
 
-const wordDraftTypes = new Set(["SOR", "REVIEW", "QUO", "PRS", "EHW-PRS", "SOP", "WI", "BRINGUP-SOP", "BRINGUP", "HSI", "EOL", "CAL", "GRN", "EWAY", "AUDIT", "RISK"]);
+const wordDraftTypes = new Set(["SOR", "REVIEW", "QUO", "PRS", "EHW-PRS", "HW-FEAS", "SOP", "WI", "BRINGUP-SOP", "BRINGUP", "HSI", "ARCH", "STATION-WIRING", "UNIT-EVIDENCE", "EOL", "EOL-SOP", "CAL", "GRN", "EWAY", "AUDIT", "RISK", "TECH-CRS", "TECH-CLR", "TECH-PRS", "TECH-TRG", "DVP-PLAN", "PROJECT-AUDIT", "PROJECT-DEPENDENCIES", "PROJECT-SCHEDULE", "PROJECT-ASSET-COST", "PROJECT-BUDGET-VARIANCE"]);
 
 export function supportsDraftDocx(type: string | undefined) {
   return !!type && wordDraftTypes.has(type);
@@ -37,6 +37,7 @@ export type PersistedDocumentDraftSnapshot = {
   completionPercentage: number;
   missingFields: string[];
   sections: { title: string; rows: string[][] }[];
+  priorDraft?: { documentId: string; reference: string };
   requirementBaseline?: {
     sheetId: string;
     sourceRecordId: string;
@@ -57,17 +58,34 @@ export type PersistedDocumentDraftSnapshot = {
 
 export const CATALOGUE_FAMILY_MAP: Record<string, string> = {
   ENQ: "D03", SOR: "D04", REVIEW: "D05", QUO: "D06", NDA: "D07",
-  "EHW-PRS": "D08", "FW-FRS": "D08", "SW-SRS": "D08", "MECH-MRS": "D08",
+  "EHW-PRS": "D08", "HW-FEAS": "D08", "FW-FRS": "D08", "SW-SRS": "D08", "MECH-MRS": "D08",
   "PUR-SRS": "D08", "QA-QRS": "D08", "EMF-MPR": "D08", "MMF-MPR": "D08",
   "FIN-CFS": "D08", "SIT-SRS": "D08", "HROPS-CRS": "D08", PRS: "D08",
   BOM: "D11", DFMEA: "D12", DVP: "D13", ECR: "D14", ECO: "D14",
   PPAP: "D19", PSW: "D19", PFMEA: "D22", CP: "D22",
   PDI: "D23", "8D": "D25", NCR: "D25", INV: "D26", SKILL: "D27",
-  SOP: "D01", WI: "D01", "BRINGUP-SOP": "D01", BRINGUP: "D13", HSI: "D09",
-  EOL: "D23", CAL: "D31", GRN: "D01", EWAY: "D01", AUDIT: "D32", RISK: "D30",
+  SOP: "D01", WI: "D01", "BRINGUP-SOP": "D01", BRINGUP: "D13", HSI: "D09", ARCH: "D09",
+  "EOL-SOP": "D01", EOL: "D23", CAL: "D31", GRN: "D01", EWAY: "D01", AUDIT: "D32", RISK: "D30",
+  "BRINGUP-MATRIX": "D13", "STATION-WIRING": "D09", "UNIT-EVIDENCE": "D25",
 };
 
 export const DOCUMENT_FORMATS: Record<string, Section[]> = {
+  "PROJECT-AUDIT": [],
+  "PROJECT-DEPENDENCIES": [],
+  "PROJECT-SCHEDULE": [],
+  "PROJECT-ASSET-COST": [],
+  "PROJECT-BUDGET-VARIANCE": [],
+  "TECH-CRS": [{ title: "Customer scope and exclusions", fields: ["scope", "assumptions", "exclusions"] }],
+  "TECH-CLR": [],
+  "TECH-PRS": [{ title: "Product scope and verification", fields: ["scope", "useCases", "verificationMethod"] }],
+  "TECH-TRG": [{ title: "Functional targets and variants", fields: ["operatingModes", "variantDeltas", "verificationLinks"] }],
+  ARCH: [
+    { title: "System context and boundaries", fields: ["scope", "architecture", "interfaces"] },
+    { title: "Hardware layers and power tree", fields: ["hardwareRevision", "powerArchitecture", "voltage", "harnessRevision"] },
+    { title: "Communications and positioning", fields: ["firmwareRevision", "gnss", "cellular", "protocol"] },
+    { title: "Fault behavior and verification", fields: ["faultBehavior", "verificationMethod", "reviewEvidence"] },
+  ],
+  "DVP-PLAN": [{ title: "Verification planning", fields: ["testMethod", "samplePlan", "equipmentPlan", "plannedCriteria"] }],
   SOP: [
     { title: "Procedure scope and responsibility", fields: ["purpose", "scope", "owner", "responsibilities", "applicableReferences"] },
     { title: "Controlled procedure", fields: ["prerequisites", "safetyControls", "procedureSteps", "acceptanceCriteria", "requiredRecords", "reviewEvidence"] },
@@ -84,9 +102,35 @@ export const DOCUMENT_FORMATS: Record<string, Section[]> = {
     { title: "Bring-up configuration", fields: ["boardRevision", "serialNumber", "procedureReference", "operator", "testDate", "equipmentCalibration"] },
     { title: "Recorded observations and disposition", fields: ["prePowerObservations", "supplySettings", "measuredRails", "measuredCurrent", "clockObservations", "anomalies", "testEvidence", "disposition", "reviewEvidence"] },
   ],
+  "BRINGUP-MATRIX": [
+    { title: "Procedure", fields: ["procedureReference", "operatorSequence", "prePowerChecks", "stopConditions", "safeShutdown", "jumperRestoration"] },
+    { title: "EOL Setup", fields: ["stationRevision", "instrumentList", "calibrationEvidence", "stationQualification", "eolSetup", "benchSupplyRating", "currentLimitSetting", "esdControls", "nominalSupplyVoltage", "minimumOperatingVoltage", "maximumOperatingVoltage"] },
+    { title: "Test Parameters", fields: ["testLimits", "measurementMethod", "acceptanceCriteria"] },
+    { title: "Jig Connection Map", fields: ["pinMap", "fixtureWiring", "loadMap", "digitalInputSignals", "harnessCircuitMap", "harnessWireSpecification", "signalDirections", "ncDnpCircuits"] },
+    { title: "Firmware and Jig Handoff", fields: ["firmwareRevision", "firmwareBuildDate", "firmwareOriginal", "firmwareChecksum", "supportedPcbRevision", "jigRevision", "programmingInstructions", "commandProtocol", "testModeEntry", "testModeExit", "expectedResponses", "serialLoggingContract", "watchdogWindow", "watchdogServiceInterval", "handoffOwner"] },
+  ],
+  "STATION-WIRING": [
+    { title: "Station and fixture interconnect", fields: ["stationRevision", "jigRevision", "fixtureWiring", "pinMap", "pogoPinMap", "harnessCircuitMap", "harnessWireSpecification", "signalDirections", "ncDnpCircuits", "relayMatrix", "loadMap", "partsList", "approvedSubstitutions"] },
+    { title: "Instrumentation and protection", fields: ["instrumentList", "calibrationEvidence", "stationQualification", "benchSupplyRating", "currentLimitSetting", "protectionLimits", "emergencyStop", "reversePolarityProtection", "currentFoldback", "safeShutdown", "nominalSupplyVoltage", "minimumOperatingVoltage", "maximumOperatingVoltage"] },
+  ],
+  "UNIT-EVIDENCE": [
+    { title: "Unit test record", fields: ["serialNumber", "pcbSerialNumber", "operator", "testDate", "testRunReference", "recordedResults", "testEvidence", "rawTestLogs", "waveformEvidence"] },
+    { title: "NCR and retest", fields: ["originalFailedRun", "ncrReference", "rootCause", "retestRun", "reviewEvidence"] },
+    { title: "Dispatch sign-off", fields: ["shippingConfiguration", "overrideRemovalEvidence", "disposition", "dispatchReference", "approvalEvidence"] },
+    { title: "Review preparation", fields: ["unitEvidenceReviewNotes"] },
+  ],
   HSI: [
-    { title: "Interface baseline", fields: ["hardwareRevision", "firmwareRevision", "interfaceOwners", "pinMap", "signalLevels", "powerDomains"] },
-    { title: "Protocol and verification", fields: ["protocolDefinitions", "timingConstraints", "startupSequence", "faultHandling", "acceptanceCriteria", "verificationLinks", "changeImpact"] },
+    { title: "Microcontroller and storage", fields: ["mcuPartNumber", "mcuPackage", "mcuCoreSupply", "mcuOperatingClock", "externalMemoryConfiguration", "removableStorageInterface"] },
+    { title: "Interface baseline", fields: ["hardwareRevision", "firmwareRevision", "interfaceOwners", "pinMap", "signalLevels", "powerDomains", "nominalSupplyVoltage", "minimumOperatingVoltage", "maximumOperatingVoltage", "batteryNominalVoltage", "requiredBackupDuration", "digitalInputCount", "digitalInputSignals", "analogInputCount", "pulseInputCount", "outputCount"] },
+    { title: "Power sequencing and current budgets", fields: ["railEnablePins", "powerGoodTiming", "startupSequence", "resetReleaseTiming", "watchdogWindow", "watchdogServiceInterval", "shutdownSequence", "activeCurrentBudget", "standbyCurrentBudget", "sleepCurrentBudget", "deepSleepCurrentBudget", "wakeSources", "maximumWakeLatency"] },
+    { title: "Protocol and verification", fields: ["protocolDefinitions", "timingConstraints", "programmingDebugConstraints", "faultHandling", "acceptanceCriteria", "verificationLinks", "changeImpact"] },
+  ],
+  "EOL-SOP": [
+    { title: "Scope and applicable revisions", fields: ["scope", "hardwareRevision", "firmwareRevision", "stationRevision", "procedureReference"] },
+    { title: "Station readiness and routine checks", fields: ["instrumentList", "calibrationEvidence", "interlocks", "routineChecks"] },
+    { title: "Functional test sequence and acceptance criteria", fields: ["testSequence", "testLimits", "acceptanceCriteria"] },
+    { title: "Failure, retest and escalation", fields: ["firstFailureReaction", "retestProcedure", "retestFailureReaction", "repeatedFailureEscalation"] },
+    { title: "Traceability and records to retain", fields: ["unitIdentification", "evidenceRetention", "reviewEvidence"] },
   ],
   EOL: [
     { title: "Production test configuration", fields: ["batch", "serialRange", "hardwareRevision", "firmwareRevision", "testRig", "procedureReference", "calibrationEvidence"] },
@@ -142,6 +186,11 @@ export const DOCUMENT_FORMATS: Record<string, Section[]> = {
   "EHW-PRS": [
     { title: "Hardware requirements baseline", fields: ["scope", "voltage", "mcuTarget", "powerArchitecture", "inputVoltageRange", "currentConsumption"] },
     { title: "Interfaces & environmental limits", fields: ["canInterfaces", "linInterfaces", "analogInputs", "digitalOutputs", "operatingTemperature", "ipRating", "complianceStandards"] },
+  ],
+  "HW-FEAS": [
+    { title: "Assessment boundary and frozen inputs", fields: ["assessmentObjective", "hardwareVariant", "requirementBaseline", "controlledSourceRevisions"] },
+    { title: "Technical, reuse and sourcing feasibility", fields: ["reuseAssessment", "componentAvailability", "obsolescenceAndSupplyRisks", "interfaceRisks", "verificationPlan"] },
+    { title: "Preliminary costing and disposition", fields: ["bomCostEstimate", "costBasisAndCurrency", "scheduleRisks", "feasibilityRecommendation", "openOwnerActions", "reviewEvidence"] },
   ],
   "FW-FRS": [
     { title: "Microcontroller & RTOS architecture", fields: ["targetMcu", "coreClock", "flashPartitioning", "ramAllocation", "rtosKernel", "halDrivers"] },
@@ -253,13 +302,24 @@ export const CLIENT_DELIVERABLE_TYPES = new Set(["QUO", "NDA", "PDI", "PSW", "IN
 
 /** Explicit aliases are compatibility inputs; arbitrary substrings never select a template. */
 export const DOCUMENT_TEMPLATE_VERSION = "2026-11-15.1";
+const revisedHardwareTemplates = new Set(["HSI", "BRINGUP-MATRIX", "STATION-WIRING", "UNIT-EVIDENCE"]);
+
+function documentTemplateVersion(type: string | undefined) {
+  if (type === "ARCH") return "2026-12-16.1";
+  if (type === "HW-FEAS") return "2026-12-15.1";
+  if (type === "HSI") return "2026-12-13.4";
+  if (type === "BRINGUP-MATRIX") return "2026-12-13.7";
+  if (type === "STATION-WIRING") return "2026-12-13.4";
+  if (type === "UNIT-EVIDENCE") return "2026-12-13.7";
+  return type && revisedHardwareTemplates.has(type) ? "2026-12-11.6" : DOCUMENT_TEMPLATE_VERSION;
+}
 
 export const DOCUMENT_TEMPLATE_REGISTRY = Object.fromEntries(
   Object.keys(DOCUMENT_FORMATS).map((type) => [
     type,
     {
       type,
-      version: DOCUMENT_TEMPLATE_VERSION,
+      version: documentTemplateVersion(type),
       classification: CLIENT_DELIVERABLE_TYPES.has(type) ? "Client deliverable" : "Internal engineering document",
       releaseStatus: "Unissued",
       reviewRequired: true,
@@ -275,6 +335,8 @@ export function draftType(title: string, id: string, explicitType?: string): str
   }
 
   const value = `${title} ${id}`.toUpperCase();
+  if (value.includes("HW-FEAS") || /HARDWARE.*FEASIBILITY/.test(value)) return "HW-FEAS";
+  if (/\b(?:EOL|END[ -]OF[ -]LINE)\b.*\bFUNCTIONAL[ -]TEST(?:ING)?\b.*\bSOP\b/.test(value)) return "EOL-SOP";
   const tokens = value.split(/[^A-Z0-9]+/).filter(Boolean);
 
   // Exact token match (e.g. BOM, SOR, QUO, INV, SKILL, DVP, CP, PDI)
@@ -336,6 +398,7 @@ export function buildDocumentDraft(
   explicitType?: string
 ) {
   const type = draftType(title, id, explicitType);
+  const templateVersion = documentTemplateVersion(type);
   const sections = type ? DOCUMENT_FORMATS[type] : undefined;
   const isClient = type ? CLIENT_DELIVERABLE_TYPES.has(type) : false;
   const catalogueFamilyId = type ? (CATALOGUE_FAMILY_MAP[type] ?? null) : null;
@@ -352,7 +415,7 @@ export function buildDocumentDraft(
 
   return {
     type,
-    templateVersion: DOCUMENT_TEMPLATE_VERSION,
+    templateVersion,
     catalogueFamilyId,
     isClientDeliverable: isClient,
     completionPercentage,
@@ -360,7 +423,7 @@ export function buildDocumentDraft(
     attachments: source?.attachments ?? [],
     snapshot: {
       templateType: type ?? null,
-      templateVersion: DOCUMENT_TEMPLATE_VERSION,
+      templateVersion,
       catalogueFamilyId,
       source: source ? { ...source, fields: { ...source.fields }, attachments: source.attachments ? [...source.attachments] : [] } : null,
       project: project ? { ...project, fields: { ...project.fields } } : null,
@@ -406,7 +469,7 @@ export function restoreDocumentDraftSnapshot(snapshot: PersistedDocumentDraftSna
   if (!type || !snapshot.templateVersion || snapshot.releaseStatus !== "Unissued" || !Array.isArray(snapshot.sections)) return undefined;
   const sections = snapshot.sections.filter(section =>
     typeof section.title === "string" && Array.isArray(section.rows) && section.rows.every(row => Array.isArray(row) && row.length >= 2 && row.every(value => typeof value === "string"))
-  ).map(section => ({ title: section.title, rows: section.rows.map(row => [row[0] ?? "", row[1] ?? "", row[2] ?? ""]) }));
+  ).map(section => ({ title: section.title, rows: section.rows.map(row => [row[0] ?? "", row[1] ?? "", row[2] ?? "", ...row.slice(3)]) }));
   if (sections.length !== snapshot.sections.length) return undefined;
   if (snapshot.documentBody?.trim()) sections.push({ title: "Saved auto-draft content", rows: [["Draft body", snapshot.documentBody, "Saved unissued template content"]] });
   const isClientDeliverable = CLIENT_DELIVERABLE_TYPES.has(type);
@@ -437,6 +500,7 @@ export function restoreDocumentDraftSnapshot(snapshot: PersistedDocumentDraftSna
       classification: snapshot.classification || (isClientDeliverable ? "Client deliverable — release and access require explicit authorization" : "Internal engineering document — internal confidential"),
       ...(snapshot.requirementBaseline ? { requirementBaseline: { ...snapshot.requirementBaseline } } : {}),
       ...(snapshot.bomSource ? { bomSource: { ...snapshot.bomSource } } : {}),
+      ...(snapshot.priorDraft ? { priorDraft: { ...snapshot.priorDraft } } : {}),
     },
     sections,
   };
