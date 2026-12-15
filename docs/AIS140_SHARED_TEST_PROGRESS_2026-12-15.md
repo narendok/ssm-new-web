@@ -360,3 +360,10 @@ The current Shared TEST workspace snapshot contains one linked generated AIS140 
 - The architecture builder now preserves the stable `INT-####` catalogue ID from each selected parameter label when the sheet stores the row under a generated UUID. The wording continues to state that the requirement baseline is approved/frozen; outstanding items are document details/evidence and technical design inputs, not pending requirement review.
 - After reload, the live preview reported 4 frozen requirement rows, 3 Master IDs mapped, 15 document details/evidence to complete, and baseline approved/frozen in Rev 1. No TEST draft or source records were saved or changed during this check.
 - Verification: system architecture and document-draft suites passed 68/68; `npm run build` succeeded. Existing deprecated TanStack input-validator and large-chunk notices remain.
+
+## AIS140 PRS requirement prose after lock — 16 Dec 2026
+
+- Reopened the AIS140 Amendment 3 Product Requirement Specification preview in localhost Shared TEST as EHW Lead Avery Vale. Before the wording correction, a frozen voltage requirement rendered as the original question followed by `12 V`, and yes/no catalogue prompts remained question-shaped in the technical prose.
+- The PRS builder now converts `What is the nominal voltage?` into `Nominal voltage: 12 V.` and an affirmative `Is GNSS/location function required?` into a direct specification sentence. It preserves the original Master ID, frozen value and source citation, and does not reinterpret missing document evidence as requirement approval.
+- After reload, the live preview showed 4 frozen rows, 3 mapped Master IDs, `Approved / frozen · Rev 1 v129`, and 8 document details/evidence to complete. The preview explicitly says requirement approval is complete and not pending; document review remains separate. No TEST document was saved during this check.
+- Verification: PRS, architecture and document-draft suites passed 70/70; `npm run build` succeeded with existing TanStack deprecation and large-chunk notices.
