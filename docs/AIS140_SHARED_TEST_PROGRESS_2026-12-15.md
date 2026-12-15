@@ -305,3 +305,8 @@ The current Shared TEST workspace snapshot contains one linked generated AIS140 
 - Draft records feasibility as not assessed, hardware variant as not selected, and BOM/NRE/unit cost as not estimated. No real cost, design compatibility, supplier availability, feasibility approval, release, or certification is claimed. Reference TCU-03 revisions are identified as candidates only.
 - Reload readback retained `Requirements baseline: Approved / frozen · Rev 1`, `Draft / unissued`, `Release: Not recorded`, and no private file. The previously saved Architecture draft also retained the same frozen baseline state after reload.
 - No lifecycle task or stage was marked complete. G0_02 still has five EHW tasks open; actual board/BOM/firmware revisions, current sourcing, cost inputs and authorized technical disposition are still missing. The lifecycle goal remains active.
+
+## G0_02 document task update — 16 Dec 2026
+
+- Because the EHW feasibility report draft was created, its linked task `Author, review, and baseline hardware feasibility technical report` was set to `In Progress` by EHW Lead Avery Vale. The task's project reference was checked against the AIS140 project ID before editing.
+- Reloaded Department Work under the same EHW TEST session and reselected AIS140; the task still showed `In Progress` and remained assigned to Avery. The other G0_02 tasks stayed To Do/Open. No task was completed, no approval was submitted, and the stage remains current.
