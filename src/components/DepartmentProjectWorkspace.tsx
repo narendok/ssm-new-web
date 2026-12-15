@@ -204,6 +204,11 @@ export function DepartmentProjectWorkspace(props: Props) {
     (project as { stage?: string } | undefined)?.stage ||
     "CM_01"
   );
+  const currentStageIsInSavedBaseline = Boolean(
+    readLifecycleBaseline(project?.fields?.["lifecycleBaseline"])?.stages.some(
+      (stage) => stage.code === currentStageCode,
+    ),
+  );
   const recordedCurrentStageCode = String(
     project?.fields?.["currentStage"] || project?.fields?.["lifecycleStage"] || project?.fields?.["stage"] ||
     (project as { stage?: string } | undefined)?.stage || ""
@@ -1191,7 +1196,7 @@ export function DepartmentProjectWorkspace(props: Props) {
                 </div>
               </div>
 
-              {props.onRequestStageReview && track && CANONICAL_STAGE_TEMPLATES.some(stage => stage.stageCode === currentStageCode) && (
+              {props.onRequestStageReview && track && (currentStageIsInSavedBaseline || CANONICAL_STAGE_TEMPLATES.some(stage => stage.stageCode === currentStageCode)) && (
                 <div className="rounded-lg border border-border p-3 space-y-2">
                   <p className="text-xs text-muted-foreground">Finish all tasks for {currentStageCode}, then submit its evidence to the existing Approvals queue. Another authorized reviewer must approve before dependent stages can start.</p>
                   <button type="button" className="text-xs font-semibold text-primary disabled:opacity-50"
@@ -1210,7 +1215,7 @@ export function DepartmentProjectWorkspace(props: Props) {
                 </div>
               )}
 
-                            {!CANONICAL_STAGE_TEMPLATES.some(stage => stage.stageCode === currentStageCode) && (
+              {!currentStageIsInSavedBaseline && !CANONICAL_STAGE_TEMPLATES.some(stage => stage.stageCode === currentStageCode) && (
                 <p role="note" className="text-xs text-muted-foreground">Legacy stage history is retained. Review and adopt a canonical lifecycle plan before using these new stage controls.</p>
               )}
               <div>
