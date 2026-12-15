@@ -290,3 +290,18 @@ The current Shared TEST workspace snapshot contains one linked generated AIS140 
 - Replaced the document-signoff fallback wording `Awaiting …` with `Not recorded — document … not submitted` in the portal preview, copied Markdown and Word draft generator. Updated the regression expectations. This keeps document control status distinct from requirement approval without claiming the unissued draft is reviewed or released.
 - Focused AIS140 and Vault regression suite passed 81/81. The live TEST preview showed the revised document-review status and retained `Draft / unissued`, `Release: Not recorded`, and `Requirements baseline: Approved / frozen · Rev 1` after reload.
 - No Shared TEST requirement, review, lifecycle gate, or release state was modified. The full AIS140 lifecycle remains in progress; this is a status-language refinement only.
+
+## EHW TEST role and G0_02 live check — 16 Dec 2026
+
+- Recovered localhost at `http://127.0.0.1:5199/`, signed in as the existing Shared TEST EHW Lead (Avery Vale), and reloaded. The EHW session restored and the selected AIS140 project remained `HLPL-AIS140-A3-TEST-01`.
+- Project Analysis and the Department Work stage popup agree on current stage `G0_02 · Hardware Technical Feasibility & Preliminary Costing`. The project view records 2/95 applicable stages (2%). EHW has five saved tasks, all `Open`, assigned to Avery Vale; due dates are blank. The stage has zero linked deliverables. `G0_03` is Ready next, not started.
+- The project document list contains two unissued drafts (Technical Product Requirement Specification and Hardware–Software Interface); both show `No original uploaded`, `Draft`, and no revision recorded. The EHW approvals panel has zero pending approvals in its current scope. Requirements baseline remains separately frozen/approved at Rev 1; no requirements review is pending.
+- No tasks, approvals, stage state, or document release were changed during this check. Do not mark G0_02 or Gate 0 complete: the saved hardware task list still lacks project-specific selected board/BOM/firmware revisions, current sourcing evidence, and a reviewed feasibility disposition. The AIS140 reference inventory documents these evidence gaps and source-file defects.
+
+## AIS140 EHW feasibility draft — 16 Dec 2026
+
+- In localhost Shared TEST (`127.0.0.1:5199`), the existing EHW Lead session restored after a full page reload. The selected project is `HLPL-AIS140-A3-TEST-01`.
+- Previewed and saved an EHW Hardware Feasibility & Preliminary Costing metadata-only draft: `HLPL-AIS140-A3-TEST-01-EHW-DOC-B70C86F4DB924C1BA1BC67ECE4EC5488-01`. Preview showed 4 frozen requirement rows and 3 mapped Master IDs, with 8 document details/evidence items open. It explicitly states requirements approval is complete and not pending; these remaining items apply only to document details/evidence.
+- Draft records feasibility as not assessed, hardware variant as not selected, and BOM/NRE/unit cost as not estimated. No real cost, design compatibility, supplier availability, feasibility approval, release, or certification is claimed. Reference TCU-03 revisions are identified as candidates only.
+- Reload readback retained `Requirements baseline: Approved / frozen · Rev 1`, `Draft / unissued`, `Release: Not recorded`, and no private file. The previously saved Architecture draft also retained the same frozen baseline state after reload.
+- No lifecycle task or stage was marked complete. G0_02 still has five EHW tasks open; actual board/BOM/firmware revisions, current sourcing, cost inputs and authorized technical disposition are still missing. The lifecycle goal remains active.
