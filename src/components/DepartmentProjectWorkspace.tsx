@@ -10,6 +10,7 @@ import { SalesEnquiriesAndOpportunities, defaultCustomers, defaultEnquiriesOppor
 import { Sparkles } from "lucide-react";
 import { matchesWorkspaceDocument } from "@/lib/sidebar-selection";
 import { getSharedTestWorkspace } from "@/lib/shared-test.functions";
+import { getSharedStageDraftDocuments } from "@/lib/shared-stage-drafts.functions";
 import type { TestMembership } from "@/lib/test-auth.functions";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -115,6 +116,7 @@ type Props = {
 export function DepartmentProjectWorkspace(props: Props) {
   const { departmentCode, departmentName, lead, projects, projectScope } = props;
   const loadSharedWorkspace = useServerFn(getSharedTestWorkspace);
+  const loadStageDraftDocuments = useServerFn(getSharedStageDraftDocuments);
   const loadInputSheets=useServerFn(getProjectInputs);
   const inputSheets=useQuery({queryKey:['project-inputs',props.sharedTestMembership?.organizationId,props.sharedTestMembership?.membershipId],queryFn:()=>loadInputSheets(),enabled:Boolean(props.sharedTestMembership)});
   const sharedWorkspace = useQuery({
@@ -299,6 +301,17 @@ export function DepartmentProjectWorkspace(props: Props) {
   const projectScopedRecords = project ? recordsForProject(props.records, project).filter((record) => record.id !== project.id && record.status !== "Archived") : [];
   const projectTasks = projectScopedRecords.filter((record) => record.type === "Task");
   const stageWorkCode = project && stageWork?.projectId === project.id ? stageWork.code : "";
+  const stageDraftQuery = useQuery({
+    queryKey: ["shared-stage-draft-documents", props.sharedTestMembership?.organizationId, stageWork?.projectId, stageWorkCode],
+    queryFn: () => loadStageDraftDocuments({ data: {
+      organizationId: props.sharedTestMembership!.organizationId,
+      projectId: stageWork!.projectId,
+      stageCode: stageWorkCode,
+    } }),
+    enabled: Boolean(stageWork && stageWorkCode && props.sharedTestMembership),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+  });
   const stageWorkMatches = (record: TaskRecord) =>
     ["stageCode", "stage_code", "recordStage", "lifecycleStage", "stage"].some(
       (key) => record.fields[key]?.trim().toUpperCase() === stageWorkCode.toUpperCase(),
@@ -359,6 +372,9 @@ export function DepartmentProjectWorkspace(props: Props) {
   const filteredDeptRecords = deptWorkRecords.filter(recordMatchesSearch);
   const stageWorkTasks = stageWorkCode ? projectTasks.filter(stageWorkMatches) : [];
   const stageWorkDeliverables = stageWorkCode ? deptWorkRecords.filter(stageWorkMatches) : [];
+  const stageWorkDrafts = (stageDraftQuery.data ?? []).filter(document =>
+    document.project_id === project?.id && document.project_stage?.toUpperCase() === stageWorkCode.toUpperCase(),
+  );
   const duplicateReferenceCounts = new Map<string, number>();
   for (const record of filteredDeptRecords) {
     const reference = record.reference.trim().toUpperCase();
@@ -1079,7 +1095,7 @@ export function DepartmentProjectWorkspace(props: Props) {
             {stageTaskMessage && <p role="status" className="text-xs">{stageTaskMessage}</p>}
           </section>
           <section className="space-y-2" aria-label="Stage deliverables">
-            <h3 className="text-sm font-semibold">Deliverables ({stageWorkDeliverables.length})</h3>
+            <h3 className="text-sm font-semibold">Stage evidence ({stageWorkDeliverables.length})</h3>
             {stageWorkDeliverables.length === 0 && <p className="text-xs text-muted-foreground">No linked deliverables are visible for this stage.</p>}
             <ul className="space-y-1">
               {stageWorkDeliverables.map((record) => <li key={record.id} className="rounded-md border border-border px-2 py-1.5 text-xs">
@@ -1092,6 +1108,22 @@ export function DepartmentProjectWorkspace(props: Props) {
                   setStageWork(null);
                   props.onOpenDocument(document.id);
                 }}>Open reference file · {document.title}</Button>)}
+              </li>)}
+            </ul>
+          </section>
+          <section className="space-y-2" aria-label="Saved stage drafts">
+            <h3 className="text-sm font-semibold">Saved drafts ({stageWorkDrafts.length})</h3>
+            {stageDraftQuery.isFetching && <p className="text-xs text-muted-foreground">Loading drafts for this stage…</p>}
+            {stageDraftQuery.isError && <p role="status" className="text-xs text-destructive">Stage drafts could not be loaded. Close and reopen this popup to retry.</p>}
+            {!stageDraftQuery.isFetching && !stageDraftQuery.isError && stageWorkDrafts.length === 0 && <p className="text-xs text-muted-foreground">No saved drafts are linked to this project stage.</p>}
+            <ul className="space-y-1">
+              {stageWorkDrafts.map(document => <li key={document.id} className="flex flex-wrap items-center gap-2 rounded-md border border-border px-2 py-1.5 text-xs">
+                <span className="min-w-0 flex-1 font-medium">{document.title}</span>
+                <span className="text-muted-foreground">{document.template_type || document.document_type} · {document.release_status === "Unissued" ? "Draft / unissued" : document.release_status || "Status not recorded"}{document.baseline_revision ? ` · Requirements Rev ${document.baseline_revision} frozen` : ""}</span>
+                <Button type="button" variant="link" size="sm" onClick={() => {
+                  setStageWork(null);
+                  props.onOpenDocument(document.id);
+                }}>Open draft in Vault</Button>
               </li>)}
             </ul>
           </section>
