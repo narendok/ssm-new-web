@@ -310,3 +310,9 @@ The current Shared TEST workspace snapshot contains one linked generated AIS140 
 
 - Because the EHW feasibility report draft was created, its linked task `Author, review, and baseline hardware feasibility technical report` was set to `In Progress` by EHW Lead Avery Vale. The task's project reference was checked against the AIS140 project ID before editing.
 - Reloaded Department Work under the same EHW TEST session and reselected AIS140; the task still showed `In Progress` and remained assigned to Avery. The other G0_02 tasks stayed To Do/Open. No task was completed, no approval was submitted, and the stage remains current.
+
+## G0_02 follow-up after document work — 16 Dec 2026
+
+- Fresh Project Analysis workflow read after a full localhost reload shows two EHW tasks `In Progress`: `Author, review, and baseline hardware feasibility technical report` and `Draft preliminary hardware architecture block diagram and functional partition`. Both remain assigned to Avery Vale and belong to AIS140 project `c2d1d6ae-5452-4b46-8907-7ec6993c60c0`.
+- The other three G0_02 tasks remain `Open`; G0_02 is still current and the lifecycle remains 2/95 stages (2%). The earlier five-open-task observation is superseded by this later readback after the drafts were saved.
+- Stage exit and cross-department feasibility are not approved. The saved workflow shows four previous deliverables complete/approved, zero linked handoffs, and no G0_02 stage completion evidence.
