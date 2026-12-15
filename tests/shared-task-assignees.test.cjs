@@ -26,6 +26,19 @@ test("task assignee filters resolve canonical membership IDs even when names col
   assert.equal(resolveTaskAssigneeMemberValue(null, "Alex Morgan", members), "member-a");
 });
 
+test("department leads retain visibility of their team's delegated tasks while members see only their own", async () => {
+  const { isSharedTaskVisibleToActor } = await import("../src/lib/shared-task-assignees.ts");
+  const delegatedTask = { departmentId: "ehw", assigneeId: "ehw-employee" };
+  const lead = { role: "department_lead", membershipId: "ehw-lead" };
+  const employee = { role: "member", membershipId: "ehw-employee" };
+  const otherEmployee = { role: "member", membershipId: "ehw-other" };
+
+  assert.equal(isSharedTaskVisibleToActor(delegatedTask, lead, "ehw"), true);
+  assert.equal(isSharedTaskVisibleToActor(delegatedTask, employee, "ehw"), true);
+  assert.equal(isSharedTaskVisibleToActor(delegatedTask, otherEmployee, "ehw"), false);
+  assert.equal(isSharedTaskVisibleToActor(delegatedTask, lead, "fw"), false);
+});
+
 test("Shared TEST task assignees come from configured department L1–L4 profiles", async () => {
   const { sharedTaskAssigneeOptions } = await import("../src/lib/shared-task-assignees.ts");
   const members = [

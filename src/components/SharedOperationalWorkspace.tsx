@@ -27,6 +27,7 @@ import { TaskWorkTimer } from "./TaskWorkTimer";
 import { SharedTestWorkspace } from "./SharedTestWorkspace";
 import { ApprovalsFullPageView, type ApprovalRecord } from "./ApprovalsFullPageView";
 import type { TaskRecord, TeamMember } from "./DepartmentLeadCoordinationCenter";
+import { isSharedTaskVisibleToActor } from "@/lib/shared-task-assignees";
 import type { TestMembership } from "@/lib/test-auth.functions";
 import type { SharedJson, SharedTestAction, SharedTestSnapshot } from "@/lib/shared-test.schema";
 import { sharedTaskDueDate } from "@/lib/shared-task-date";
@@ -817,8 +818,11 @@ function SharedOperationalWorkspaceContent({
     ...data.tasks
       .filter(
         (t) =>
-          (!selectedDepartment || t.department_id === selectedDepartment) &&
-          (actor.role !== "member" || t.assignee_id === actor.membership_id),
+          isSharedTaskVisibleToActor(
+            { departmentId: t.department_id, assigneeId: t.assignee_id },
+            { role: actor.role, membershipId: actor.membership_id },
+            selectedDepartment,
+          ),
       )
       .map((t) => ({
         id: t.id,

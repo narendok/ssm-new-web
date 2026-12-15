@@ -398,3 +398,57 @@ The current Shared TEST workspace snapshot contains one linked generated AIS140 
 - Changed the Quick View heading to “Lifecycle updates” and the Gantt phase metric to “linked records complete or approved.” The Vault project-documents list remains the place for actual draft/released document status.
 - Verified in authenticated localhost EHW session: AIS140 stays at `G0_02`, 2/95 stages complete, five EHW tasks visible, 4/4 lifecycle records approved/complete, and seven Vault project documents remain separate. The Gantt shows 3/3 linked records for TG-0, not “deliverables complete.” No task, requirement, review, stage or document status was changed.
 - `npm run build` passed. Existing TanStack validator-deprecation and large-chunk warnings remain.
+
+## Frozen-baseline wording in generated technical drafts — 16 Dec 2026
+
+- Live EHW Lead session in localhost Shared TEST confirmed AIS140 Rev 01 is `Approved` and `LOCKED`; the page explicitly reports that requirements reviews are complete. Parameter notes still contain intake wording such as “acceptance limits pending Firmware and QA review.”
+- `normalizeFrozenHardwareDraftWording` previously normalized source text only. Requirement-value text in generated Vault previews therefore still looked like a pending baseline review. It now applies the same controlled wording transformation to all generated draft cells while preserving actual values and results (including `FAIL`), and never edits the canonical requirements sheet.
+- Open technical evidence remains visible as an open technical/document review; the preview continues to separate “requirements approval is complete and not pending” from document details/evidence still to complete. HSI draft preview live check: Rev 1 v129 frozen baseline, 4 frozen rows, 3 mapped Master IDs, 48 document details/evidence to complete; the 12 V value and source references remain intact. No draft was saved or requirement data changed.
+- Verification: focused frozen-wording test passed; `npm run build` passed with existing validator deprecation and large-chunk notices. Plain `node --test` is not a supported runner here because the TypeScript modules use extensionless imports; the project `tsx` runner is required.
+
+## Frozen-baseline wording across Vault draft families — 16 Dec 2026
+
+- The locked-baseline wording transform is applied to every generated preview and saved draft snapshot when an approved requirements baseline is linked, including the non-hardware document generators. The Vault document review/release state and genuine technical follow-ups remain separate from the frozen requirements approval.
+- Expanded the regression coverage from the HSI case to representative product requirements, EOL SOP, architecture and unit-evidence families. Each preserves the original generated draft and keeps open technical follow-ups legible without describing the requirement approval as pending.
+- Verification: `tsx --test tests/document-draft.test.cjs` passed (65/65), including both frozen-wording cases, and `npm run build` passed. Existing Vite path-plugin, server-function validator and large-chunk notices remain. This is local code verification; no Shared TEST document or lifecycle record was changed in this check.
+
+## Localhost TEST sign-in and frozen-baseline draft preview — 16 Dec 2026
+
+- Confirmed localhost `127.0.0.1:5199` responds HTTP 200. The in-app browser is authenticated as Shared TEST EHW Lead and remains signed in after a full reload; AIS140 Architecture draft opens from the same Vault URL.
+- Live preview shows requirement baseline `Approved / frozen · Rev 1 · version 129`; the note explicitly says requirements approval is complete and not pending. Fifteen remaining items are technical document details/evidence, and document technical review/release authorization are separately `Not recorded`. The artifact remains `Draft / unissued`, not released.
+- Verification: `tsx --test tests/system-architecture-draft.test.cjs tests/document-draft.test.cjs` passed 70/70; `npm run build` passed. No Shared TEST records or lifecycle state changed. The live screenshot was shown in the session.
+
+## Frozen-baseline preview wording refinement — 16 Dec 2026
+
+- Localhost `127.0.0.1:5199` returned HTTP 200. After reload, the in-app browser restored the existing Shared TEST EHW Lead session and reopened the AIS140 HSI draft in Vault.
+- Removed the negated “approval is not pending” phrasing from the generated preview. The preview now says the baseline is `Frozen / Approved · Rev 1 · version 129` and that open document items leave the approved baseline unchanged. Document technical review/release remains `Not recorded`; 48 HSI detail/evidence inputs remain visible as document work.
+- Live reload verified the new wording on the same saved draft. No requirements, review, approval, document or lifecycle records were changed.
+- `npm run build` succeeded. Existing server-function validator deprecations, plugin timing notes and large-chunk notices remain.
+
+## AIS140 architecture flow follow-up Draft 06 — 16 Dec 2026
+
+- In authenticated localhost Shared TEST as EHW Lead Avery Vale, saved `AIS140 Amendment 3 · System Architecture Report · TEST follow-up Draft 06 · separated HW/FW context` in Vault (`ab763805-278d-49c4-aea7-b9029ed30117`, reference `HLPL-AIS140-A3-TEST-01-EHW-DOC-A6C4FF1895DB498883082E4A345337F8-01`). It is an unissued draft; no original file, document approval, release or lifecycle status was added.
+- The live preview now presents five source-qualified flow rows: vehicle/sensor inputs, distinct tracker hardware and firmware, the synthetic TEST statutory-server adapter, and Fleet App as a disconnected reuse candidate. The frozen requirements are still Rev 1 / v129; 15 architecture evidence/design decisions remain document follow-ups. The wording states the approved baseline remains unchanged.
+- Reload restored the EHW TEST session and the saved draft. Department Work showed it among the eight G0_02 saved drafts; the stage still has five tasks and zero stage evidence. No task, review, approval or lifecycle status changed.
+- Verification: `npx tsx --test tests/system-architecture-draft.test.cjs` passed 5/5 and `npm run build` succeeded. The authenticated in-app browser showed both the architecture diagram and the G0_02 saved-draft list.
+
+## AIS140 G0_02 architecture task readback — 16 Dec 2026
+
+- In the live localhost Shared TEST EHW Lead session, the existing G0_02 task `Draft preliminary hardware architecture block diagram and functional partition` is now Complete. It is linked to the saved, unissued Architecture Report follow-up Draft 06; this closes the task for producing that draft, not the stage gate or design review.
+- Reload/readback shows the same task as Complete in Stage Work. G0_02 remains In Progress with five tasks, four open and one complete; stage evidence remains zero and no stage review was submitted. The task completion does not assert the hardware variant, pinout, BOM, feasibility costing, or approvals are complete.
+- The live HSI Vault preview shows the customer requirements baseline as `Frozen / Approved · Rev 1 · version 129`. Its 48 open items are explicitly labeled document inputs/evidence and do not reopen or block the frozen requirements baseline. The draft remains unissued and release is not recorded.
+- Captured live screenshots were shown in the session: project status/Gantt and frozen-baseline HSI preview. No source code, requirement values, baseline, document release, or stage status changed in this readback.
+
+## AIS140 hardware feasibility Vault preview — 16 Dec 2026
+
+- Reopened the existing Shared TEST `HW-FEAS` record in localhost Vault (`b9725347-c1f2-4716-bae7-be4564313314`; reference `HLPL-AIS140-A3-TEST-01-EHW-DOC-B70C86F4DB924C1BA1BC67ECE4EC5488-01`). Its preview is linked to approved Client requirements Rev 1 / v129 and includes the four selected rows with SOR and Amendment 3 source references.
+- The preview clearly separates `Frozen / Approved` requirements from eight open engineering/document inputs. It says the inputs do not reopen or block baseline approval. It remains an unissued draft, the feasibility disposition is not assessed, board/reuse is not selected, cost is not estimated, and document review/release is not recorded.
+- Rechecked the supplied TOP/BOT BOM workbook: its BOT sheet has MPN, manufacturer, unit cost and stock columns, but the workbook includes a broken `#REF!` formula column and the identified sources do not establish a current supplier quotation or selected project variant. The BOT V3.3.5 standalone workbook has no pricing columns and contains `#ERROR!` in the pick-and-place data sheet. These source limitations are why the draft does not convert those candidate prices into an approved project cost or close the Purchasing task.
+- Screenshot of the live unissued feasibility preview was shown in the session. No TEST data or baseline changed in this review.
+
+## AIS140 G0_02 task delegation and lead visibility — 16 Dec 2026
+
+- In the authenticated localhost Shared TEST EHW Lead session, assigned `Evaluate long-lead active and passive components in PartsBench` to the configured EHW employee and set its synthetic TEST target date to 18 Dec 2026. Its status remains Open because no selected BOM/PartsBench availability evidence is recorded.
+- Full reload and reopening the same project/stage confirmed the assignment and date persisted. Initially the delegated task disappeared from the EHW Lead stage-work list. Updated the role filter so department leads retain their own department's task visibility after delegation; members remain limited to tasks assigned to their membership, and selected-department scoping remains enforced.
+- The reloaded G0_02 popup shows all five tasks, the delegated employee and due date, eight linked unissued drafts, and zero stage evidence. G0_02 remains in progress; no task was falsely completed and no stage review or requirement was changed. Project remains at 2/95 applicable stages; Rev 1 stays frozen.
+- Verification: `npx tsx --test tests/shared-task-assignees.test.cjs` passed 5/5. The in-app browser showed the persisted popup after reload. Screenshot was shown live; this TEST schedule is synthetic and not an actual supplier commitment.

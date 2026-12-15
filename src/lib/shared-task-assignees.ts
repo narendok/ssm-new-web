@@ -20,6 +20,16 @@ export interface SharedTaskAssigneeOption {
   configuredProfile: boolean;
 }
 
+/** Department leads manage their scoped team's tasks; members see only their own assignments. */
+export function isSharedTaskVisibleToActor(
+  task: { departmentId: string | null; assigneeId: string | null },
+  actor: { role: string; membershipId: string },
+  selectedDepartmentId: string | null,
+): boolean {
+  if (selectedDepartmentId && task.departmentId !== selectedDepartmentId) return false;
+  return actor.role !== "member" || task.assigneeId === actor.membershipId;
+}
+
 /** Resolve a task's assignee to the canonical membership ID when available. */
 export function resolveTaskAssigneeMemberValue(
   memberId: string | null | undefined,
