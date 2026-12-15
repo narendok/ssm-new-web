@@ -24,6 +24,20 @@ export const getProjectInputs = createServerFn({ method: "GET" })
     return data as unknown as InputSnapshot;
   });
 
+export const getProjectInputScopeVersion = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<string | null> => {
+    const rpc = context.supabase as unknown as {
+      rpc(name: string): Promise<{ data: Json; error: { message: string; code?: string } | null }>;
+    };
+    const { data, error } = await rpc.rpc("get_project_input_scope_version");
+    if (error) {
+      if (error.code === "PGRST202" || /could not find the function|schema cache/i.test(error.message)) return null;
+      throw new Error(error.message);
+    }
+    return typeof data === "string" ? data : null;
+  });
+
 export const saveDepartmentFeasibilityEstimate = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((data) => z.object({

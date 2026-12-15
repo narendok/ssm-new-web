@@ -4,7 +4,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { getCustomerChangeRequests, mutateCustomerChangeRequest } from "@/lib/customer-change.functions";
 import { customerChangeMutationSchema, type CustomerChangeImpact, type CustomerChangeRequest } from "@/lib/customer-change.schema";
-import { PROJECT_INPUT_PARAMETERS, type InputSheet } from "@/lib/project-inputs";
+import { inputParametersForSheet, type InputSheet } from "@/lib/project-inputs";
+import { getProjectInputScopeVersion } from "@/lib/project-inputs.functions";
 import type { TestMembership } from "@/lib/test-auth.functions";
 import { Button } from "./ui/button";
 
@@ -119,6 +120,7 @@ export function CustomerChangeRequestsPanel({
 }) {
   const load = useServerFn(getCustomerChangeRequests);
   const mutate = useServerFn(mutateCustomerChangeRequest);
+  const loadScopeVersion = useServerFn(getProjectInputScopeVersion);
   const queryClient = useQueryClient();
   const projectId = sheet.project_record_id || "";
   const queryKey = ["customer-change-requests", membership?.organizationId, membership?.membershipId, projectId];
@@ -128,6 +130,13 @@ export function CustomerChangeRequestsPanel({
     enabled: Boolean(membership && projectId),
     retry: false,
     refetchInterval: (current) => current.state.error ? false : membership ? 15000 : false,
+  });
+  const scopeVersion = useQuery({
+    queryKey: ["project-input-scope-version", membership?.organizationId, membership?.membershipId],
+    queryFn: () => loadScopeVersion(),
+    enabled: Boolean(membership),
+    staleTime: Infinity,
+    retry: false,
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -155,7 +164,7 @@ export function CustomerChangeRequestsPanel({
       (membership.role === "admin" ||
         (membership.role === "department_lead" && membership.departmentCode === "SAL")),
   );
-  const parameters = [...PROJECT_INPUT_PARAMETERS, ...sheet.custom_parameters];
+  const parameters = inputParametersForSheet(sheet.custom_parameters, scopeVersion.data === "catalogue-v1");
 
   function startEditing(request: CustomerChangeRequest) {
     const changed = changedParameters(request)[0] || "system_voltage";

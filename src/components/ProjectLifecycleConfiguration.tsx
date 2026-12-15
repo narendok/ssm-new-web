@@ -75,10 +75,12 @@ export function ProjectLifecycleConfiguration({
       (s) =>
         JSON.stringify(s) !== JSON.stringify(baseline?.stages.find((old) => old.code === s.code)),
     ) ?? [];
+  const sequenceChanged = !!target && !!baseline &&
+    target.stages.map((s) => s.code).join("\u0000") !== baseline.stages.map((s) => s.code).join("\u0000");
   const canMigrate =
     isAdmin &&
     target &&
-    target.id !== baseline?.id &&
+    (target.id !== baseline?.id || sequenceChanged) &&
     target.stages.some((s) => s.code === (project.fields["currentStage"] || project.stage));
   async function save(action: "omit_optional" | "migrate_baseline") {
     if (reason.trim().length < 10) return;
@@ -169,7 +171,7 @@ export function ProjectLifecycleConfiguration({
         {canMigrate && (
           <div className="rounded border border-border p-3">
             <p className="font-semibold">
-              Migration preview: {changes.length} stage definitions change
+              Migration preview: {changes.length} stage definitions change{sequenceChanged ? " · lifecycle order corrected" : ""}
             </p>
             <p>
               Current tasks, completed stages and original evidence stay unchanged. Future stage

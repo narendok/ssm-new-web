@@ -112,6 +112,7 @@ test("§14.12 & §14.14: Transactional PGlite behavioral verification of inline 
     "20261026110000_shared_document_registration",
     "20261027010000_shared_decision_log",
     "20261027155020_shared_chat_threads",
+    "20261214072552_catalogue_scoped_requirement_baseline",
   ];
 
   for (const name of initialMigrations) {
@@ -903,9 +904,7 @@ test("§14.12 & §14.14: Transactional PGlite behavioral verification of inline 
 
 
   // Walk every current catalogue entry against the real migration contract in an isolated database.
-  const ts=require("typescript"); const catalogue={exports:{}};
-  new Function("module","exports",ts.transpileModule(fs.readFileSync(path.join(root,"src/lib/record-form-catalogue.ts"),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(catalogue,catalogue.exports);
-  const {formSpecs,recordFields,recordFieldValues}=catalogue.exports;
+  const {formSpecs,recordFields,recordFieldValues}=require("../src/lib/record-form-catalogue.ts");
   const verifiedSupplier=await call(admin,"create_record",{record_type:"Supplier",title:"Catalogue verified supplier",reference:"HLPL-CAT-SUP-01",fields:{revision:"01",verification_status:"Approved"}});
   let coverage=0;
   for(const [area,spec] of Object.entries(formSpecs)) {
@@ -931,6 +930,8 @@ test("§14.12 & §14.14: Transactional PGlite behavioral verification of inline 
   assert.equal(coverage,Object.values(formSpecs).reduce((count,spec)=>count+spec.types.length,0),"All current catalogue entries, including the QA Certificate record, exercised");
 
   async function sheetCall(user,action,payload){return asUser(user,async()=> (await db.query("SELECT mutate_project_input_sheet($1,$2::jsonb) result",[action,JSON.stringify(payload)])).rows[0].result);}
+  assert.equal((await asUser(salLead,async()=> (await db.query("SELECT get_project_input_scope_version() result")).rows[0].result)),"catalogue-v1","Clients can detect when server approval gates match catalogue-scoped UI readiness");
+  assert.equal((await db.query("SELECT jsonb_array_length(private.project_input_active_parameters('[]'::jsonb)) count")).rows[0].count,34,"Legacy sheets retain all 34 baseline fields");
   let sheet=await sheetCall(salLead,"create",{sourceId:project,scope:"Client"});
   assert.equal((await sheetCall(salLead,"create",{sourceId:project,scope:"Client"})).id,sheet.id,"Opening again does not duplicate sheet");
   await assert.rejects(sheetCall(hwLead,"input",{sheetId:sheet.id,expectedVersion:sheet.version,parameterId:"system_voltage",input:"Tamper"}),/INPUT_OWNER_REQUIRED/);
@@ -951,17 +952,50 @@ test("§14.12 & §14.14: Transactional PGlite behavioral verification of inline 
   sheet=await sheetCall(qaLead,"respond",{sheetId:sheet.id,expectedVersion:sheet.version,parameterId:"system_voltage",department:"QA",status:"Feasible",remarks:"Condition resolved with recorded evidence"});
   await assert.rejects(sheetCall(admin,"approve",{sheetId:sheet.id,expectedVersion:sheet.version}),/INPUT_REVIEW_PENDING/);
   sheet=await sheetCall(qaLead,"review_response",{sheetId:sheet.id,expectedVersion:sheet.version,parameterId:"system_voltage",department:"QA"});
+  await db.exec(fs.readFileSync(path.join(root,"supabase/migrations/20261214000000_guard_corridor_requirement_approval.sql"),"utf8"));
+  sheet=await sheetCall(salLead,"add_parameter",{sheetId:sheet.id,expectedVersion:sheet.version,label:"INT-0626 · Corridor deviation",reviewers:"QA"});
+  const corridorId=sheet.custom_parameters.find(parameter=>parameter.label.startsWith("INT-0626")).id;
+  for(const finalValue of ["Fleet application |", "Fleet application | Synthetic dashboard behavior"]){
+    sheet=await sheetCall(salLead,"input",{sheetId:sheet.id,expectedVersion:sheet.version,parameterId:corridorId,input:"Synthetic corridor scope",finalValue,required:true});
+    for(const [user,department] of [[salLead,"SAL"],[qaLead,"QA"]]){
+      sheet=await sheetCall(user,"respond",{sheetId:sheet.id,expectedVersion:sheet.version,parameterId:corridorId,department,status:"Feasible",remarks:"Synthetic review"});
+      sheet=await sheetCall(user,"review_response",{sheetId:sheet.id,expectedVersion:sheet.version,parameterId:corridorId,department});
+    }
+    if(finalValue.endsWith("|")){
+      await assert.rejects(sheetCall(admin,"approve",{sheetId:sheet.id,expectedVersion:sheet.version}),/INPUT_CORRIDOR_EVALUATOR_REQUIRED/);
+      const saved=(await db.query("SELECT status,version FROM project_input_sheets WHERE id=$1",[sheet.id])).rows[0];
+      assert.deepEqual(saved,{status:"Draft", version:sheet.version});
+    }
+  }
+  const duplicateCorridorId = "test-conflicting-corridor";
+  const originalCorridor = sheet.custom_parameters.find(parameter => parameter.id === corridorId);
+  const originalEvaluation = sheet.parameter_values[corridorId];
+  await db.query(
+    "UPDATE project_input_sheets SET custom_parameters = custom_parameters || $2::jsonb, parameter_values = parameter_values || $3::jsonb WHERE id = $1",
+    [sheet.id, JSON.stringify([{ ...originalCorridor, id: duplicateCorridorId }]),
+      JSON.stringify({ [duplicateCorridorId]: { ...originalEvaluation, finalValue: "Device firmware | Synthetic device behavior" } })],
+  );
+  await assert.rejects(sheetCall(admin,"approve",{sheetId:sheet.id,expectedVersion:sheet.version}),/INPUT_CORRIDOR_EVALUATOR_REQUIRED/);
+  const afterConflict = (await db.query("SELECT status, version FROM project_input_sheets WHERE id = $1", [sheet.id])).rows[0];
+  assert.deepEqual(afterConflict, { status: "Draft", version: sheet.version });
+  await db.query(
+    "UPDATE project_input_sheets SET custom_parameters = custom_parameters - (jsonb_array_length(custom_parameters) - 1), parameter_values = parameter_values - $2::text WHERE id = $1",
+    [sheet.id, duplicateCorridorId],
+  );
   sheet=await sheetCall(admin,"approve",{sheetId:sheet.id,expectedVersion:sheet.version});assert.equal(sheet.status,"Approved");
+  const catalogueBaseline=(await db.query("SELECT details FROM project_input_events WHERE sheet_id=$1 AND action='approve' ORDER BY created_at DESC LIMIT 1",[sheet.id])).rows[0]?.details;
+  assert.deepEqual(catalogueBaseline.parameters.map(parameter=>parameter.id),[corridorId],"Catalogue-scoped baseline contains the selected master set, not the silent legacy template");
+  assert.equal(sheet.parameter_values.system_voltage.finalValue,"12 V","Legacy values remain stored and are not deleted when the active catalogue scope is locked");
   await assert.rejects(sheetCall(salLead,"input",{sheetId:sheet.id,expectedVersion:sheet.version,parameterId:"system_voltage",input:"24 V"}),/INPUT_BASELINE_LOCKED/);
   const baseline=(await db.query("SELECT details FROM project_input_events WHERE sheet_id=$1 AND action='approve'",[sheet.id])).rows[0].details;
   assert.equal(baseline.baseline.system_voltage.input,"12 V");
-  sheet=await sheetCall(salLead,"revise",{sheetId:sheet.id,expectedVersion:sheet.version,reason:"Client requested new power range"});assert.equal(sheet.revision,2);assert.equal(sheet.parameter_values.system_voltage.responses.EHW.reviewedBy,"");
+  sheet=await sheetCall(salLead,"revise",{sheetId:sheet.id,expectedVersion:sheet.version,reason:"Client requested new power range"});assert.equal(sheet.revision,2);assert.notEqual(sheet.parameter_values.system_voltage.responses.EHW.reviewedBy,"");assert.equal(sheet.parameter_values.system_voltage.finalValue,"12 V","Review data for the retained but inactive legacy row remains intact");
   await assert.rejects(asUser(hwLead,()=>db.query("UPDATE project_input_sheets SET status='Approved' WHERE id=$1",[sheet.id])),/permission denied/);
   const readable=await asUser(hwLead,async()=> (await db.query("SELECT get_project_input_sheets() result")).rows[0].result);assert.ok(readable.sheets.some(s=>s.id===sheet.id));
   const linkedSheet=readable.sheets.find(s=>s.id===sheet.id);assert.equal(linkedSheet.source_record.id,project);assert.equal(linkedSheet.source_record.reference,"HLPL-RFT-01");assert.equal(linkedSheet.source_record.title,"Rugged Fleet Tracker Mass Production");assert.equal(linkedSheet.project_record.id,project,"linked display summaries retain canonical project IDs");
 
   sheet=await sheetCall(hwLead,"add_parameter",{sheetId:sheet.id,expectedVersion:sheet.version,label:"Extra sensor isolation",hint:"Confirm isolation voltage and evidence",reviewers:"QA"});
-  const custom=sheet.custom_parameters[0];assert.equal(custom.lead,"EHW");assert.deepEqual(custom.reviewers,["QA"]);
+  const custom=sheet.custom_parameters.find(parameter=>parameter.label==="Extra sensor isolation");assert.equal(custom.lead,"EHW");assert.deepEqual(custom.reviewers,["QA"]);
   await assert.rejects(sheetCall(purLead,"respond",{sheetId:sheet.id,expectedVersion:sheet.version,parameterId:custom.id,department:"PUR",status:"Feasible",remarks:"Unauthorized"}),/INPUT_DEPARTMENT_NOT_ASSIGNED/);
   await assert.rejects(sheetCall(salLead,"assign_owner",{sheetId:sheet.id,expectedVersion:sheet.version,ownerId:mids[hwLead]}),/INPUT_OWNER_ASSIGNMENT_DENIED/);
   const client=uuid(990);await db.query("INSERT INTO auth.users VALUES($1,'client.input@example.test')",[client]);await db.query("INSERT INTO organization_members(organization_id,user_id,role,display_name) VALUES($1,$2,'viewer','Client')",[org,client]);
@@ -1175,17 +1209,8 @@ test("§14.12 & §14.14: Transactional PGlite behavioral verification of inline 
     "approval history retains the pre-change baseline, not the newly applied values"
   );
   const changeSnapshot = await changeRead(salLead, accepted.id);
-  const contractModule = { exports: {} };
-  const contractSource = fs.readFileSync(path.join(root, "src/lib/customer-change.schema.ts"), "utf8");
-  const contractJs = ts.transpileModule(contractSource, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS },
-  }).outputText;
-  new Function("require", "module", "exports", contractJs)(
-    require,
-    contractModule,
-    contractModule.exports
-  );
-  const decodedSnapshot = contractModule.exports.customerChangeSnapshotSchema.parse(changeSnapshot);
+  const {customerChangeSnapshotSchema} = require("../src/lib/customer-change.schema.ts");
+  const decodedSnapshot = customerChangeSnapshotSchema.parse(changeSnapshot);
   const savedChange = decodedSnapshot.requests.find((request) => request.id === change.id);
   assert.equal(savedChange.events.at(-1).action, "approved");
   assert.equal(savedChange.impacts.length, 2);
@@ -1230,9 +1255,10 @@ test("§14.12 & §14.14: Transactional PGlite behavioral verification of inline 
 
   // Dispatch and its generated work use the same saved responsibility/task definition.
   await db.exec('CREATE TABLE IF NOT EXISTS storage.buckets(id text PRIMARY KEY,name text,public boolean,file_size_limit bigint)');
-  for(const migration of ['20261028120000_lifecycle_and_sample_pack_sync','20261028120001_canonical_stage_completion_reviews','20261028120002_preserve_legacy_lifecycle_boundary','20261029120000_restore_preproject_sales_intake','20261103235542_versioned_lifecycle_and_asset_reuse','20261104002046_shared_test_original_storage','20261104043746_reviewed_project_lifecycle_configuration','20261106130248_stage_raci_execution_contract','20261107100003_settings_driven_feasibility_dispatch'])
+  for(const migration of ['20261028120000_lifecycle_and_sample_pack_sync','20261028120001_canonical_stage_completion_reviews','20261028120002_preserve_legacy_lifecycle_boundary','20261029120000_restore_preproject_sales_intake','20261103235542_versioned_lifecycle_and_asset_reuse','20261104002046_shared_test_original_storage','20261104043746_reviewed_project_lifecycle_configuration','20261106130248_stage_raci_execution_contract','20261107100003_settings_driven_feasibility_dispatch','20261213170000_exclude_sales_self_review_from_feasibility'])
     await db.exec(fs.readFileSync(path.join(root,'supabase/migrations',migration+'.sql'),'utf8'));
   const settingsV1={id:'TEST-FEASIBILITY-RACI-v1',createdAt:'2026-11-07T00:00:00Z',stages:[{code:'CM_02',name:'Configured feasibility',phase:'TG_0',gate:'Intake review',department:'EHW',prerequisites:[],exitTypes:[],optional:false,raci:{R:['EHW'],A:['SAL'],C:['QA'],I:['PUR']},tasks:[{id:'F01',title:'Configured technical assessment',description:'Synthetic test scope',department:'EHW'},{id:'F02',title:'Configured dependency review',description:'Synthetic test dependencies',department:'EHW'}]}]};
+  settingsV1.stages[0].raci.R.unshift('SAL');
   const publishSettings=async(definition,expectedRevision)=>(await asUser(admin,()=>db.query("SELECT public.mutate_lifecycle_workspace('save_revision',$1::jsonb,$2) result",[JSON.stringify({definition,expectedRevision}),crypto.randomUUID()]))).rows[0].result;
   const settingsSave=await publishSettings(settingsV1,null);
   const dispatchRequest=crypto.randomUUID();
@@ -1247,6 +1273,7 @@ test("§14.12 & §14.14: Transactional PGlite behavioral verification of inline 
   assert.ok(generated.every(task=>task.department_id===dEhw && task.template_task_key.startsWith('FEASIBILITY:TEST-FEASIBILITY-RACI-v1:')));
   assert.ok(generated.some(task=>task.title.startsWith('Configured dependency review')));
   const configuredApproval=(await db.query('SELECT * FROM approvals WHERE record_id=$1',[configuredDispatch.id])).rows[0];
+  assert.equal(configuredApproval.reviewer_department_id,dEhw);
   await assert.rejects(()=>call(hwLead,'decide_approval',{id:configuredApproval.id,outcome:'approved',expected_updated_at:configuredApproval.updated_at}),/CONFIGURED_FEASIBILITY_WORK_INCOMPLETE/);
   for(const task of generated)await call(hwLead,'update_task',{id:task.id,status:'Complete',expected_updated_at:task.updated_at});
   await call(hwLead,'decide_approval',{id:configuredApproval.id,outcome:'approved',expected_updated_at:configuredApproval.updated_at,notes:'Synthetic fixture tasks checked'});

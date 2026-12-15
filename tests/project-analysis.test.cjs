@@ -105,11 +105,12 @@ test("task date timeline uses saved ISO due dates only and exposes unscheduled w
 test("project analysis renders the pinned lifecycle as a relative-duration Gantt",()=>{
  const source=fs.readFileSync(path.join(__dirname,"../src/components/ProjectAnalysisOverview.tsx"),"utf8");
  assert.match(source,/aria-label="Project lifecycle Gantt chart"/);
- assert.match(source,/getDefaultStageDurationDays\(baseline, stage\)/);
+ assert.match(source,/getDefaultStageDurationDays\(baseline, baseline\.stages\.find\(/);
+ assert.match(source,/stage\.status === "not_applicable"/);
  assert.match(source,/recordedCompletedStageCodes\(fields\["completedStages"\]\)/);
  assert.match(source,/Planned sequence · relative working days/);
  assert.match(source,/not a saved task due-date schedule/);
- assert.match(source,/const currentPosition = rows\.findIndex/);
- assert.match(source,/const closurePosition = rows\.findIndex\(\(\{ stage \}\) => stage\.code === "CL_03"\)/);
+ assert.match(source,/const currentPosition = baseline\.stages\.findIndex/);
+ assert.match(source,/const closurePosition = baseline\.stages\.findIndex\(\(stage\) => stage\.code === "CL_03"\)/);
  assert.match(source,/recorded current stage appears after the closure stage/);
 });

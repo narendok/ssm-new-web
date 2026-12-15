@@ -23,6 +23,16 @@ const reuse = load("reusable-assets");
 const hexa = load("hexa-lifecycle-review");
 const extensions=load('lifecycle-stage-extensions');
 const uploadAccess=load('stage-upload-access');
+test('phase-order repair is stable inside each phase and preserves stage definitions',()=>{
+  const source=[
+    {code:'late',phase:'TG_9',tasks:[{id:'keep'}]},
+    {code:'early-a',phase:'TG_0',tasks:[{id:'a'}]},
+    {code:'early-b',phase:'TG_0',tasks:[{id:'b'}]},
+  ];
+  const repaired=api.sortLifecycleStagesByCompanyPhase(source);
+  assert.deepEqual(repaired.map(stage=>stage.code),['early-a','early-b','late']);
+  assert.deepEqual(repaired.find(stage=>stage.code==='late').tasks,source[0].tasks);
+});
 test('complete phase catalogue includes all 82 source stages with editable defaults and dependency-safe track filtering',()=>{
   const revision=api.defaultLifecycleRevision();
   assert.equal(revision.stages.length,110);

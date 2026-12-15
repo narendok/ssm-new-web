@@ -70,6 +70,17 @@ export type LifecycleRevision = {
   /** Reversible Admin retirement list; excluded from new project baselines. */
   retiredStages?: LifecycleStageDefinition[];
 };
+export function sortLifecycleStagesByCompanyPhase<T extends Pick<LifecycleStageDefinition, "phase">>(stages: T[]): T[] {
+  const order = new Map(COMPANY_PHASES.map(([code], index) => [code, index]));
+  return stages
+    .map((stage, index) => ({ stage, index }))
+    .sort((a, b) =>
+      (order.get(a.stage.phase) ?? Number.MAX_SAFE_INTEGER) -
+        (order.get(b.stage.phase) ?? Number.MAX_SAFE_INTEGER) ||
+      a.index - b.index,
+    )
+    .map(({ stage }) => stage);
+}
 export function getDefaultStageDurationDays(revision: LifecycleRevision, stage: LifecycleStageDefinition): number {
   if (Number.isInteger(stage.durationDays) && (stage.durationDays ?? 0) > 0) return stage.durationDays!;
   const phaseDuration = revision.phaseDurations?.[stage.phase] ?? DEFAULT_PHASE_DURATIONS[stage.phase];

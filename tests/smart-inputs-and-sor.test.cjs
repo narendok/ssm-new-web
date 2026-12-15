@@ -11,9 +11,17 @@ const {
 const {
   STANDARD_SOR_TEMPLATES,
   parseSorText,
+  sorNominalVoltageConflict,
 } = require('../src/lib/sor-parser.ts');
 const { parseSorText: parseExtractedSorText } = require('../src/lib/sor-extract.ts');
 const { guidedConfigurationToDraft } = require('../src/lib/guided-requirement-bridge.ts');
+
+test('SOR nominal voltage requires reconciliation before importing conflicting master values', () => {
+  assert.equal(sorNominalVoltageConflict({system_voltage:'24 V'}), undefined);
+  assert.equal(sorNominalVoltageConflict({system_voltage:'24000 mV','INT-0047':'24 V'}), undefined);
+  assert.match(sorNominalVoltageConflict({system_voltage:'12 V','INT-0047':'24 V'}), /INT-0047.*SOR gives “12 V”.*selected requirement gives “24 V”/);
+  assert.match(sorNominalVoltageConflict({system_voltage:'12–24 V','INT-0047':'24 V'}), /12–24 V/);
+});
 
 test('guided requirement bridge maps known values and preserves every additional answer for explicit review', () => {
   const draft = guidedConfigurationToDraft({
@@ -217,8 +225,12 @@ test('SalesWorkspaceAndCustomerRegister and ProjectInputsWorkspace include Smart
 test('guided wizard sends its reviewed draft through the SSM importer bridge', () => {
   const wizardFile = fs.readFileSync(path.resolve(__dirname, '../public/auto-guided-requirement-wizard.html'), 'utf8');
   const importerFile = fs.readFileSync(path.resolve(__dirname, '../src/components/SmartSorImporterModal.tsx'), 'utf8');
+  const routeFile = fs.readFileSync(path.resolve(__dirname, '../src/routes/index.tsx'), 'utf8');
+  const inputsFile = fs.readFileSync(path.resolve(__dirname, '../src/components/ProjectInputsWorkspace.tsx'), 'utf8');
   assert.match(wizardFile, /<button type="button" onclick="window\.sendGuidedDraftToSsm\(\)" id="btn-send-guided-draft"/);
   assert.match(wizardFile, /window\.sendGuidedDraftToSsm = sendGuidedDraftToSsm/);
+  assert.match(wizardFile, /<script defer src="https:\/\/www\.gstatic\.com\/antigravity\/web\/dev\/tailwindcss\.min\.js"><\/script>/,
+    'The optional visual helper must not block first paint of the embedded wizard');
   assert.match(wizardFile, /type: 'SSM_GUIDED_REQUIREMENT_DRAFT'[\s\S]*?bridgeId,[\s\S]*?wizardConfiguration: wizardState/);
   assert.match(wizardFile, /type !== 'SSM_GUIDED_REQUIREMENT_DRAFT_RECEIVED'[\s\S]*?Draft received\. Review every value in SSM/);
   assert.match(importerFile, /event\.origin !== window\.location\.origin/);
@@ -231,6 +243,14 @@ test('guided wizard sends its reviewed draft through the SSM importer bridge', (
   assert.match(importerFile, /unassignedSuggestions: draft\.unassignedSuggestions/);
   assert.match(importerFile, /aria-label=\{`Ignore \$\{item\.label\}`\}/);
   assert.match(importerFile, /Boolean\(parsed\.unassignedSuggestions\?\.length\)/, 'Unmapped wizard suggestions cannot be applied silently');
+  assert.match(routeFile, /onOpenSourceInputs: \(sourceId, mode = "guided"\) => \{\s*setAnalysisSourceId\(sourceId\);\s*setAnalysisEntryMode\(mode\);\s*setAnalysisProjectId\(undefined\);\s*setAnalysisInitialTab\("inputs"\);\s*setView\("analysis"\);/,
+    'Sales pipeline must retain the requested guided or SOR mode and open the requirements tab');
+  assert.match(inputsFile, /if \(wizardConfiguration\) \{\s*setOriginalWizardOpen\(false\);\s*setWizardConfiguration\(undefined\);\s*window\.requestAnimationFrame\(\(\) => feasibilityWorkflow\.current\?\.scrollIntoView/,
+    'Applying a guided draft must return the user to the shared feasibility workflow');
+  assert.match(inputsFile, /selected enquiry or opportunity is not available in the shared records yet/i,
+    'A missing shared source must explain why the guided wizard did not open');
+  assert.match(inputsFile, /Opening guided requirements…/,
+    'The portal must show progress while the graphical wizard iframe loads');
 });
 
 test('Controlled SOR originals can be reprocessed into the linked Enquiry draft without auto-approval', () => {
@@ -252,8 +272,38 @@ test('Controlled SOR originals can be reprocessed into the linked Enquiry draft 
   assert.match(inputsFile, /sourceFile !== initialSorFile/, 'A source file opened from the shared Vault must not be duplicated');
   assert.match(inputsFile, /sourceFileUploadRun\.current/, 'A retry must reuse the same document registration request');
   assert.match(inputsFile, /Nothing was approved or locked/);
-  assert.match(routeFile, /setPendingSorFile\(sourceFile\)/);
-  assert.match(routeFile, /if \(sourceFile && !originalAttached\)[\s\S]*?throw new Error\([\s\S]*?retry the same import[\s\S]*?\);[\s\S]*?sorRun\.current = null;/, 'a failed private original upload keeps the modal and idempotent import state alive for retry before clearing the run');
+  assert.match(routeFile, /setPendingSorFile\(\{file,verifiedReference\}\)/, 'The verified Vault file and its exact source reference travel together into Requirements');
+  assert.match(routeFile, /attachOriginal: async[\s\S]*?await finishSorFileUpload[\s\S]*?sorRun\.current = null;/, 'verify the controlled original within the resumable import before clearing the run');
   assert.match(importerFile, /catch \(e\) \{\s*setError\(e instanceof Error \? e\.message : "Import failed\. Your input is preserved; retry when available\."\);/,
     'a source-attachment failure stays in the review dialog with the selected SOR values and file available for retry');
+});
+test('Sales intake opens the wizard and locked requirements launch only same-baseline Vault drafts', async () => {
+  const {hardwareDraftOptions,matchesLockedDraftLaunch,readRequirementsSource}=await import('../src/lib/hardware-requirement-trace.ts');
+  const {lifecycleIntakeOptions,lifecycleIntakeTemplates}=await import('../src/lib/lifecycle-intake-drafts.ts');
+  const id='caedca91-9f14-41b6-9dc2-f657e57fa035';
+  assert.equal(readRequirementsSource(new URLSearchParams({requirementsSource:id})),id);
+  assert.equal(readRequirementsSource(new URLSearchParams('requirementsSource=bad&requirementsSource='+id)),undefined);
+  const launch={type:'HSI',projectId:'project-1',sheetId:'sheet-1',revision:1,version:51};
+  const baseline={id:'sheet-1',project_record_id:'project-1',revision:1,version:51,status:'Approved'};
+  assert.equal(matchesLockedDraftLaunch(launch,baseline),true);
+  for(const change of [{version:52},{project_record_id:'project-2'},{status:'Draft'},{id:'sheet-2'}]){
+    assert.equal(matchesLockedDraftLaunch(launch,{...baseline,...change}),false);
+  }
+  assert.deepEqual(hardwareDraftOptions.map(option=>option.type),['HSI','BRINGUP-MATRIX','STATION-WIRING','UNIT-EVIDENCE']);
+  assert.deepEqual(lifecycleIntakeOptions.map(option=>option.type),['TECH-CRS','TECH-CLR','TECH-PRS','TECH-TRG','DVP-PLAN']);
+  for (const option of lifecycleIntakeOptions) {
+    assert.equal(lifecycleIntakeTemplates.get(option.type),option.label);
+    assert.equal(matchesLockedDraftLaunch({...launch,type:option.type},baseline),true);
+    assert.equal(matchesLockedDraftLaunch({...launch,type:option.type},{...baseline,version:52}),false);
+  }
+  const read = file => require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../src',file),'utf8');
+  const sales=read('components/SalesWorkspaceAndCustomerRegister.tsx'), inputs=read('components/ProjectInputsWorkspace.tsx'), vault=read('components/SharedDocumentVault.tsx'), route=read('routes/index.tsx');
+  assert.match(sales,/onOpenSourceInputs\(item.id,"guided"\)/);
+  assert.match(sales,/onOpenSourceInputs\(item.id,"sor"\)/);
+  assert.match(inputs,/Draft deliverables from locked requirements/);
+  assert.match(inputs,/onOpenDraft\(\{type:option.type,projectId:sheet.project_record_id/);
+  assert.match(inputs,/lifecycleIntakeOptions\.map/);
+  assert.match(route,/initialDraftLaunch=\{vaultDraftLaunch\}/);
+  assert.match(vault,/\[\.\.\.hardwareDraftOptions, \.\.\.lifecycleIntakeOptions\]\.find/);
+  assert.match(vault,/setScope\("internal"\);\s*setProjectId\(project.id\);\s*setDraftTemplate\(option.type\)/);
 });

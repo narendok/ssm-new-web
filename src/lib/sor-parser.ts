@@ -1,3 +1,14 @@
+import { engineeringValueKey } from "./engineering-value";
+
+export const nominalVoltageMasterId = "INT-0047";
+
+export function sorNominalVoltageConflict(values: Readonly<Record<string, string>>) {
+  const imported = values["system_voltage"]?.trim();
+  const selected = values[nominalVoltageMasterId]?.trim();
+  if (!imported || !selected || engineeringValueKey(imported) === engineeringValueKey(selected)) return;
+  return `Confirm nominal voltage (${nominalVoltageMasterId}) before importing. The SOR gives “${imported}” and the selected requirement gives “${selected}”.`;
+}
+
 /**
  * Smart SOR (Statement of Requirements) Parser & Template Engine
  * Parses OEM engineering requirements and tender RFQ documents

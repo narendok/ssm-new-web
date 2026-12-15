@@ -1,6 +1,16 @@
 import template from "./project-input-template.json";
 export const PROJECT_INPUT_PARAMETERS = template;
 export type InputParameter = (typeof PROJECT_INPUT_PARAMETERS)[number];
+
+/**
+ * Catalogue rows replace the legacy template only after the database advertises
+ * the matching approval gate. Legacy values stay stored, and old servers keep
+ * their original 34-field behavior so UI and authoritative approvals cannot drift.
+ */
+export function inputParametersForSheet(customParameters: InputParameter[] = [], catalogueScopeEnabled = false): InputParameter[] {
+  const catalogueScoped = catalogueScopeEnabled && customParameters.some((parameter) => /^INT-\d{4} · /.test(parameter.label));
+  return catalogueScoped ? customParameters : [...PROJECT_INPUT_PARAMETERS, ...customParameters];
+}
 export type FeasibilityState =
   | "Pending"
   | "Feasible"

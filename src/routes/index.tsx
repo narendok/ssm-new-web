@@ -1,5 +1,5 @@
-import { getScenario } from "@/lib/lifecycle-scenarios";
-import { withS10DemoFeasibilitySources } from "@/lib/s10-demo-feasibility";
+import { getPublishedDocumentBranding, publishDocumentBranding } from "@/lib/document-branding.functions";
+import { maxDocumentLogoBytes, parseDocumentLogo } from "@/lib/document-logo";
 import { createUuid } from "@/lib/id";
 import { configuredTicketGroups } from "@/lib/department-ticket-groups";
 import { validateApprovalProjectLink } from "@/lib/approval-master-links";
@@ -89,11 +89,14 @@ import { recordsForProject, documentsForProject } from "@/lib/project-workspace"
 import { SharedOperationalWorkspace } from "@/components/SharedOperationalWorkspace";
 import { SharedDocumentVault } from "@/components/SharedDocumentVault";
 import { registerSharedDocument } from "@/lib/shared-vault.functions";
+import { readVaultDocumentId, setVaultDocumentParam } from "@/lib/shared-vault";
 import { getSharedTestWorkspace, mutateSharedTestWorkspace } from "@/lib/shared-test.functions";
-import { getProjectInputs, mutateProjectInputs } from "@/lib/project-inputs.functions";
-import { PROJECT_INPUT_PARAMETERS } from "@/lib/project-inputs";
+import { getProjectInputScopeVersion, getProjectInputs, mutateProjectInputs } from "@/lib/project-inputs.functions";
+import { inputParametersForSheet, PROJECT_INPUT_PARAMETERS } from "@/lib/project-inputs";
 import { importSharedSor, type SorImportRun } from "@/lib/sor-import-flow";
+import { saveSalesIntake } from "@/lib/sales-intake.functions";
 import { SharedPortalSearch } from "@/components/SharedPortalSearch";
+import { PortalVoiceAssistant } from "@/components/PortalVoiceAssistant";
 import { useBusinessDate } from "@/hooks/use-business-date";
 import { SharedTestWorkspace } from "@/components/SharedTestWorkspace";
 import {
@@ -319,6 +322,8 @@ import { SmartUploadHub } from "@/components/SmartUploadHub";
 import type { RoleUseCaseProfile } from "@/lib/document-ingestion-profiles";
 import { normalizeUploadDepartment, roleProfileAvailableToDepartment, smartUploadChoiceAvailable, smartUploadChoiceDepartment, uploadProfileDepartment } from "@/lib/smart-upload-access";
 import { ProjectInputsWorkspace } from "@/components/ProjectInputsWorkspace";
+import { loadMasterRequirements, readRequirementsSource, type LockedDraftLaunch, type RequirementsEntryMode } from "@/lib/hardware-requirement-trace";
+import { Button } from "@/components/ui/button";
 
 type AreaId =
   | "home"
@@ -462,6 +467,7 @@ type TemplateSettings = {
   plantLocation: string;
   accreditationMarks: string;
   prefix: string;
+  logoImage?: string | undefined;
   logoBadge: string;
   confidentialityNotice: string;
   complianceFooter: string;
@@ -3247,7 +3253,7 @@ const demoPortal = (): PortalState => {
       )
       .replaceAll("certified", "planned for review")
       .replaceAll("passed", "planned for verification")
-      .replaceAll("verified", "awaiting evidence")
+      .replace(/\bverified\b/g, "awaiting evidence")
       .replaceAll(
         "100% IATF 16949 & AIS-140 compliant · 0 NCRs · TEST DATA assertion only",
         "Quality evidence review in progress; no compliance or certification claim",
@@ -3607,6 +3613,7 @@ function Portal() {
   const allowLocalDemoPreview = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("demo") === "1";
   const getTestMembershipFn = useServerFn(getTestMembership);
   const loadSorWorkspace = useServerFn(getSharedTestWorkspace);
+  const dispatchSorFeasibility = useServerFn(saveSalesIntake);
   const writeSorRecord = useServerFn(mutateSharedTestWorkspace);
   const writeSorInputs = useServerFn(mutateProjectInputs);
   const registerSorDocument = useServerFn(registerSharedDocument);
@@ -3794,11 +3801,49 @@ function Portal() {
     }
   };
   const [analysisSourceId, setAnalysisSourceId] = useState<string | undefined>();
+  const [analysisEntryMode, setAnalysisEntryMode] = useState<RequirementsEntryMode>();
   const [analysisProjectId, setAnalysisProjectId] = useState<string | undefined>();
-  const [analysisInitialTab, setAnalysisInitialTab] = useState<"analysis" | "inputs" | "scenarios">("analysis");
-  const [pendingSorFile, setPendingSorFile] = useState<File | undefined>();
+  const [analysisInitialTab, setAnalysisInitialTab] = useState<"analysis" | "inputs">("analysis");
+  const [pendingSorFile, setPendingSorFile] = useState<{ file: File; verifiedReference: string }>();
   const [vaultDocumentId, setVaultDocumentId] = useState<string | undefined>();
   const [vaultProjectId, setVaultProjectId] = useState<string | undefined>();
+  const [vaultDraftLaunch, setVaultDraftLaunch] = useState<LockedDraftLaunch>();
+  const [savedRequirementsDraft, setSavedRequirementsDraft] = useState<{id:string;reference:string;projectId:string}>();
+  const wasInSharedRequirements = useRef(false);
+  useEffect(() => {
+    if (!testMembership || signedOut || typeof window === "undefined") return;
+    const linkedInputId = readRequirementsSource(new URL(window.location.href).searchParams);
+    if (!linkedInputId) return;
+    setAnalysisSourceId(linkedInputId);
+    setAnalysisProjectId(undefined);
+    setAnalysisEntryMode(undefined);
+    setAnalysisInitialTab("inputs");
+    setView("analysis");
+  }, [testMembership, signedOut]);
+  useEffect(() => {
+    if (!testMembership || signedOut) return;
+    const current = view === "analysis" && analysisInitialTab === "inputs";
+    if (wasInSharedRequirements.current || current && analysisSourceId) {
+      const url = new URL(window.location.href);
+      if (current && analysisSourceId) url.searchParams.set("requirementsSource",analysisSourceId);
+      else url.searchParams.delete("requirementsSource");
+      if (url.href !== window.location.href) window.history.replaceState(window.history.state,"",url);
+    }
+    wasInSharedRequirements.current = current;
+  },[testMembership,signedOut,view,analysisInitialTab,analysisSourceId]);
+  const wasInSharedVault = useRef(false);
+  useEffect(() => {
+    if (!testMembership || signedOut) {
+      wasInSharedVault.current = false;
+      return;
+    }
+    if (wasInSharedVault.current && view !== "vault") {
+      const url = new URL(window.location.href);
+      setVaultDocumentParam(url);
+      window.history.replaceState(window.history.state, "", url);
+    }
+    wasInSharedVault.current = view === "vault";
+  }, [view, testMembership, signedOut]);
   const [notice, setNotice] = useState<string | null>(null);
   const [departmentContext, setDepartmentContext] = useState<string | null>(() => {
     if (
@@ -4148,9 +4193,19 @@ function Portal() {
         : "home",
     );
     setDepartmentContext(null);
-    setView(new URLSearchParams(window.location.search).has("expenseId") ? "budgets" : "queue");
-    setSelectedId(null);
     const url = new URL(window.location.href);
+    const linkedDraftId = membership.isClient ? undefined : readVaultDocumentId(url.searchParams);
+    const linkedInputId = membership.isClient || linkedDraftId ? undefined : readRequirementsSource(url.searchParams);
+    setVaultDocumentId(linkedDraftId);
+    setVaultProjectId(undefined);
+    if(linkedInputId){
+      setAnalysisSourceId(linkedInputId);
+      setAnalysisProjectId(undefined);
+      setAnalysisEntryMode(undefined);
+      setAnalysisInitialTab("inputs");
+    }
+    setView(linkedDraftId ? "vault" : linkedInputId ? "analysis" : url.searchParams.has("expenseId") ? "budgets" : "queue");
+    setSelectedId(null);
     url.searchParams.delete("signedout");
     if (authenticatedPersona.id === "admin") url.searchParams.delete("role");
     else url.searchParams.set("role", authenticatedPersona.id);
@@ -4407,6 +4462,20 @@ function Portal() {
               record.type === "Customer" &&
               !state.records.some((existing) => existing.id === record.id),
           );
+          const handoffRecords = pack.records.filter(
+            (record) =>
+              record.fields["fixtureKey"]?.startsWith("HANDOFF-") &&
+              !state.records.some((existing) => existing.id === record.id) &&
+              records.some((project) =>
+                project.type === "Project" &&
+                ownedIds.has(project.id) &&
+                project.reference === record.fields["projectId"],
+              ),
+          );
+          if (handoffRecords.some((record) =>
+            records.some((existing) => existing.reference === record.reference),
+          )) throw new Error("A sample handoff reference already belongs to another record.");
+          const addedRecords = [...customerRecords, ...handoffRecords];
           const newCustomers = pack.customers.filter(
             (customer) =>
               !customersRegistry.some(
@@ -4414,7 +4483,7 @@ function Portal() {
               ),
           );
           const changed =
-            customerRecords.length > 0 ||
+            addedRecords.length > 0 ||
             newCustomers.length > 0 ||
             linkedProjectCount > 0 ||
             linkedEnquiryCount > 0;
@@ -4424,9 +4493,9 @@ function Portal() {
             ...state,
             roleLifecyclePack: {
               ...state.roleLifecyclePack,
-              records: [...new Set([...state.roleLifecyclePack.records, ...customerRecords.map((record) => record.id)])],
+              records: [...new Set([...state.roleLifecyclePack.records, ...addedRecords.map((record) => record.id)])],
             },
-            records: [...records, ...customerRecords],
+            records: [...records, ...addedRecords],
             enquiriesOpportunities,
             customersRegistry: [...customersRegistry, ...newCustomers],
             masters: {
@@ -4437,8 +4506,8 @@ function Portal() {
               {
                 id: createId(),
                 at: now(),
-                action: "Role lifecycle demo customer links refreshed",
-                detail: `${customerRecords.length} fictional Customer masters added; ${linkedProjectCount} unchanged sample Projects and ${linkedEnquiryCount} unchanged enquiries linked by exact fixture identity. Edited rows were preserved.`,
+                action: "Role lifecycle demo refreshed",
+                detail: `${customerRecords.length} fictional Customer masters and ${handoffRecords.length} handoff records added; ${linkedProjectCount} unchanged sample Projects and ${linkedEnquiryCount} unchanged enquiries linked by exact fixture identity. Edited rows were preserved.`,
               },
               ...state.audit,
             ],
@@ -5754,11 +5823,9 @@ function Portal() {
       persona.kind === "admin",
   );
   const analysisLocalRecords = persona.kind === "lead" || persona.kind === "member" ? leadRecords : activeRecords;
-  const analysisSample = !testMembership && portal.demoLoaded ? getScenario("S10") : undefined;
-  const analysisFixture = analysisSample
-    ? withS10DemoFeasibilitySources(analysisLocalRecords, analysisSample)
-        .find((record) => record.type === "Project" && record.fields["demoFixtureKey"] === analysisSample.fixtureKey)
-    : undefined;
+  const analysisProjects = persona.kind === "lead" || persona.kind === "member" ? leadProjects : selectableProjects;
+  const hideLocalPreviewData =
+    portal.demoLoaded && !testMembership && !(import.meta.env.DEV && allowLocalDemoPreview);
   const scopedAlerts = portal.alerts.filter(
     (alert) =>
       persona.kind === "admin" ||
@@ -5949,8 +6016,6 @@ function Portal() {
           onOpenCustomerRegister={() => setCustomerRegisterOpen(true)}
           onOpenAi4tLifecycle={() => openCurrentProjectLifecycle()}
           onOpenProjectAnalysis={(section = "analysis") => { setAnalysisInitialTab(section); setView("analysis"); }}
-          analysisSection={analysisInitialTab}
-          showAnalysisScenarios={!testMembership}
           onOpenDrive={openDocuments}
           onOpenDraftHub={() => setDraftHubOpen(true)}
           onOpenDirectory={() => setDirectoryOpen(true)}
@@ -6268,8 +6333,9 @@ function Portal() {
               }}
               smartRecordUploadRequested={smartRecordUploadRequested}
               onSmartRecordUploadRequestHandled={() => setSmartRecordUploadRequested(false)}
-              onOpenInputs={(sourceId) => {
+              onOpenInputs={(sourceId, mode) => {
                 setAnalysisSourceId(sourceId);
+                setAnalysisEntryMode(mode);
                 setAnalysisProjectId(undefined);
                 setAnalysisInitialTab("inputs");
                 setView("analysis");
@@ -6438,16 +6504,23 @@ function Portal() {
             <DepartmentProjectWorkspace
               key={`${persona.id}:${activeDepartmentScope}:${view}`}
               salesPipeline={{
-                customers: portal.customersRegistry ?? defaultCustomers,
-                enquiries: portal.enquiriesOpportunities ?? defaultEnquiriesOpportunities,
+                customers: hideLocalPreviewData ? [] : portal.customersRegistry ?? defaultCustomers,
+                enquiries: hideLocalPreviewData ? [] : portal.enquiriesOpportunities ?? defaultEnquiriesOpportunities,
                 onOpenNewEnquiry: () => handleOpenCreate("Enquiry"),
                 onOpenCustomerRegister: () => setCustomerRegisterOpen(true),
                 onOpenFeasibilityGate: (projectCode) => {
+                  setAnalysisSourceId(undefined);
+                  setAnalysisEntryMode(undefined);
                   setSelectedProjectId(projectCode);
+                  setAnalysisProjectId(undefined);
+                  setAnalysisInitialTab("analysis");
                   setView("analysis");
                 },
-                onOpenSourceInputs: (sourceId) => {
+                onOpenSourceInputs: (sourceId, mode = "guided") => {
                   setAnalysisSourceId(sourceId);
+                  setAnalysisEntryMode(mode);
+                  setAnalysisProjectId(undefined);
+                  setAnalysisInitialTab("inputs");
                   setView("analysis");
                 },
                 onSendForFeasibility: (enquiry) => setFeasibilityDispatchEnquiry(enquiry),
@@ -6487,11 +6560,11 @@ function Portal() {
               dashboardAudience={persona.kind === "member" ? "member" : persona.kind === "admin" ? "admin" : "lead"}
               dashboardAssignee={persona.person.split(" · ")[0]}
               lead={leadName}
-              records={leadRecords}
-              projects={leadProjects}
-              documents={scopedDocuments}
+              records={hideLocalPreviewData ? [] : leadRecords}
+              projects={hideLocalPreviewData ? [] : leadProjects}
+              documents={hideLocalPreviewData ? [] : scopedDocuments}
               sharedTestMembership={testMembership ?? undefined}
-              approvals={portal.approvals
+              approvals={hideLocalPreviewData ? [] : portal.approvals
                 .map(approvalScope)
                 .filter((approval) => approvalInDepartment(approval, activeDepartmentScope))}
               approvalPersona={persona}
@@ -6508,13 +6581,15 @@ function Portal() {
               onApproveApproval={handleApproveGate}
               onRejectApproval={handleRejectGate}
               onReturnApproval={handleReturnGate}
-              team={allTeamMembers.filter((member) => member.area === activeDepartmentScope)}
+              team={hideLocalPreviewData ? [] : allTeamMembers.filter((member) => member.area === activeDepartmentScope)}
+              canCreateRecord={Boolean(testMembership)}
+              canCreateTask={Boolean(testMembership)}
               projectScope={projectScopes[active.id] ?? "all"}
               onProjectChange={(scope) =>
                 setProjectScopes((current) => ({ ...current, [active.id]: scope as ProjectScope }))
               }
               onCreateProject={
-                activeDepartmentScope === "sales" ? () => handleOpenCreate("Project") : undefined
+                !hideLocalPreviewData && activeDepartmentScope === "sales" ? () => handleOpenCreate("Project") : undefined
               }
               onCreateRecord={() =>
                 handleOpenCreate(
@@ -6527,7 +6602,7 @@ function Portal() {
                       },
                 )
               }
-              onCreateDeliverable={() => {
+              onCreateDeliverable={!hideLocalPreviewData ? () => {
                 const scope = projectScopes[effectiveArea];
                 const project = portal.records.find(
                   (record) =>
@@ -6538,7 +6613,7 @@ function Portal() {
                 setDocumentUploadProjectId(project?.id);
                 setDocumentUploadRequested(true);
                 setModal("documents");
-              }}
+              } : undefined}
               onOpenRecord={(id) => {
                 const record = leadRecords.find((item) => item.id === id);
                 if (record) openRecord(record);
@@ -6593,13 +6668,30 @@ function Portal() {
             />
           ) : view === "analysis" ? (
             testMembership ? (
+              <>
+              {savedRequirementsDraft && <div className="flex flex-wrap items-center gap-2 rounded-md border bg-card px-3 py-1.5 text-xs">
+                <span role="status">Draft saved · {savedRequirementsDraft.reference}</span>
+                <Button size="sm" variant="link" onClick={()=>{
+                  setVaultDocumentId(savedRequirementsDraft.id);
+                  setVaultProjectId(savedRequirementsDraft.projectId);
+                  setDocumentUploadRequested(false);
+                  setView("vault");
+                }}>Open in Vault</Button>
+                <Button size="sm" variant="ghost" onClick={()=>setSavedRequirementsDraft(undefined)}>Dismiss</Button>
+              </div>}
               <SharedProjectAnalysis
                 membership={testMembership}
                 initialSourceId={analysisSourceId}
+                initialEntryMode={analysisSourceId ? analysisEntryMode : undefined}
+                onOpenDraft={(launch) => {
+                  setSavedRequirementsDraft(undefined);
+                  setVaultDraftLaunch(launch);
+                }}
                 initialProjectId={analysisProjectId}
                 initialTab={analysisInitialTab}
                 onShowProgress={(id) => { setAnalysisSourceId(undefined); setAnalysisProjectId(id); setAnalysisInitialTab("analysis"); }}
-                initialSorFile={pendingSorFile}
+                initialSorFile={pendingSorFile?.file}
+                initialSorFileReference={pendingSorFile?.verifiedReference}
                 onInitialSorFileConsumed={()=>setPendingSorFile(undefined)}
                 onOpenProject={(project) => {
                   setSelectedProjectId(project.reference);
@@ -6612,21 +6704,30 @@ function Portal() {
                   setView("project");
                 }}
               />
+              {vaultDraftLaunch && <SharedDocumentVault
+                membership={testMembership}
+                departmentCode={departmentCode(active.short)}
+                initialProjectId={vaultDraftLaunch.projectId}
+                initialDraftLaunch={vaultDraftLaunch}
+                templateSettings={portal.templateSettings ?? defaultTemplateSettings()}
+                onCloseDraftEditor={draft=>{
+                  if(draft) setSavedRequirementsDraft({...draft,projectId:vaultDraftLaunch.projectId});
+                  setVaultDraftLaunch(undefined);
+                }}
+              />}
+              </>
             ) : (
               <ProjectAnalysisOverview
                 key={`${persona.id}:${analysisProjectId ?? "all"}:${analysisSourceId ?? ""}:${analysisInitialTab}`}
                 initialProjectId={analysisProjectId}
                 initialTab={analysisInitialTab}
                 onShowProgress={(id) => { setAnalysisSourceId(undefined); setAnalysisProjectId(id); setAnalysisInitialTab("analysis"); }}
-                projects={analysisFixture
-                  ? [...(persona.kind === "lead" || persona.kind === "member" ? leadProjects : selectableProjects).filter((project) => project.id !== analysisFixture.id), analysisFixture]
-                  : persona.kind === "lead" || persona.kind === "member" ? leadProjects : selectableProjects}
-                sampleProjectId={analysisFixture?.id}
-                onOpenSampleRequirements={(id) => { setAnalysisSourceId(undefined); setAnalysisProjectId(id); setAnalysisInitialTab("inputs"); }}
-                records={analysisLocalRecords}
-                documents={scopedDocuments}
+                projects={hideLocalPreviewData ? [] : analysisProjects}
+                records={hideLocalPreviewData ? [] : analysisLocalRecords}
+                documents={hideLocalPreviewData ? [] : scopedDocuments}
                 viewerDepartmentCode={persona.kind === "lead" || persona.kind === "member" ? effectiveArea.toUpperCase() : undefined}
                 canSwitchAnalysisDepartment={persona.kind === "admin"}
+                canViewRequirements={false}
                 renderProjectInputs={(projectId, openAnalysis) => (
                   <ProjectInputsWorkspace
                     key={projectId === "all" ? (analysisSourceId ?? projectId) : projectId}
@@ -6668,9 +6769,12 @@ function Portal() {
               initialUploadProfileId={documentUploadProfileId}
               initialUploadDepartmentCode={documentUploadDepartmentCode}
               onUploadOpenConsumed={() => setDocumentUploadRequested(false)}
-              onOpenRequirements={(sourceId,sourceFile)=>{
+              onOpenRequirements={(sourceId,file,verifiedReference)=>{
                 setAnalysisSourceId(sourceId);
-                setPendingSorFile(sourceFile);
+                setAnalysisProjectId(undefined);
+                setAnalysisEntryMode(undefined);
+                setAnalysisInitialTab("inputs");
+                setPendingSorFile({file,verifiedReference});
                 setView("analysis");
               }}
               renderLibrary={(library) => (
@@ -7164,12 +7268,14 @@ function Portal() {
           ) : persona.kind === "admin" && adminDepartment === "all" && adminProjectFilter !== "all" && view === "queue" ? (
             <ProjectAnalysisOverview
               key={`admin-project-analysis:${adminProjectFilter}`}
-              projects={selectableProjects as any}
-              records={activeRecords as any}
-              documents={scopedDocuments as any}
+              projects={(hideLocalPreviewData ? [] : selectableProjects) as any}
+              records={(hideLocalPreviewData ? [] : activeRecords) as any}
+              documents={(hideLocalPreviewData ? [] : scopedDocuments) as any}
               initialProjectId={adminProjectFilter}
               initialTab="analysis"
               showProjectSelector={false}
+              canSwitchAnalysisDepartment
+              canViewRequirements={false}
               renderProjectInputs={(projectId) => (
                 <ProjectInputsWorkspace
                   key={projectId}
@@ -7492,8 +7598,6 @@ function Portal() {
           onOpenCustomerRegister={() => setCustomerRegisterOpen(true)}
           onOpenAi4tLifecycle={() => openCurrentProjectLifecycle()}
           onOpenProjectAnalysis={(section = "analysis") => { setAnalysisInitialTab(section); setView("analysis"); }}
-          analysisSection={analysisInitialTab}
-          showAnalysisScenarios={!testMembership}
           onOpenDrive={openDocuments}
           onOpenDraftHub={() => setDraftHubOpen(true)}
           onOpenDirectory={() => setDirectoryOpen(true)}
@@ -7851,6 +7955,7 @@ function Portal() {
                 recordRequest: createUuid(),
                 approvalRequests: {},
               };
+              const masterParameters = await loadMasterRequirements();
               const sourceId = await importSharedSor(
                 parsedSor,
                 sorRun.current,
@@ -7862,67 +7967,72 @@ function Portal() {
                     (await writeSorRecord({
                       data: { action: "create_record", payload, requestId },
                     })) as { id?: string },
+                  ...(sourceFile ? { attachOriginal: async (sourceId: string, requestId: string) => {
+                    const salesDepartmentId = departmentIds["SAL"] || "";
+                    if (!salesDepartmentId) throw new Error("Sales department is unavailable for the source link.");
+                    const digest = await crypto.subtle.digest("SHA-256", await sourceFile.arrayBuffer());
+                    const checksum = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+                    const document = await registerSorDocument({ data: {
+                      requestId,
+                      payload: {
+                        title: `SOR · ${parsedSor.projectTitle}`.slice(0, 300),
+                        documentType: "Customer SOR",
+                        scope: "department",
+                        departmentId: salesDepartmentId,
+                        recordId: sourceId,
+                      },
+                    } });
+                    const upload = await beginSorFileUpload({ data: {
+                      documentId: document.id, revision: "01", name: sourceFile.name,
+                      contentType: sourceFile.type || "application/octet-stream",
+                      sizeBytes: sourceFile.size, checksum,
+                    } });
+                    if (!upload.duplicate && upload.signedUploadUrl) {
+                      const response = await fetch(upload.signedUploadUrl, {
+                        method: "PUT", headers: { "Content-Type": sourceFile.type || "application/octet-stream" }, body: sourceFile,
+                      });
+                      if (!response.ok) throw new Error("The private source upload did not complete.");
+                    }
+                    await finishSorFileUpload({ data: { fileId: upload.file.id } });
+                    return `Vault document ${document.id} · File ${upload.file.id} · Rev ${upload.file.revision} · SHA-256 ${checksum}`;
+                  } } : {}),
                   createSheet: (sourceId) =>
                     writeSorInputs({
                       data: { action: "create", payload: { sourceId, scope: "Client" } },
                     }),
+                  addNominalVoltage: (sheet) => writeSorInputs({
+                    data: { action: "add_parameter", payload: {
+                      sheetId: sheet.id, expectedVersion: sheet.version,
+                      label: "INT-0047 · What is the nominal voltage?",
+                      hint: "Electrical device selected · Unit V · AIS-140 / ISO 16750",
+                      reviewers: ["EHW", "QA"].filter(code => departmentIds[code]).join(","),
+                    } },
+                  }),
+                  addMasterParameter: (sheet, entry) => writeSorInputs({ data: { action: "add_parameter", payload: {
+                    sheetId: sheet.id,
+                    expectedVersion: sheet.version,
+                    label: `${entry.id} · ${entry.name}`.slice(0, 150),
+                    hint: [`Ask when: ${entry.trigger}`, `Unit: ${entry.unit}`, `Standard: ${entry.std}`, `Choices / target: ${entry.val}`].join("\n"),
+                    reviewers: entry.depts.filter(code => code !== "SAL" && code !== "CLIENT" && Boolean(departmentIds[code])).join(","),
+                  } } }),
                   saveInput: (payload) => writeSorInputs({ data: { action: "input", payload } }),
-                  requestReview: (recordId, departmentId, requestId) =>
-                    writeSorRecord({
-                      data: {
-                        action: "request_approval",
-                        requestId,
-                        payload: { record_id: recordId, reviewer_department_id: departmentId },
-                      },
-                    }),
+                  dispatchFeasibility: async (sourceId, requestId) => {
+                    const current = (await loadSorWorkspace()).records.find(record => record.id === sourceId);
+                    if (!current) throw new Error("The saved opportunity could not be loaded for feasibility dispatch.");
+                    if (current.fields["feasibilityDispatchedAt"]) return;
+                    await dispatchSorFeasibility({ data: { requestId, payload: {
+                      mode: "dispatch", sourceId, expectedUpdatedAt: current.updated_at,
+                      dispatchFeasibility: true, feasibilityDepts: parsedSor.feasibilityDepartments,
+                    } } });
+                  },
                 },
+                sourceFile?.name,
+                masterParameters,
               );
-              let originalAttached = false;
-              let attachmentNote = "";
-              if (sourceFile) {
-                try {
-                  const salesDepartmentId = departmentIds["SAL"] || "";
-                  if (!salesDepartmentId) throw new Error("Sales department is unavailable for the source link.");
-                  const digest = await crypto.subtle.digest("SHA-256", await sourceFile.arrayBuffer());
-                  const checksum = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
-                  sorRun.current!.sourceDocumentRequestId ||= createUuid();
-                  const document = await registerSorDocument({ data: {
-                    requestId: sorRun.current!.sourceDocumentRequestId!,
-                    payload: {
-                      title: `SOR · ${parsedSor.projectTitle}`.slice(0, 300),
-                      documentType: "Customer SOR",
-                      scope: "internal",
-                      departmentId: salesDepartmentId,
-                      recordId: sourceId,
-                    },
-                  } });
-                  const upload = await beginSorFileUpload({ data: {
-                    documentId: document.id, revision: "01", name: sourceFile.name,
-                    contentType: sourceFile.type || "application/octet-stream",
-                    sizeBytes: sourceFile.size, checksum,
-                  } });
-                  if (!upload.duplicate && upload.signedUploadUrl) {
-                    const response = await fetch(upload.signedUploadUrl, {
-                      method: "PUT", headers: { "Content-Type": sourceFile.type || "application/octet-stream" }, body: sourceFile,
-                    });
-                    if (!response.ok) throw new Error("The private source upload did not complete.");
-                  }
-                  await finishSorFileUpload({ data: { fileId: upload.file.id } });
-                  originalAttached = true;
-                } catch (cause) {
-                  attachmentNote = ` The Opportunity and inputs were saved, but the original file was not confirmed in private storage: ${cause instanceof Error ? cause.message : "upload failed"}`;
-                }
-              }
-              if (sourceFile && !originalAttached) {
-                // Keep the modal, source File, and stable import request IDs alive.
-                // Retrying the unchanged draft reuses the Opportunity, sheet,
-                // department-review IDs, document request, and file checksum.
-                throw new Error(`${attachmentNote.trim()} Keep this SOR open and retry the same import to attach its original without creating another Opportunity.`);
-              }
               sorRun.current = null;
               setAnalysisSourceId(sourceId);
               announce(
-                `Opportunity, draft inputs and selected department review requests saved to your shared account.${sourceFile ? (originalAttached ? " Original SOR is attached privately to that Opportunity." : attachmentNote) : " No source file was selected."} No project was created.`,
+                `Opportunity and draft inputs saved. Feasibility was dispatched using the configured department responsibilities.${sourceFile ? " Verified original SOR is linked privately to that Opportunity." : ""}`,
               );
               setView("analysis");
               return;
@@ -8847,6 +8957,7 @@ function Portal() {
           {notice}
         </div>
       )}
+      {testMembership && !signedOut && <PortalVoiceAssistant />}
     </main>
   );
 }
@@ -9754,6 +9865,7 @@ function AutoDraftHub({
 }) {
   const loadSharedWorkspace = useServerFn(getSharedTestWorkspace);
   const loadRequirementSheets = useServerFn(getProjectInputs);
+  const loadRequirementScopeVersion = useServerFn(getProjectInputScopeVersion);
   const sharedWorkspaceQuery = useQuery({
     queryKey: ["auto-draft-project-source", membership?.organizationId, membership?.membershipId],
     queryFn: () => loadSharedWorkspace(),
@@ -9764,6 +9876,13 @@ function AutoDraftHub({
     queryKey: ["auto-draft-locked-requirements", membership?.organizationId, membership?.membershipId],
     queryFn: () => loadRequirementSheets(),
     enabled: Boolean(membership),
+    retry: false,
+  });
+  const requirementScopeVersionQuery = useQuery({
+    queryKey: ["project-input-scope-version", membership?.organizationId, membership?.membershipId],
+    queryFn: () => loadRequirementScopeVersion(),
+    enabled: Boolean(membership),
+    staleTime: Infinity,
     retry: false,
   });
   const [saveError, setSaveError] = useState("");
@@ -9804,7 +9923,7 @@ function AutoDraftHub({
     ? Object.entries(lockedRequirementSheet.parameter_values).flatMap(([id, value]) => {
         const finalValue = value.finalValue.trim();
         if (!finalValue) return [];
-        const parameter = [...PROJECT_INPUT_PARAMETERS, ...lockedRequirementSheet.custom_parameters].find((item) => item.id === id);
+        const parameter = inputParametersForSheet(lockedRequirementSheet.custom_parameters, requirementScopeVersionQuery.data === "catalogue-v1").find((item) => item.id === id);
         return [[parameter?.label ?? id, finalValue, `Customer Requirements ${lockedRequirementSheet.id} · Rev ${lockedRequirementSheet.revision} · locked`]];
       })
     : [];
@@ -14017,16 +14136,19 @@ function AdminCommandCenter({
       ) : tab === "demo" ? (
         <DemoDataPanel loaded={portal.demoLoaded} onLoad={onLoadDemo} />
       ) : tab === "templates" ? (
-        <TemplateSettingsEditor
-          settings={portal.templateSettings ?? defaultTemplateSettings()}
-          onChange={(templateSettings) => onUpdate((state) => ({ ...state, templateSettings }))}
-          onSave={() =>
-            onLog(
-              "Document template settings saved",
-              "Header, footer, locations and numbering updated",
-            )
-          }
-        />
+        sharedMembership?.role === "admin" ? (
+          <OrganizationBrandingEditor
+            membership={sharedMembership}
+            settings={portal.templateSettings ?? defaultTemplateSettings()}
+            onChange={(templateSettings) => onUpdate(state => ({ ...state, templateSettings }))}
+          />
+        ) : (
+          <TemplateSettingsEditor
+            settings={portal.templateSettings ?? defaultTemplateSettings()}
+            onChange={(templateSettings) => onUpdate(state => ({ ...state, templateSettings }))}
+            onSave={() => onLog("Document template settings saved", "Header, footer, locations and numbering updated")}
+          />
+        )
       ) : tab === "company" ? (
         <div className="space-y-5">
           <p className="text-sm text-muted-foreground">
@@ -17385,15 +17507,112 @@ function TemplateSettingsPanel({
   );
 }
 
+function OrganizationBrandingEditor({
+  membership, settings, onChange,
+}: {
+  membership: TestMembership;
+  settings: TemplateSettings;
+  onChange: (settings: TemplateSettings) => void;
+}) {
+  const load = useServerFn(getPublishedDocumentBranding);
+  const publish = useServerFn(publishDocumentBranding);
+  const profile = useQuery({
+    queryKey: ["organization-document-branding", membership.organizationId, membership.membershipId],
+    queryFn: () => load(),
+  });
+  const [edit, setEdit] = useState<{ settings: TemplateSettings; expectedVersion: number }>();
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const current = profile.data?.profile;
+
+  if (profile.isPending) return <p role="status">Loading organization branding…</p>;
+  if (profile.isError) return <p role="alert">Organization branding could not be loaded.</p>;
+  if (!profile.data.available) {
+    return <div className="space-y-4">
+      <p role="status">Shared branding is unavailable on this database. These settings apply in this browser.</p>
+      <TemplateSettingsEditor settings={settings} onChange={onChange} onSave={() => setFeedback("Browser settings saved.")} />
+      {feedback && <p role="status">{feedback}</p>}
+    </div>;
+  }
+
+  const value = edit?.settings ?? { ...settings, ...current?.settings };
+  async function save() {
+    if (saving) return;
+    setSaving(true);
+    setFeedback("");
+    try {
+      const published = await publish({
+        data: { expectedVersion: edit?.expectedVersion ?? current?.version ?? 0, settings: { ...value, logoImage: value.logoImage ?? "" } },
+      });
+      await profile.refetch();
+      setEdit(undefined);
+      setFeedback("Published organization branding Rev " + published.version + ".");
+    } catch (error) {
+      setFeedback(error instanceof Error && error.message.includes("STALE_DOCUMENT_BRANDING")
+        ? "Another administrator published a revision. Reload the approved settings before publishing again."
+        : "Branding could not be published. Check the company name and logo.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <div className="space-y-4">
+    <div className="flex flex-wrap items-center gap-3">
+      <p className="text-xs text-muted-foreground">
+        {current ? "Published organization branding Rev " + current.version : "Organization branding has not been published."}
+      </p>
+      <button type="button" className="text-xs underline" disabled={saving} onClick={() => {
+        setEdit(undefined);
+        setFeedback("");
+        void profile.refetch();
+      }}>Reload approved settings</button>
+    </div>
+    <TemplateSettingsEditor
+      settings={value}
+      onChange={next => setEdit(previous => ({ settings: next, expectedVersion: previous?.expectedVersion ?? current?.version ?? 0 }))}
+      onSave={() => void save()}
+      saveLabel={saving ? "Publishing…" : "Approve and publish branding"}
+      saveDisabled={saving || !value.companyName.trim()}
+      scopeNotice="New hardware drafts retain the approved organization branding revision used at registration."
+    />
+    {feedback && <p role="status">{feedback}</p>}
+  </div>;
+}
 function TemplateSettingsEditor({
   settings,
   onChange,
   onSave,
+  saveLabel = "Save template settings",
+  saveDisabled = false,
+  scopeNotice = "Changes update template previews in this browser.",
 }: {
   settings: TemplateSettings;
   onChange: (settings: TemplateSettings) => void;
   onSave: () => void;
+  saveLabel?: string;
+  saveDisabled?: boolean;
+  scopeNotice?: string;
 }) {
+  const [logoError, setLogoError] = useState("");
+  async function uploadLogo(file: File | undefined) {
+    if (!file) return;
+    setLogoError("");
+    if (file.type !== "image/png" || file.size > maxDocumentLogoBytes) {
+      setLogoError("Choose a PNG logo up to 64 KB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => setLogoError("The logo file could not be read.");
+    reader.onload = () => {
+      const image = typeof reader.result === "string" ? reader.result : undefined;
+      if (!parseDocumentLogo(image)) {
+        setLogoError("Choose a valid PNG no larger than 960 × 320 pixels.");
+        return;
+      }
+      onChange({ ...settings, logoImage: image });
+    };
+    reader.readAsDataURL(file);
+  }
   const update = (key: keyof TemplateSettings, value: string) =>
     onChange({ ...settings, [key]: value });
   return (
@@ -17402,7 +17621,7 @@ function TemplateSettingsEditor({
         <div className="ops-section-header">
           <p className="text-sm font-semibold">Organization & document settings</p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Changes update every full-page template preview immediately in this browser.
+            {scopeNotice}
           </p>
         </div>
         <div className="grid gap-4 p-4 md:grid-cols-2">
@@ -17416,6 +17635,20 @@ function TemplateSettingsEditor({
             value={settings.logoBadge}
             onChange={(value) => update("logoBadge", value)}
           />
+          <div className="grid gap-2 text-xs">
+            <label className="grid gap-1 font-medium">
+              Approved document logo (PNG)
+              <input type="file" accept="image/png" onChange={event => {
+                void uploadLogo(event.target.files?.[0]);
+                event.target.value = "";
+              }} />
+            </label>
+            {logoError && <p role="alert" className="text-destructive">{logoError}</p>}
+            {settings.logoImage && <div className="flex items-center gap-3">
+              <img src={settings.logoImage} alt="Configured document logo" className="max-h-10 max-w-24 object-contain" />
+              <button type="button" className="underline" onClick={() => onChange({ ...settings, logoImage: undefined })}>Remove logo</button>
+            </div>}
+          </div>
           <TextField
             label="Document prefix"
             value={settings.prefix}
@@ -17462,7 +17695,7 @@ function TemplateSettingsEditor({
         </div>
       </section>
       <div className="flex justify-end">
-        <Action label="Save template settings" primary onClick={onSave} />
+        <Action label={saveLabel} primary onClick={onSave} disabled={saveDisabled} />
       </div>
     </div>
   );
@@ -18335,8 +18568,6 @@ function MobileMenu({
   onOpenCustomerRegister,
   onOpenAi4tLifecycle,
   onOpenProjectAnalysis,
-  analysisSection,
-  showAnalysisScenarios,
   onOpenDrive,
   onOpenDraftHub,
   onOpenDirectory,
@@ -18370,8 +18601,6 @@ function MobileMenu({
   onOpenCustomerRegister?: (() => void) | undefined;
   onOpenAi4tLifecycle?: (() => void) | undefined;
   onOpenProjectAnalysis?: RoleAwareSidebarProps["onOpenProjectAnalysis"];
-  analysisSection?: RoleAwareSidebarProps["analysisSection"];
-  showAnalysisScenarios?: boolean | undefined;
   onOpenDrive?: (() => void) | undefined;
   onOpenDraftHub?: (() => void) | undefined;
   onOpenDirectory?: (() => void) | undefined;
@@ -18412,8 +18641,6 @@ function MobileMenu({
           onOpenCustomerRegister={onOpenCustomerRegister}
           onOpenAi4tLifecycle={onOpenAi4tLifecycle}
           onOpenProjectAnalysis={onOpenProjectAnalysis}
-          analysisSection={analysisSection}
-          showAnalysisScenarios={showAnalysisScenarios}
           onOpenDrive={onOpenDrive}
           onOpenDraftHub={onOpenDraftHub}
           onOpenDirectory={onOpenDirectory}

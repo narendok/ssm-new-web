@@ -6,6 +6,7 @@ import {
   DEFAULT_PHASE_DURATIONS,
   getDefaultStageDurationDays,
   validateLifecycleRevision,
+  sortLifecycleStagesByCompanyPhase,
   type LifecycleRevision,
   type LifecycleStageDefinition,
   type CompanyPhase,
@@ -38,7 +39,7 @@ export function LifecycleSettingsEditor({
     revision.stages.find((s) => s.code === initialSelectedStage)?.phase ?? "TG_0";
   const [draft, setDraft] = useState<LifecycleRevision>(() => ({
     ...structuredClone(revision),
-    stages: (editableDepartmentCodes == null
+    stages: sortLifecycleStagesByCompanyPhase((editableDepartmentCodes == null
       ? completeLifecycleDefinitions(revision)
       : structuredClone(revision.stages)
     ).map((s) => ({
@@ -61,7 +62,7 @@ export function LifecycleSettingsEditor({
               I: [],
             } }
           : {}),
-    })),
+    }))),
   }));
   const [selected, setSelected] = useState(initialSelectedStage);
   const [selectedPhase, setSelectedPhase] = useState<CompanyPhase>(initialSelectedPhase);
@@ -69,7 +70,14 @@ export function LifecycleSettingsEditor({
   const [busy, setBusy] = useState(false);
   const [departmentFilter, setDepartmentFilter] = useState("");
   const [search, setSearch] = useState("");
-  const [savedRevision, setSavedRevision] = useState(() => JSON.stringify(draft));
+  const [savedRevision, setSavedRevision] = useState(() => {
+    const byCode = new Map(draft.stages.map((stage) => [stage.code, stage]));
+    const normalizedSavedOrder = [
+      ...revision.stages.map((stage) => byCode.get(stage.code)).filter((stage): stage is LifecycleStageDefinition => !!stage),
+      ...draft.stages.filter((stage) => !revision.stages.some((saved) => saved.code === stage.code)),
+    ];
+    return JSON.stringify({ ...draft, stages: normalizedSavedOrder });
+  });
   const pending = useRef<{ signature: string; value: LifecycleRevision } | null>(null);
   const scopedCodes = editableDepartmentCodes == null ? null : new Set(editableDepartmentCodes);
   const canEditAll = scopedCodes === null;
@@ -106,7 +114,8 @@ export function LifecycleSettingsEditor({
   const changedPhases = COMPANY_PHASES.filter(([phase]) =>
     JSON.stringify(draft.phaseDurations?.[phase]) !== JSON.stringify(saved.phaseDurations?.[phase]),
   );
-  const dirty = changedStageCodes.length > 0 || changedPhases.length > 0;
+  const stageOrderChanged = draft.stages.map((s) => s.code).join("\u0000") !== saved.stages.map((s) => s.code).join("\u0000");
+  const dirty = changedStageCodes.length > 0 || changedPhases.length > 0 || stageOrderChanged;
   const selectPhase = (phase: CompanyPhase) => {
     setSelectedPhase(phase);
     setSelected(
@@ -807,6 +816,9 @@ export function LifecycleSettingsEditor({
           <strong>
             {changedStageCodes.length} stage{changedStageCodes.length === 1 ? "" : "s"} · {changedPhases.length} phase duration{changedPhases.length === 1 ? "" : "s"} changed
           </strong>
+          {stageOrderChanged && (
+            <p className="mt-1 text-xs">Lifecycle order correction: stages are grouped by the declared TG-0 through TG-9 phase sequence; stage order inside each phase is preserved.</p>
+          )}
           <ul className="mt-2 space-y-1">
             {[...changedStages, ...(draft.retiredStages ?? []).filter((s) => changedStageCodes.includes(s.code) && retiredStageCodes.has(s.code))].map((s) => (
               <li key={s.code}>

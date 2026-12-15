@@ -3,8 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
 import { getSharedTestWorkspace, mutateSharedTestWorkspace } from "@/lib/shared-test.functions";
-import { getProjectInputs } from "@/lib/project-inputs.functions";
-import { PROJECT_INPUT_PARAMETERS } from "@/lib/project-inputs";
+import { getProjectInputScopeVersion, getProjectInputs } from "@/lib/project-inputs.functions";
+import { inputParametersForSheet } from "@/lib/project-inputs";
 import type { SharedJson, SharedTestAction, SharedTestSnapshot } from "@/lib/shared-test.schema";
 import type { TestMembership } from "@/lib/test-auth.functions";
 import { createProjectPartRequest, getSharedInventoryPartCatalog, releaseSharedProjectBom, updateSharedPartCosting } from "@/lib/shared-inventory.functions";
@@ -48,6 +48,7 @@ export function SharedSupplyChainWorkspace({
 }) {
   const load = useServerFn(getSharedTestWorkspace);
   const loadProjectInputs = useServerFn(getProjectInputs);
+  const loadScopeVersion = useServerFn(getProjectInputScopeVersion);
   const loadInventory = useServerFn(getSharedInventoryPartCatalog);
   const write = useServerFn(mutateSharedTestWorkspace);
   const saveCostingRpc = useServerFn(updateSharedPartCosting);
@@ -65,6 +66,11 @@ export function SharedSupplyChainWorkspace({
     queryKey: ["project-input-sheets", membership.organizationId, membership.membershipId],
     queryFn: () => loadProjectInputs(), retry: false,
   });
+  const scopeVersionQuery = useQuery({
+    queryKey: ["project-input-scope-version", membership.organizationId, membership.membershipId],
+    queryFn: () => loadScopeVersion(), retry: false, staleTime: Infinity,
+  });
+  const catalogueScopeEnabled = scopeVersionQuery.data === "catalogue-v1";
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [selectedBomId, setSelectedBomId] = useState("");
   const [lines, setLines] = useState<BomLine[]>([emptyLine()]);
@@ -104,7 +110,7 @@ export function SharedSupplyChainWorkspace({
     .filter((sheet) => sheet.project_record_id === projectId && sheet.status === "Approved")
     .sort((left, right) => right.version - left.version)[0];
   const keyPartRequirements = approvedRequirementSheet
-    ? [...PROJECT_INPUT_PARAMETERS, ...approvedRequirementSheet.custom_parameters].flatMap((parameter) => {
+    ? inputParametersForSheet(approvedRequirementSheet.custom_parameters, catalogueScopeEnabled).flatMap((parameter) => {
         const response = approvedRequirementSheet.parameter_values[parameter.id];
         const finalValue = response?.finalValue.trim();
         if (!finalValue || response?.required === false || (parameter.lead !== "EHW" && !parameter.consumers.includes("EHW") && !parameter.consumers.includes("PUR"))) return [];
@@ -248,7 +254,7 @@ export function SharedSupplyChainWorkspace({
     const requirements = Object.entries(sheet.parameter_values).flatMap(([id, value]) => {
       const textValue = value.finalValue.trim();
       if (!textValue) return [];
-      const parameter = [...PROJECT_INPUT_PARAMETERS, ...sheet.custom_parameters].find((item) => item.id === id);
+      const parameter = inputParametersForSheet(sheet.custom_parameters, catalogueScopeEnabled).find((item) => item.id === id);
       return [{ label: parameter?.label ?? id, value: textValue }];
     });
     onOpenDraftHub(project.reference, {
