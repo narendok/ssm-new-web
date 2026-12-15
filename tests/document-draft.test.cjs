@@ -1531,6 +1531,12 @@ test('technical PRS Word draft applies Arial styles, AIS-140 margins and single-
         ['INT-0088 · Unmapped field','TBD — owner confirmation required','No source provided']]}],
     missingFields:['Requirements baseline approval pending','Reviewer decision pending']});
   assert.equal(mappedLockedRequirementCount(draft.sections, true),2);
+  assert.equal(mappedLockedRequirementCount([{title:'Locked custom rows',rows:[
+    ['custom_a6276922-cb61-43ef-b5a4-a35a6fabd75f · INT-0022 · GNSS function','Approved · Yes','Frozen Rev 1'],
+  ]}], true),1);
+  assert.equal(mappedLockedRequirementCount([{title:'Locked custom rows',rows:[
+    ['custom_a6276922-cb61-43ef-b5a4-a35a6fabd75f · INT-0022 · GNSS function','Approved · Yes','Frozen Rev 1'],
+  ]}], false),0);
   const parts = unzipSync(buildDraftDocx({documentId:'PRS-TEST-01',title:'Technical Product Requirement Specification',revision:'Rev 01',
     project:'Synthetic TEST project',stage:'HW_01',date:'2026-12-14',classification:'Internal engineering document',
     preparedBy:{name:'TEST Author',role:'Draft registrant',status:'Pending',date:'2026-12-14'}},draft,
