@@ -316,3 +316,11 @@ The current Shared TEST workspace snapshot contains one linked generated AIS140 
 - Fresh Project Analysis workflow read after a full localhost reload shows two EHW tasks `In Progress`: `Author, review, and baseline hardware feasibility technical report` and `Draft preliminary hardware architecture block diagram and functional partition`. Both remain assigned to Avery Vale and belong to AIS140 project `c2d1d6ae-5452-4b46-8907-7ec6993c60c0`.
 - The other three G0_02 tasks remain `Open`; G0_02 is still current and the lifecycle remains 2/95 stages (2%). The earlier five-open-task observation is superseded by this later readback after the drafts were saved.
 - Stage exit and cross-department feasibility are not approved. The saved workflow shows four previous deliverables complete/approved, zero linked handoffs, and no G0_02 stage completion evidence.
+
+## EHW Vault preview after reload — 16 Dec 2026
+
+- Reopened the project-linked EHW architecture draft in the in-app localhost browser as Avery Vale (EHW Lead), then reloaded and reopened its Preview. TEST sign-in and the selected document restored successfully.
+- Draft `HLPL-AIS140-A3-TEST-01-EHW-DOC-25B1A64EFDF14D829DB069061308205C-01` renders the saved synthetic AIS140 Amendment 3 scope and source trace. The preview shows requirements baseline Rev 1 / version 129 as Frozen / Approved and explicitly says requirements approval is not pending.
+- The document remains `Draft · not submitted`, `Draft / unissued`, and `Release: Not recorded`. Its 15 open items are document/design inputs and evidence, including board and firmware revisions, RFID interface, operating limits, and backend/Fleet App contract. Those open items do not reopen the requirements baseline.
+- A Sales-owned architecture draft is not visible to the EHW role; its inaccessible route returned a permission-safe empty-row result. The EHW-owned draft loaded normally. This confirms the read path enforces the document's department scope; it was not a localhost outage.
+- No requirement, task, review, stage, approval, or release record was changed in this verification. G0_02 remains active at 2/95 stages; lifecycle progression still requires evidenced technical decisions and authorized reviews.
