@@ -247,7 +247,7 @@ export function ProjectAnalysisOverview({
                 <ProjectFlowDiagram key={`${a.project.id}:${departmentCode || "all"}`} fields={a.project.fields} tasks={scopedTasks} deliverables={updates.deliverables} documents={scopedDocuments} departmentCode={departmentCode || undefined} onManageWork={canManageWorkflow && onOpenProject ? () => onOpenProject(a.project) : undefined} canCompleteTask={canCompleteTask} onCompleteTask={onCompleteTask} taskAssignment={taskAssignment} taskUpdatePending={taskUpdatePending} taskUpdateError={taskUpdateError}/>
                 <section aria-label="Project quick view" className="grid gap-2 rounded-lg border border-border p-3 sm:grid-cols-2">
                   <div>
-                    <h3 className="font-semibold">Deliverable status</h3>
+                    <h3 className="font-semibold">Lifecycle updates</h3>
                     <p>{updates.deliverables.filter((record) => analysisComplete(record.status)).length} / {updates.deliverables.length} complete or approved</p>
                     <ul className="mt-1 space-y-1 text-muted-foreground">
                       {updates.deliverables.slice(0, 4).map((record) => (
@@ -681,7 +681,7 @@ export function ProjectLifecycleGantt({ fields, workflowStages, updates }: { fie
                   return <div key={phase.code}>
                     <div className="border-b border-border bg-muted">
                       <div className="sticky left-0 w-72 px-3 py-2 text-xs font-semibold">{phase.title}
-                        {phaseUpdates && <p className="font-normal text-muted-foreground">{phaseUpdates.deliverables.filter((record) => analysisComplete(record.status)).length}/{phaseUpdates.deliverables.length} deliverables complete · {phaseUpdates.handoffs.filter((handoff) => handoff.blocked).length}/{phaseUpdates.handoffs.length} handoffs blocked</p>}
+                        {phaseUpdates && <p className="font-normal text-muted-foreground">{phaseUpdates.deliverables.filter((record) => analysisComplete(record.status)).length}/{phaseUpdates.deliverables.length} linked records complete or approved · {phaseUpdates.handoffs.filter((handoff) => handoff.blocked).length}/{phaseUpdates.handoffs.length} handoffs blocked</p>}
                       </div>
                     </div>
                     {phase.rows.map(({ stage, duration, status }) => {
@@ -727,7 +727,7 @@ export function ProjectLifecycleGantt({ fields, workflowStages, updates }: { fie
                 <div className="min-w-0"><strong className="block truncate text-[11px] text-foreground">{phase.title}</strong><span className="text-[10px] text-muted-foreground">{phase.complete}/{phase.rows.length} stages · {phase.duration}d · {phaseStatus}</span>
                   {phaseUpdates && (phaseUpdates.deliverables.length > 0 || phaseUpdates.handoffs.length > 0) && (
                     <p className="text-[10px] text-muted-foreground">
-                      {phaseUpdates.deliverables.filter((record) => analysisComplete(record.status)).length}/{phaseUpdates.deliverables.length} deliverables complete · {phaseUpdates.handoffs.filter((handoff) => handoff.blocked).length}/{phaseUpdates.handoffs.length} handoffs blocked
+                      {phaseUpdates.deliverables.filter((record) => analysisComplete(record.status)).length}/{phaseUpdates.deliverables.length} linked records complete or approved · {phaseUpdates.handoffs.filter((handoff) => handoff.blocked).length}/{phaseUpdates.handoffs.length} handoffs blocked
                     </p>
                   )}
                 </div>

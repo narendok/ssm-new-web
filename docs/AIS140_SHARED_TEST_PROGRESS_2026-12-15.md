@@ -391,3 +391,10 @@ The current Shared TEST workspace snapshot contains one linked generated AIS140 
 - The 12 V reference variant is described with an 8–16 V DC operating range; other source variants use 8–60 V. PRS Rev A also gives a candidate backup mode of at least 4 hours with position reporting at 60 seconds. These are candidate source values only, not approved limits for this Shared TEST project's selected hardware.
 - Architecture Rev A identifies periodic/event reporting, backup energy, emergency request, tamper detection and store-and-forward as statutory-function blocks, while excluding the server/protocol implementation. These topics were added to the scope audit with explicit source citations and review owners.
 - Reworked `AIS140-A3-REQUIREMENT-COVERAGE-AUDIT.csv` into eight source-linked scope decision groups. The frozen Rev 01 sheet, tasks and lifecycle records remain unchanged. `G0_02` stays open until the exact product variant, board/BOM/firmware and its project-specific feasibility evidence are reviewed.
+
+## Project Analysis lifecycle summary wording — 16 Dec 2026
+
+- Live Shared TEST review showed Project Analysis Quick View was labelling every non-task lifecycle record as a “deliverable”; stage evidence and stage-completion records therefore appeared as completed deliverables next to separate unissued Vault drafts.
+- Changed the Quick View heading to “Lifecycle updates” and the Gantt phase metric to “linked records complete or approved.” The Vault project-documents list remains the place for actual draft/released document status.
+- Verified in authenticated localhost EHW session: AIS140 stays at `G0_02`, 2/95 stages complete, five EHW tasks visible, 4/4 lifecycle records approved/complete, and seven Vault project documents remain separate. The Gantt shows 3/3 linked records for TG-0, not “deliverables complete.” No task, requirement, review, stage or document status was changed.
+- `npm run build` passed. Existing TanStack validator-deprecation and large-chunk warnings remain.
