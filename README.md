@@ -1,18 +1,8 @@
-# SSM New
+# SSM One Web
 
-Build the operational portal described in the attached specification. Start with the seven-area responsive interface and setup wizard.
+For a fresh portal, start with the [Web Portal Rebuild Blueprint](docs/WEB_PORTAL_REBUILD_BLUEPRINT.md). It defines the product, record ownership, role boundaries and acceptance order. Use the [Project Lifecycle Roadmap](docs/PROJECT_LIFECYCLE_ROADMAP.md) for current priorities and the [Web Implementation Plan](SSM_ONE_WEB_IMPLEMENTATION_PLAN.md) for technical detail and dated evidence.
 
-This project was built with [Lovable](https://lovable.dev).
-
-**Live app**: https://seven-seas-portal.lovable.app (current published URL; Lovable project rename is pending access)
-
-## Build with Lovable
-
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/a3399684-daab-4b38-8666-187b96b451af).
-
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
+GitHub sync and hosting deployment are separate steps. Use the isolated Shared TEST environment for synthetic records and live acceptance.
 
 ## Development
 
