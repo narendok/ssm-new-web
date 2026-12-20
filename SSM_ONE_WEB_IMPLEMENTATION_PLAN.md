@@ -1,6 +1,6 @@
 # SSM One Web Implementation Plan
 
-**Updated 19 December 2026.** For a fresh portal, start with the [Web Portal Rebuild Blueprint](docs/WEB_PORTAL_REBUILD_BLUEPRINT.md). This plan holds detailed implementation and historical acceptance evidence. The [Project Lifecycle Roadmap](docs/PROJECT_LIFECYCLE_ROADMAP.md) tracks current workflow decisions and priorities.
+**Updated 19 December 2026.** For a fresh portal, start with the [Web Portal Rebuild Blueprint](https://github.com/narendok/SSM-new/blob/main/01_Master_Architecture_and_Governance/WEB_PORTAL_REBUILD_BLUEPRINT.md). This plan holds detailed implementation and historical acceptance evidence. The [Project Lifecycle Roadmap](docs/PROJECT_LIFECYCLE_ROADMAP.md) tracks current workflow decisions and priorities.
 
 [Current delivery](#current-implementation-and-acceptance) · [Plan and evidence links](#plan-and-evidence-links) · [Web safeguards](#web-architecture-and-safeguards) · [Acceptance checklist](#acceptance-checklist) · [Historical checkpoints](#historical-implementation-checkpoints)
 
