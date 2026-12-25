@@ -31,3 +31,17 @@ test("ordinary stage errors are preserved for actionable feedback", () => {
   const original = "APPROVAL_REQUIRED: stage has pending approvals";
   assert.equal(moduleExports.sharedStageSaveError("advance_stage", original), original);
 });
+
+test("stage evidence feedback preserves the required record and avoids duplicate work", () => {
+  const raw = "REQUIRED_STAGE_EXIT_EVIDENCE_MISSING: Stage evidence · G0_01";
+  const explain = moduleExports.sharedStageSaveError;
+  for (const action of ["request_stage_completion", "advance_stage"]) {
+    assert.match(explain(action, raw), /G0_01.*approved or released.*project and stage.*existing record/);
+    assert.match(explain(action, "REQUIRED_STAGE_EXIT_EVIDENCE_MISSING: Schematic"), /Schematic.*original file/);
+    assert.match(explain(action, "STAGE_WORK_INCOMPLETE"), /Cancelled tasks/);
+  }
+  assert.equal(explain("create_record", raw), raw);
+});
+test("stale task edits require comparison before retry", () => {
+  assert.match(moduleExports.sharedStageSaveError("update_task", "STALE_WRITE: Reload before saving"), /Refresh and compare/);
+});
