@@ -21,8 +21,8 @@ export const AIS140_DELIVERABLE_SOURCES: readonly AIS140DeliverableSource[] = [
   { id: "datasheet", sourceFile: "TCU-03_AIS-140_SSM-AIS140-001_Datasheet_CONTENT_FINAL.docx", family: "Datasheet", templateTypes: ["DATASHEET"], titleMatch: /datasheet/i, support: "partial-draft", limitation: "Draft is composed from the locked selected set; product claims, configuration details and release still require owner evidence and review." },
   { id: "installation-guide", sourceFile: "TCU-03_AIS-140_User-Manual-and-Installation-Guide_CONTENT_FINAL.docx", family: "User and installation guide", templateTypes: ["AIS140-INSTALL-GUIDE"], titleMatch: /user.{0,20}installation guide|installation guide/i, support: "partial-draft", limitation: "Portal draft preserves the reference outline and source hash; all vehicle wiring and install steps remain held until the exact hardware, harness, vehicle and safety approvals are linked." },
   { id: "key-parts", sourceFile: "TCU-03_AIS-140_Key-Part-Analysis_CONTENT_FINAL.docx", family: "Key-parts analysis", templateTypes: ["KEY-PARTS"], titleMatch: /key[ -]part(?:s)? analysis/i, support: "partial-draft", limitation: "Project-specific component selections remain unapproved until exact revisions, BOM and qualification evidence are reviewed; TCU-03 values stay reference-only." },
-  { id: "bot-bom", sourceFile: "TCU-03_AIS-140_BOT-BOM_V3.3.5_CAN-FW-TBD.xlsx", family: "BOT bill of materials", templateTypes: ["BOM"], titleMatch: /^(?!.*\bTOP\b).*\bBOT\b.*\bBOM\b|^(?!.*\bTOP\b).*\bBOM\b.*\bBOT\b/i, support: "partial-draft", limitation: "BOM workbook support exists; source has formula/reference defects and needs exact board revision, alternates and approval." },
-  { id: "top-bot-bom", sourceFile: "TCU-03_AIS-140_TOP-BOT-BOM_EG915_CAN-FW-TBD.xlsx", family: "TOP/BOT bill of materials", templateTypes: ["BOM"], titleMatch: /\bTOP\b.*\bBOT\b.*\bBOM\b|\bTOP\/BOT\b.*\bBOM\b/i, support: "partial-draft", limitation: "BOM workbook support exists; TOP/BOT applicability and broken source references need owner reconciliation." },
+  { id: "bot-bom", sourceFile: "TCU-03_AIS-140_BOT-BOM_V3.3.5_CAN-FW-TBD.xlsx", family: "BOT bill of materials", templateTypes: ["BOT-REFERENCE", "BOM"], titleMatch: /^(?!.*\bTOP\b).*\bBOT\b.*\bBOM\b|^(?!.*\bTOP\b).*\bBOM\b.*\bBOT\b/i, support: "partial-draft", limitation: "BOM workbook support exists; source has formula/reference defects and needs exact board revision, alternates and approval." },
+  { id: "top-bot-bom", sourceFile: "TCU-03_AIS-140_TOP-BOT-BOM_EG915_CAN-FW-TBD.xlsx", family: "TOP/BOT bill of materials", templateTypes: ["ASSEMBLY-REFERENCE", "BOM"], titleMatch: /\bTOP\b.*\bBOT\b.*\bBOM\b|\bTOP\/BOT\b.*\bBOM\b/i, support: "partial-draft", limitation: "BOM workbook support exists; TOP/BOT applicability and broken source references need owner reconciliation." },
   { id: "pinout", sourceFile: "TCU-03_AIS-140_Connector-Pinout_16Pin-20Pin_CAN-FW-TBD.xlsx", family: "Connector and pinout", templateTypes: ["HSI", "BRINGUP-MATRIX"], titleMatch: /pinout|connector.{0,12}mapping/i, support: "partial-draft", limitation: "Pinout tables can be reviewed in HSI/bring-up; one exact board and harness variant must be selected." },
   { id: "bringup-eol-workbook", sourceFile: "TCU-03_AIS-140_Bring-Up-and-EOL-Test-Spec_Rev0.1_CONTENT_FINAL.xlsx", family: "Bring-up and EOL workbook", templateTypes: ["BRINGUP-MATRIX", "EOL"], titleMatch: /bring.?up.{0,40}(?:eol|test|workbook)|(?:eol|test).{0,40}bring.?up/i, support: "partial-draft", limitation: "Portal evidence workbook is editable; compare all six source tabs, including the full Test Parameters matrix." },
   { id: "eol-facility", sourceFile: "TCU-03_AIS-140_EOL-Facility-Setup_CAN-FW-TBD.xlsx", family: "EOL facility setup", templateTypes: ["STATION-WIRING"], titleMatch: /eol facility|facility setup|station.{0,12}fixture/i, support: "partial-draft", limitation: "Station wiring draft is available; facility capability must remain separate from DUT acceptance limits." },
@@ -42,8 +42,8 @@ export const trackerWork: Record<string, {owner:string; template?:string; next?:
   datasheet:{owner:"EHW",template:"DATASHEET"},
   "installation-guide":{owner:"EHW / QA",template:"AIS140-INSTALL-GUIDE"},
   "key-parts":{owner:"EHW / Purchasing",template:"KEY-PARTS"},
-  "bot-bom":{owner:"EHW / Purchasing",next:"Reconcile BOT schematic, PCB revision and alternate parts."},
-  "top-bot-bom":{owner:"EHW / Purchasing",next:"Confirm TOP applicability and reconcile both PCB exports."},
+  "bot-bom":{template:"BOT-REFERENCE",owner:"EHW / Purchasing",next:"Reconcile BOT schematic, PCB revision and alternate parts."},
+  "top-bot-bom":{template:"ASSEMBLY-REFERENCE",owner:"EHW / Purchasing",next:"Confirm TOP applicability and reconcile both PCB exports."},
   pinout:{owner:"EHW",next:"Match the connector drawing to the board netlist and harness revision."},
   "bringup-eol-workbook":{owner:"EHW / QA",template:"BRINGUP-MATRIX"},
   "eol-facility":{owner:"Manufacturing / QA",template:"STATION-WIRING"},
@@ -89,6 +89,7 @@ export function isAIS140Project(reference: string, title: string): boolean {
 function matchesSourceFamily(source: AIS140DeliverableSource, document: AIS140CoverageDocument): boolean {
   const templateType = document.autoDraftSnapshot?.templateType ?? document.draftType ?? "";
   if (!source.templateTypes.includes(templateType)) return false;
+  if (templateType==="BOT-REFERENCE" || templateType==="ASSEMBLY-REFERENCE") return true;
   if (document.autoDraftSnapshot?.sourceFamilyIds?.includes(source.id)) return true;
   const identity = `${document.title} ${document.autoDraftSnapshot?.sourceReference ?? ""}`;
   return Boolean(source.titleMatch?.test(identity));
