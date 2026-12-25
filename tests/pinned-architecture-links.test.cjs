@@ -20,3 +20,25 @@ test("reject near matches, mismatched references and unavailable documents",()=>
    assert.deepEqual(links([sar,doc("a","KEY-PARTS",change)],[row]),[]);
  }
 });
+test("handoff links require matching owner, revision, visible ID and status",()=>{
+ const {pinnedSourceLinks}=require("../src/lib/pinned-architecture-links.ts");
+ const origin={...doc("f","FW-HANDOFF"),department_id:"team"};
+ const source={...doc("h","HSI"),department_id:"team"};
+ const rows=[["HSI","Unissued","Vault document h"]];
+ const resolve=(item,changes={},items=rows)=>pinnedSourceLinks([origin,{...item,metadata:{...item.metadata,...changes}}],"f",frozen,items,"FW-HANDOFF");
+ assert.deepEqual(resolve(source),[{id:"h",label:"Hardware/software interface"}]);
+ assert.deepEqual(resolve({...source,department_id:"another"}),[]);
+ assert.deepEqual(resolve({...source,id:"newer"}),[]);
+ assert.deepEqual(resolve(source,{savedRequirementBaseline:{...frozen,version:9}}),[]);
+ assert.deepEqual(resolve(source,{draftReleaseStatus:"Released"}),[]);
+ assert.deepEqual(resolve(source,{},[["HSI","Released","Vault document h"]]),[]);
+});
+test("two same-title plans remain individually identifiable in the compact selector",async()=>{
+ const React=await import('react');
+ const {renderToStaticMarkup}=await import('react-dom/server');
+ const {DraftSourceNav}=await import('../src/components/DraftSourceNav.tsx');
+ const html=renderToStaticMarkup(React.createElement(DraftSourceNav,{links:[{id:'first',label:'DVP'},{id:'second',label:'DVP'}],handoff:true,onOpen:()=>{}}));
+ assert.match(html,/DVP · #first/);
+ assert.match(html,/DVP · #second/);
+ assert.match(html,/2 unissued drafts/);
+});
