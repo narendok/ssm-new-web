@@ -39,7 +39,8 @@ export function resolveTaskAssigneeMemberValue(
   const linkedMemberId = memberId?.trim();
   if (linkedMemberId && members.some((member) => member.id === linkedMemberId)) return linkedMemberId;
   const name = displayName?.trim() || "";
-  return members.find((member) => member.name === name)?.id || name;
+  const named = members.filter(member => member.name === name);
+  return !linkedMemberId && named.length === 1 ? named[0]?.id || name : name;
 }
 
 const levelNames: Record<number, string> = {
@@ -111,4 +112,14 @@ export function sharedTaskAssigneeOptions(
   }
 
   return options;
+}
+
+// Only an explicit pair of empty fields clears an assignment.
+export function selectedTaskOwner(id:string|undefined, label:string, eligible:readonly {id:string;display_name:string|null}[]) {
+  if (id === "" && label === "") return null;
+  const key = id || label;
+  const exact = eligible.find(member=>member.id === key);
+  if (exact || id || !label.trim()) return exact?.id;
+  const named = eligible.filter(member=>member.display_name === label);
+  return named.length === 1 ? named[0]?.id : undefined;
 }

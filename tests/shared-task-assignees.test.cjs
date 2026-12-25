@@ -9,7 +9,7 @@ test("shared task creation and reassignment carry employee membership IDs", () =
 
   assert.match(coordination, /<SharedMasterSelect label="Task assignee" required[\s\S]*?teamMembers\.map\(member=>\(\{value:member\.id \|\| member\.name,label:`\$\{member\.name\} · \$\{member\.role\}`\}\)\)/);
   assert.match(coordination, /assigneeName: teamMembers\.find\(\(member\) => \(member\.id \|\| member\.name\) === newTaskAssignee\)/);
-  assert.match(operations, /m\.id === \(patch\.fields!\["assigneeId"\] \|\| patch\.fields!\["assignee"\]\) \|\| m\.display_name === patch\.fields!\["assignee"\]/);
+  assert.ok(operations.includes('selectedTaskOwner(patch.fields["assigneeId"], patch.fields["assignee"], eligible)'));
   assert.match(operations, /m\.id === task\.assignee \|\| m\.display_name === task\.assignee/);
   assert.match(projectWorkspace, /options=\{props\.team\.flatMap\(\(member\) => member\.id\?\.trim\(\) \? \[\{value:member\.id,label:member\.name\}\] : \[\]\)\}/);
   assert.match(projectWorkspace, /assigneeId: member\?\.id \|\| assigneeId, assignee/);
@@ -23,7 +23,7 @@ test("task assignee filters resolve canonical membership IDs even when names col
   ];
 
   assert.equal(resolveTaskAssigneeMemberValue("member-b", "Alex Morgan", members), "member-b");
-  assert.equal(resolveTaskAssigneeMemberValue(null, "Alex Morgan", members), "member-a");
+  assert.equal(resolveTaskAssigneeMemberValue(null, "Alex Morgan", members), "Alex Morgan");
 });
 
 test("department leads retain visibility of their team's delegated tasks while members see only their own", async () => {
@@ -90,4 +90,14 @@ test("an unconfigured department keeps the current assignment but offers no gues
     },
   ]);
   assert.deepEqual(sharedTaskAssigneeOptions("emf", null, members, []), []);
+});
+
+test("assignment rejects ambiguous names and invalid IDs, clearing requires explicit intent", async()=>{
+ const {selectedTaskOwner}=await import("../src/lib/shared-task-assignees.ts");
+ const team=[{id:"a",display_name:"Alex"},{id:"b",display_name:"Alex"}];
+ assert.equal(selectedTaskOwner("b","Alex",team),"b");
+ assert.equal(selectedTaskOwner(undefined,"Alex",team),undefined);
+ assert.equal(selectedTaskOwner("outside","Alex",team.slice(0,1)),undefined);
+ assert.equal(selectedTaskOwner(undefined,"",team),undefined);
+ assert.equal(selectedTaskOwner("","",team),null);
 });

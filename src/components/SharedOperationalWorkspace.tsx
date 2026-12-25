@@ -27,7 +27,7 @@ import { TaskWorkTimer } from "./TaskWorkTimer";
 import { SharedTestWorkspace } from "./SharedTestWorkspace";
 import { ApprovalsFullPageView, type ApprovalRecord } from "./ApprovalsFullPageView";
 import type { TaskRecord, TeamMember } from "./DepartmentLeadCoordinationCenter";
-import { isSharedTaskVisibleToActor } from "@/lib/shared-task-assignees";
+import { isSharedTaskVisibleToActor, selectedTaskOwner } from "@/lib/shared-task-assignees";
 import type { TestMembership } from "@/lib/test-auth.functions";
 import type { SharedJson, SharedTestAction, SharedTestSnapshot } from "@/lib/shared-test.schema";
 import { sharedTaskDueDate } from "@/lib/shared-task-date";
@@ -1007,17 +1007,15 @@ function SharedOperationalWorkspaceContent({
         setError("This role does not have Assign tasks permission for the task's department.");
         return false;
       }
-      const matches = data.members.filter(
-        (m) =>
-          (m.id === (patch.fields!["assigneeId"] || patch.fields!["assignee"]) || m.display_name === patch.fields!["assignee"]) && memberHasDepartmentScope(
-            data.departments.find(d => d.id === task.department_id), configuredRoles, m.id,
-          ),
-      );
-      if (matches.length !== 1) {
+      const eligible = data.members.filter(m => m.role !== "viewer" && memberHasDepartmentScope(
+        data.departments.find(d => d.id === task.department_id), configuredRoles, m.id,
+      ));
+      const owner = selectedTaskOwner(patch.fields["assigneeId"], patch.fields["assignee"], eligible);
+      if (owner === undefined) {
         setError("Choose one verified department member.");
         return false;
       }
-      payload["assignee_id"] = matches[0]!.id;
+      payload["assignee_id"] = owner;
     }
     if (patch.fields?.["dueDate"] !== undefined) {
       if (actor.role !== "department_lead" && actor.role !== "admin") {
