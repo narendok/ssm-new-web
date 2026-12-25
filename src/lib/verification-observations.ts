@@ -30,4 +30,5 @@ export function proposedObservation(id:string, target:string) {
     expected:"The output identifies the same asset and reflects the injected change.",
     evidence:"Paired input and output records.",
   };
+  return undefined;
 }
