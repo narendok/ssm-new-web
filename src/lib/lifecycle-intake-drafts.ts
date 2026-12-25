@@ -66,6 +66,22 @@ export function recommendedLifecycleDrafts(stage: string | undefined) {
 
 export function buildLifecycleIntakeSections(type: string, sheet: InputSheet, catalogue: readonly MasterRequirement[]) {
   const master = new Map(catalogue.map(entry => [entry.id, entry]));
+  const trailer = sheet.custom_parameters.find(p=>p.label.startsWith("AIS140-A3-TRAILER-ID · "));
+  const scope = trailer && sheet.parameter_values[trailer.id];
+  const trailerValue = scope?.finalValue?.trim() ?? "";
+  const activeTrailer = sheet.status==="Approved" && Boolean(sheet.project_record_id) &&
+    scope?.required===true && Boolean(trailerValue) &&
+    !/^(?:no\b|false\b|not\b|n\/a\b|excluded\b|tbd\b)/i.test(trailerValue);
+  function plannedCases(id:string|undefined, required:boolean|undefined, target:string|undefined) {
+    if(!activeTrailer || !id || required!==true || !target)return;
+    if(id.startsWith("INT-") && (!master.has(id) || !/^(yes|true|required|applicable)$/i.test(target)))return;
+    const cases=ais140PlannedTestCases[id];
+    if(id!=="AIS140-A3-TRAILER-ID")return cases;
+    // Never transfer the historical five-minute timing or request mode to another target.
+    if(/\b(?:never|not|disabled|without|exclude|prohibited)\b/i.test(target) || !/\b(?:read and store|store) every (?:5|five) min(?:ute)?s?\b/i.test(target) ||
+       !/\b(?:on request|on demand)\b/i.test(target) || !/\b(?:forward|push|send|transmit)\b/i.test(target))return;
+    return cases;
+  }
   const rows: string[][] = [];
   const blockers: string[] = [];
   for (const parameter of sheet.custom_parameters) {
@@ -83,7 +99,7 @@ export function buildLifecycleIntakeSections(type: string, sheet: InputSheet, ca
     const blocked = missingCatalogueMapping || (excluded ? !exclusionReason : !agreed);
     const label = hardwareDraftParameterLabel(id && definition ? `${id} · ${definition.name}` : parameter.label);
     if (blocked) blockers.push(label);
-    const plannedTestCases=id?ais140PlannedTestCases[id]:undefined;
+    const plannedTestCases=plannedCases(id,saved?.required,agreed);
     if (type === "DVP-PLAN" && !excluded) blockers.push(plannedTestCases?.length
       ? `QA review required for planned test method, sample/configuration and expected observations for ${label}`
       : `Define planned test method, sample/configuration and acceptance criteria for ${label}`);
@@ -154,7 +170,7 @@ export function buildLifecycleIntakeSections(type: string, sheet: InputSheet, ca
           : inputValue ? `Unapproved intake only · ${targetValue(inputValue)}` : "No target value recorded";
     const source = [saved?.source?.trim(), sheet.source_record?.reference].filter(Boolean).join(" · ") || "Source reference not recorded";
     if(excluded)return [[label,`Not applicable · ${saved?.exclusionReason?.trim()||"approved exclusion reason not recorded"} · no test planned`,source]];
-    const cases=id?ais140PlannedTestCases[id]:undefined;
+    const cases=plannedCases(id,saved?.required,finalValue);
     if(!cases?.length)return [[label,`Target: ${target} · Method / sample / configuration: To be defined by the technical owner and QA · Acceptance criteria: Not recorded; define and approve before execution · Planned only · not executed · no result asserted`,source]];
     return cases.map(testCase=>[
       `${testCase.id} · ${label}`,
