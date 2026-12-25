@@ -1,7 +1,7 @@
 import packCheck from "@/lib/ais140-source-check.json";
 import { FileText, ArrowUpRight } from "lucide-react";
 import { useState } from "react";
-import { trackerWork, coverageBaseline } from "@/lib/ais140-deliverable-coverage";
+import { baselineDraftGroups, trackerWork, coverageBaseline } from "@/lib/ais140-deliverable-coverage";
 import { ais140DeliverableCoverage, isAIS140Project, type AIS140CoverageDocument } from "@/lib/ais140-deliverable-coverage";
 import { Button } from "@/components/ui/button";
 
@@ -21,22 +21,36 @@ const reviews = [
   {type:"CLAIMS-REVIEW",title:"Technical claims review",ids:["technical-specs","panic-image"]},
 ];
 
+export type CoverageView = {open:boolean;filter:string;mode:"all"|"changed"|"missing"};
+
 export function AIS140DeliverableCoveragePanel({
+  initialView,
+  rememberView,
   project,
   documents: allDocuments,
   unitOwner,
   onOpenDocument,
   onDraft: prepare,
 }: {
+  initialView?: CoverageView | undefined;
+  rememberView?: (view:CoverageView)=>void;
   project: { reference: string; title: string };
   documents: readonly AIS140CoverageDocument[];
   unitOwner?: string | undefined;
   onOpenDocument: (document: AIS140CoverageDocument) => void;
   onDraft?: ((template:string, title:string)=>void) | undefined;
 }) {
-  const [mode,setMode] = useState<"all"|"changed"|"missing">("all");
+  const [view,setView]=useState<CoverageView>(initialView ?? {open:false,mode:"all",filter:""});
+  const {mode,filter}=view;
+  function update(change:Partial<CoverageView>){
+    const next={...view,...change};
+    setView(next);
+    rememberView?.(next);
+  }
+  const setMode=(mode:CoverageView["mode"])=>update({mode});
+  const setFilter=(filter:string)=>update({filter});
   const reviewOnly = mode==="changed";
-  const [filter, setFilter] = useState("");
+
   if (!isAIS140Project(project.reference, project.title)) return null;
   const options = new Map(allDocuments.filter(d=>d.draftType || d.autoDraftSnapshot).map(d=>{
     const b = coverageBaseline(d);
@@ -72,7 +86,7 @@ export function AIS140DeliverableCoveragePanel({
   }
 
   return (
-    <details className="rounded-lg border bg-card px-3 py-2 text-xs">
+    <details open={view.open} onToggle={e=>{if(view.open!==e.currentTarget.open)update({open:e.currentTarget.open});}} className="rounded-lg border bg-card px-3 py-2 text-xs">
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 font-semibold">
         <FileText className="size-4 text-primary" aria-hidden="true" />
         AIS140 reference deliverables
@@ -80,6 +94,26 @@ export function AIS140DeliverableCoveragePanel({
           {linked}/{rows.length} source families matched to saved drafts · {draftReady} families have partial portal draft support
         </span>
       </summary>
+      {baselineDraftGroups(documents).map(group=><section key={group.key} className="mt-2 rounded-lg border bg-muted/20 p-2" aria-label={"Drafts on "+group.label}>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
+          <strong>{group.label}</strong>
+          <span className="text-muted-foreground">Same requirements · verify citations in preview</span>
+        </div>
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+          {group.steps.map(({name,need,drafts})=><div key={name} className="min-w-0 rounded border bg-card p-2">
+            <div className="flex flex-wrap justify-between gap-1"><strong>{name}</strong><span className="text-muted-foreground">{need}</span></div>
+            {drafts.length===0?<span className="text-muted-foreground">No visible draft</span>:drafts.length===1?
+              <button type="button" className="text-primary underline" title={savedDraftContext(drafts[0]!)} onClick={()=>onOpenDocument(drafts[0]!)}>Preview {name} · #{drafts[0]!.id.slice(0,8)}</button>:
+              <select className="mt-1 w-full rounded border bg-card p-1" aria-label={"Preview "+name+" on "+group.label} value="" onChange={e=>{
+                const draft=drafts.find(d=>d.id===e.target.value);
+                if(draft)onOpenDocument(draft);
+              }}>
+                <option value="">Preview · {drafts.length} versions</option>
+                {drafts.map(d=><option key={d.id} value={d.id}>{savedDraftContext(d)} · {d.title}</option>)}
+              </select>}
+          </div>)}
+        </div>
+      </section>)}
       <details className="mt-2 text-muted-foreground">
         <summary className="cursor-pointer">How coverage works</summary>
         Coverage is scoped to this project and your role. Requirement approval is tracked separately: a frozen baseline stays approved while each document collects its own evidence, review and release.

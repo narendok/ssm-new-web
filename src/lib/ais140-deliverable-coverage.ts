@@ -58,6 +58,7 @@ export const trackerWork: Record<string, {owner:string; template?:string; next?:
 
 export type AIS140CoverageDocument = {
   id: string;
+  projectId?: string | null | undefined;
   title: string;
   type?: string;
   /** Lightweight metadata projection used in Vault lists; the full snapshot is lazy-loaded. */
@@ -74,7 +75,10 @@ export type AIS140CoverageDocument = {
 
 export function coverageBaseline(doc: AIS140CoverageDocument) {
   const b = doc.savedRequirementBaseline;
-  if (!b || (doc.requirementRevision !== undefined && doc.requirementRevision !== b.revision)) {
+  if (!b || !b.projectRecordId?.trim() || !b.sheetId?.trim() || !b.scope?.trim() ||
+      (doc.projectId !== undefined && doc.projectId !== b.projectRecordId) ||
+      !Number.isSafeInteger(b.revision) || b.revision < 1 || !Number.isSafeInteger(b.version) || b.version < 1 ||
+      (doc.requirementRevision !== undefined && doc.requirementRevision !== b.revision)) {
     return {key:"unknown", label:"Exact baseline unavailable"};
   }
   return {
@@ -108,4 +112,24 @@ export function ais140DeliverableCoverage(documents: readonly AIS140CoverageDocu
         })
       : [],
   }));
+}
+
+/** Shared requirements identity only. A matching baseline does not establish a citation. */
+export function baselineDraftGroups(documents: readonly AIS140CoverageDocument[]) {
+  const stages = [
+    {name:"PRS", types:["TECH-PRS","EHW-PRS"], need:"Locked parameters"},
+    {name:"DVP", types:["DVP-PLAN"], need:"Test criteria"},
+    {name:"KPA", types:["KEY-PARTS"], need:"Tentative BOM"},
+    {name:"SAR", types:["ARCH"], need:"Architecture decision"},
+  ];
+  const groups = new Map<string,{label:string; steps:{name:string; need:string; drafts:AIS140CoverageDocument[]}[]}>();
+  for(const doc of documents){
+    const index=stages.findIndex(s=>s.types.includes(doc.autoDraftSnapshot?.templateType ?? doc.draftType ?? ""));
+    if(index<0)continue;
+    const {key,label}=coverageBaseline(doc);
+    if(key==="unknown")continue;
+    if(!groups.has(key))groups.set(key,{label,steps:stages.map(({name,need})=>({name,need,drafts:[]}))});
+    groups.get(key)!.steps[index]!.drafts.push(doc);
+  }
+  return Array.from(groups,([key,group])=>({key,...group}));
 }
