@@ -16,3 +16,27 @@ export function auditLockedTargets(
   if (expected.size) throw Error("Missing requirements: " + [...expected.keys()].join(", "));
   return facts.length;
 }
+
+type Target = { id: string; value: string };
+/** Reject variant drift before reviewing generated prose. The expected changes
+ * must be declared independently of the generated documents. */
+export function auditVariant(
+  original: readonly Target[], variant: readonly Target[],
+  changes: ReadonlyMap<string,string | null>,
+) {
+  const expected = new Map(original.map(f=>[f.id,f.value]));
+  if(!original.length || expected.size!==original.length) throw Error("Invalid source identities");
+  for(const [id,value] of changes){
+    if(!expected.has(id) || expected.get(id)===value || (value!==null && !value.trim()))
+      throw Error("Invalid change: "+id);
+    if(value===null) expected.delete(id);
+    else expected.set(id,value);
+  }
+  if(!expected.size || variant.length!==expected.size) throw Error("Unexpected variant size");
+  for(const row of variant){
+    if(expected.get(row.id)!==row.value) throw Error("Unexpected variant target: "+row.id);
+    expected.delete(row.id);
+  }
+  if(expected.size) throw Error("Missing variant targets");
+  return original.length-changes.size;
+}
