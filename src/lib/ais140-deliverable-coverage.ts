@@ -35,25 +35,25 @@ export const AIS140_DELIVERABLE_SOURCES: readonly AIS140DeliverableSource[] = [
   { id: "panic-image", sourceFile: "Ais140_panic_Image_45v3vf45v3vf45v3.png", family: "Panic interface image", templateTypes: [], support: "controlled-source", limitation: "Image attachment only; it is not an electrical or acceptance specification." },
 ];
 
-export const trackerWork: Record<string, {owner:string; template?:string}> = {
+export const trackerWork: Record<string, {owner:string; template?:string; next?:string}> = {
   prs:{owner:"Sales / EHW",template:"TECH-PRS"},
   architecture:{owner:"EHW / Firmware",template:"ARCH"},
   hsi:{owner:"EHW / Firmware",template:"HSI"},
   datasheet:{owner:"EHW",template:"DATASHEET"},
   "installation-guide":{owner:"EHW / QA",template:"AIS140-INSTALL-GUIDE"},
   "key-parts":{owner:"EHW / Purchasing",template:"KEY-PARTS"},
-  "bot-bom":{owner:"EHW / Purchasing"},
-  "top-bot-bom":{owner:"EHW / Purchasing"},
-  pinout:{owner:"EHW"},
+  "bot-bom":{owner:"EHW / Purchasing",next:"Reconcile BOT schematic, PCB revision and alternate parts."},
+  "top-bot-bom":{owner:"EHW / Purchasing",next:"Confirm TOP applicability and reconcile both PCB exports."},
+  pinout:{owner:"EHW",next:"Match the connector drawing to the board netlist and harness revision."},
   "bringup-eol-workbook":{owner:"EHW / QA",template:"BRINGUP-MATRIX"},
   "eol-facility":{owner:"Manufacturing / QA",template:"STATION-WIRING"},
   "eol-sop":{owner:"Manufacturing / QA",template:"EOL-SOP"},
   "device-bringup":{owner:"EHW",template:"BRINGUP-SOP"},
   "ota-guide":{owner:"Firmware",template:"OTA-GUIDE"},
-  ecn:{owner:"Engineering / QA"},
-  "lessons-learned":{owner:"QA"},
-  "technical-specs":{owner:"Sales / EHW"},
-  "panic-image":{owner:"EHW"},
+  ecn:{owner:"Engineering / QA",next:"Identify a change request and affected revisions before drafting."},
+  "lessons-learned":{owner:"QA",next:"Review applicability and assign actions for relevant findings."},
+  "technical-specs":{owner:"Sales / EHW",next:"Trace each proposed claim to a locked value or reviewed design."},
+  "panic-image":{owner:"EHW",next:"Confirm applicability and link the approved interface drawing."},
 };
 
 export type AIS140CoverageDocument = {

@@ -105,7 +105,10 @@ test('every Prepare action survives metadata-only reload as exactly one matching
   for (const source of AIS140_DELIVERABLE_SOURCES) {
     const work = trackerWork[source.id];
     assert.ok(work?.owner, source.id);
-    if (!work.template) continue;
+    if (!work.template) {
+      assert.ok(work.next, source.id);
+      continue;
+    }
     const rows = ais140DeliverableCoverage([{ id: 'saved', title: 'HLPL-AIS140-A3-TEST-01 · ' + source.family, draftType: work.template }]);
     assert.deepEqual(rows.filter(row => row.drafts.length).map(row => row.id), [source.id]);
   }
