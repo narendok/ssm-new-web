@@ -13,6 +13,16 @@ export function supportsDraftDocx(type: string | undefined) {
 
 export type Section = { title: string; fields: string[] };
 
+export type DocumentDraftTable = { title?: string; level?: 2 | 3; columns: string[]; rows: string[][]; source?: string };
+export type DocumentContentSection = {
+  title: string;
+  rows: string[][];
+  outline?: { title: string; level: 1 | 2 | 3; rowIndex?: number }[];
+  headingLevel?: 1 | 2 | 3;
+  paragraphs?: string[];
+  tables?: DocumentDraftTable[];
+};
+
 export type AttachmentMeta = {
   filename: string;
   format: string; // e.g. "STEP", "PCBDoc", "Gerber ZIP", "BIN/HEX", "PDF"
