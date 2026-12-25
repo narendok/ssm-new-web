@@ -132,3 +132,13 @@ test('same-name DVP choices show distinct record IDs in newest-first order',asyn
  assert.match(html,/Open verification plan/);
  assert.ok(html.includes('#second') && html.indexOf('#second')<html.indexOf('#first'));
 });
+test('reference review count and labels match the inspected pack',async()=>{
+ const React=await import('react');
+ const {renderToStaticMarkup}=await import('react-dom/server');
+ const {AIS140DeliverableCoveragePanel}=await import('../src/components/AIS140DeliverableCoveragePanel.tsx');
+ const check=require('../src/lib/ais140-source-check.json');
+ const html=renderToStaticMarkup(React.createElement(AIS140DeliverableCoveragePanel,{project:{reference:'AIS140',title:'Tracker'},documents:[],onOpenDocument:()=>{}}));
+ assert.equal((html.match(/Reference changed/g)||[]).length,check.review.length);
+ assert.ok(html.includes(check.checked));
+ assert.ok(html.includes('Review changed files'));
+});

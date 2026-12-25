@@ -1,0 +1,13 @@
+{
+  "checked": "2026-12-25",
+  "review": [
+    "hsi",
+    "datasheet",
+    "installation-guide",
+    "pinout",
+    "bringup-eol-workbook",
+    "eol-facility",
+    "eol-sop",
+    "device-bringup"
+  ]
+}

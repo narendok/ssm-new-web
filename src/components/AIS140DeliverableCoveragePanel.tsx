@@ -1,3 +1,4 @@
+import packCheck from "@/lib/ais140-source-check.json";
 import { FileText, ArrowUpRight } from "lucide-react";
 import { useState } from "react";
 import { trackerWork, coverageBaseline } from "@/lib/ais140-deliverable-coverage";
@@ -25,6 +26,7 @@ export function AIS140DeliverableCoveragePanel({
   onOpenDocument: (document: AIS140CoverageDocument) => void;
   onDraft?: ((template:string, title:string)=>void) | undefined;
 }) {
+  const [reviewOnly, setReviewOnly] = useState(false);
   const [filter, setFilter] = useState("");
   if (!isAIS140Project(project.reference, project.title)) return null;
   const options = new Map(allDocuments.filter(d=>d.draftType || d.autoDraftSnapshot).map(d=>{
@@ -41,6 +43,7 @@ export function AIS140DeliverableCoveragePanel({
   const draftReady = rows.filter((row) => row.support === "partial-draft").length;
   const linked = rows.filter((row) => row.drafts.length > 0).length;
 
+  const flagged = rows.filter(row => packCheck.review.includes(row.id));
   return (
     <details className="rounded-lg border bg-card px-3 py-2 text-xs">
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 font-semibold">
@@ -62,7 +65,7 @@ export function AIS140DeliverableCoveragePanel({
           </select>
         </label>}
         {selected && <button type="button" className="text-primary underline" onClick={()=>setFilter("")}>Clear filter</button>}
-        {!selected && ([["FW-HANDOFF","Firmware and jig handoff"],["PCB-REVIEW","PCB source review"],["PROJECT-AUDIT","Department cycle audit"],["PROJECT-DEPENDENCIES","Deliverable dependencies"]] as const).map(([type,title])=>{
+        {([["FW-HANDOFF","Firmware and jig handoff"],["PCB-REVIEW","PCB source review"],["PROJECT-AUDIT","Department cycle audit"],["PROJECT-DEPENDENCIES","Deliverable dependencies"]] as const).map(([type,title])=>{
           const saved=documents.filter(doc=>(doc.autoDraftSnapshot?.templateType ?? doc.draftType)===type);
           if (!saved.length) return onDraft ? <Button key={type} type="button" size="sm" variant="outline" onClick={()=>onDraft(type,title)}>Prepare {title}</Button> : null;
           return saved.map(doc=><Button key={doc.id} type="button" size="sm" variant="outline" title={savedDraftContext(doc)} onClick={()=>onOpenDocument(doc)}>Open {title} · #{doc.id.slice(0,8)}</Button>);
@@ -77,10 +80,17 @@ export function AIS140DeliverableCoveragePanel({
             <Button key={doc.id} size="sm" variant="outline" onClick={()=>onOpenDocument(doc)}>Open DVP · {savedDraftContext(doc)}</Button>)
           : onDraft && <Button size="sm" variant="outline" onClick={()=>onDraft("DVP-PLAN","Design Verification Plan")}>Prepare DVP</Button>}
       </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2 border-t pt-2">
+        <Button type="button" size="sm" variant={reviewOnly ? "default" : "outline"} aria-pressed={reviewOnly} onClick={()=>setReviewOnly(!reviewOnly)}>
+          {reviewOnly ? "Show all references" : "Review changed files · " + flagged.length}
+        </Button>
+        <span className="text-muted-foreground">TCU-03 pack checked {packCheck.checked} · SHA-256 vs 14 Dec 2026 inventory</span>
+      </div>
+      {reviewOnly && <p className="mt-2">Document Control · Compare file revisions with the owner before adopting values. A changed file may contain formatting changes only.</p>}
       <ul className="mt-2 divide-y">
-        {rows.map((row) => (
+        {(reviewOnly ? flagged : rows).map((row) => (
           <li key={row.id} className="grid gap-1 py-2 sm:grid-cols-[minmax(0,0.85fr)_minmax(0,1.35fr)_minmax(0,1.15fr)] sm:items-center">
-            <span className="font-medium">{row.family}<span className="block text-muted-foreground">{trackerWork[row.id]?.owner}</span></span>
+            <span className="font-medium">{row.family}{packCheck.review.includes(row.id) && <span className="block text-amber-700 dark:text-amber-400">Reference changed</span>}<span className="block text-muted-foreground">{trackerWork[row.id]?.owner}</span></span>
             <details className="min-w-0 text-muted-foreground">
               <summary className="cursor-pointer">{row.limitation}</summary>
               <span className="block break-all font-mono text-[10px]">{row.sourceFile}</span>
