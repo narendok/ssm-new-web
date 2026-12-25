@@ -1,7 +1,7 @@
 import {coverageBaseline,type AIS140CoverageDocument} from "./ais140-deliverable-coverage";
 
 const families=[
-  ["TECH-PRS","PRS"],["DVP-PLAN","DVP"],["KEY-PARTS","KPA"],["ARCH","SAR"],
+  ["TECH-CRS","CRS"],["TECH-PRS","PRS"],["DVP-PLAN","DVP"],["KEY-PARTS","KPA"],["BOM","BOM"],["ARCH","SAR"],
   ["DATASHEET","Datasheet"],["HSI","HSI"],["PINOUT-REFERENCE","Pinout"],["BOT-REFERENCE","BOT BOM"],
   ["ASSEMBLY-REFERENCE","TOP/BOT BOM"],["SPEC-DECK","Slides"],
   ["BRINGUP-SOP","Bring-up SOP"],["BRINGUP-MATRIX","Bring-up matrix"],["STATION-WIRING","Station"],["UNIT-EVIDENCE","Unit evidence"],
