@@ -18,11 +18,13 @@ export function savedDraftContext(document: AIS140CoverageDocument) {
 export function AIS140DeliverableCoveragePanel({
   project,
   documents: allDocuments,
+  unitOwner,
   onOpenDocument,
   onDraft: prepare,
 }: {
   project: { reference: string; title: string };
   documents: readonly AIS140CoverageDocument[];
+  unitOwner?: string | undefined;
   onOpenDocument: (document: AIS140CoverageDocument) => void;
   onDraft?: ((template:string, title:string)=>void) | undefined;
 }) {
@@ -43,6 +45,7 @@ export function AIS140DeliverableCoveragePanel({
   const draftReady = rows.filter((row) => row.support === "partial-draft").length;
   const linked = rows.filter((row) => row.drafts.length > 0).length;
 
+  const evidence = documents.filter(doc => (doc.autoDraftSnapshot?.templateType ?? doc.draftType) === "UNIT-EVIDENCE");
   const flagged = rows.filter(row => packCheck.review.includes(row.id));
   return (
     <details className="rounded-lg border bg-card px-3 py-2 text-xs">
@@ -79,6 +82,15 @@ export function AIS140DeliverableCoveragePanel({
           ? plans.map(doc=>
             <Button key={doc.id} size="sm" variant="outline" onClick={()=>onOpenDocument(doc)}>Open DVP · {savedDraftContext(doc)}</Button>)
           : onDraft && <Button size="sm" variant="outline" onClick={()=>onDraft("DVP-PLAN","Design Verification Plan")}>Prepare DVP</Button>}
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md border p-2">
+        <strong>Unit evidence · QA / EMF</strong>
+        {evidence.length ? evidence.map(doc=><Button key={doc.id} type="button" variant="outline" size="sm" title={savedDraftContext(doc)} onClick={()=>onOpenDocument(doc)}>Open evidence · #{doc.id.slice(0,8)}</Button>)
+          : onDraft && unitOwner ? <Button type="button" size="sm" variant="outline" onClick={()=>onDraft("UNIT-EVIDENCE","Unit test evidence and dispatch review")}>Prepare checklist · {unitOwner}</Button>
+          : <span>No unit evidence draft visible for this selection.</span>}
+        <details className="w-full text-muted-foreground"><summary className="cursor-pointer">What does dispatch require?</summary>
+          QA and Manufacturing must link the unit serial, approved configuration, test run, readings and verified log. Include required waveforms and close any NCR with retest evidence. QA records dispatch sign-off separately. A saved checklist cannot authorize shipment.
+        </details>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2 border-t pt-2">
         <Button type="button" size="sm" variant={reviewOnly ? "default" : "outline"} aria-pressed={reviewOnly} onClick={()=>setReviewOnly(!reviewOnly)}>

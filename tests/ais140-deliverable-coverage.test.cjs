@@ -148,3 +148,16 @@ test('AI copies are labelled without opening the draft body',async()=>{
  assert.match(savedDraftContext({...doc,aiAssisted:true}),/^AI-assisted/);
  assert.doesNotMatch(savedDraftContext(doc),/AI-assisted/);
 });
+test('unit evidence stays scoped to eligible owners and never claims dispatch',async()=>{
+ const React=await import('react');
+ const {renderToStaticMarkup}=await import('react-dom/server');
+ const {AIS140DeliverableCoveragePanel}=await import('../src/components/AIS140DeliverableCoveragePanel.tsx');
+ const {defaultHardwareDraftDepartment}=await import('../src/lib/hardware-requirement-trace.ts');
+ const render=(code,documents=[])=>renderToStaticMarkup(React.createElement(AIS140DeliverableCoveragePanel,{project:{reference:'AIS140',title:'Tracker'},documents,onOpenDocument:()=>{},onDraft:()=>{},unitOwner:defaultHardwareDraftDepartment('UNIT-EVIDENCE',[code])}));
+ assert.doesNotMatch(render('SAL'),/Prepare checklist/);
+ for(const owner of ['QA','EMF'])assert.match(render(owner),/Prepare checklist/);
+ const existing=render('QA',[{id:'example',title:'test',draftType:'UNIT-EVIDENCE'}]);
+ assert.match(existing,/Open evidence/);
+ assert.doesNotMatch(existing,/Prepare checklist/);
+ assert.match(existing,/cannot authorize shipment/);
+});
