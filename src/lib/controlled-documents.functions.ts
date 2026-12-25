@@ -1,3 +1,4 @@
+import { originalAvailability } from "./original-availability";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -146,6 +147,6 @@ export const listControlledDocumentFiles = createServerFn({ method: "GET" })
       const directory=file.storage_path.split('/').slice(0,-1).join('/'),filename=file.storage_path.split('/').at(-1)||'';
       const stored=await context.supabase.storage.from(bucket).list(directory,{search:filename});
       const {storage_path:_,...visible}=file;
-      return {...visible,originalAvailable:!stored.error&&Boolean(stored.data?.some(object=>object.name===filename))};
+      return {...visible,...originalAvailability(filename,stored)};
     }));
   });

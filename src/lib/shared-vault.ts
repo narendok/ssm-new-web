@@ -1,3 +1,4 @@
+import { normalizeFrozenDraftRowValue, normalizeFrozenRequirementSourceNote } from "./hardware-requirement-trace";
 import type { VaultDocument } from "./shared-vault.functions";
 import type { AnalysisRecord } from "./project-analysis-data";
 import type { PersistedDocumentDraftSnapshot } from "./document-draft";
@@ -47,7 +48,7 @@ export function parseVaultDraftSnapshot(value:unknown):VaultDraftSnapshot|undefi
   const snapshot=value as Record<string,unknown>;
   const validText=(input:unknown):input is string=>typeof input==="string";
   if(snapshot["releaseStatus"]!=="Unissued"||!validText(snapshot["templateVersion"])||!Array.isArray(snapshot["missingFields"])||!snapshot["missingFields"].every(validText)||!Array.isArray(snapshot["sections"]))return undefined;
-  if(!(snapshot["templateType"]===null||validText(snapshot["templateType"]))||!(snapshot["catalogueFamilyId"]===null||validText(snapshot["catalogueFamilyId"])))return undefined;
+  if(!(snapshot["templateType"]===null||validText(snapshot["templateType"]))||!(snapshot["catalogueFamilyId"]==null||validText(snapshot["catalogueFamilyId"])))return undefined;
   if(!(snapshot["sourceRecordId"]===null||validText(snapshot["sourceRecordId"]))||!(snapshot["projectRecordId"]===null||validText(snapshot["projectRecordId"])))return undefined;
   if(typeof snapshot["completionPercentage"]!=="number"||snapshot["completionPercentage"]<0||snapshot["completionPercentage"]>100)return undefined;
   const sections=snapshot["sections"];
@@ -58,6 +59,7 @@ export function parseVaultDraftSnapshot(value:unknown):VaultDraftSnapshot|undefi
     const source=baseline as Record<string,unknown>;
     if(!validText(source["sheetId"])||!validText(source["sourceRecordId"])||!validText(source["projectRecordId"])||typeof source["revision"]!=="number"||typeof source["version"]!=="number"||!["Client","Internal"].includes(String(source["scope"])))return undefined;
   }
+  const frozen = baseline as NonNullable<PersistedDocumentDraftSnapshot["requirementBaseline"]> | undefined;
   const bomSource=snapshot["bomSource"];
   if(bomSource!==undefined){
     if(!bomSource||typeof bomSource!=="object"||Array.isArray(bomSource))return undefined;
@@ -68,7 +70,7 @@ export function parseVaultDraftSnapshot(value:unknown):VaultDraftSnapshot|undefi
   return {
     templateType:snapshot["templateType"] as string|null,
     templateVersion:snapshot["templateVersion"],
-    catalogueFamilyId:snapshot["catalogueFamilyId"] as string|null,
+    catalogueFamilyId:validText(snapshot["catalogueFamilyId"])?snapshot["catalogueFamilyId"]:null,
     sourceRecordId:snapshot["sourceRecordId"] as string|null,
     projectRecordId:snapshot["projectRecordId"] as string|null,
     sourceReference:validText(snapshot["sourceReference"])?snapshot["sourceReference"]:null,
@@ -79,7 +81,7 @@ export function parseVaultDraftSnapshot(value:unknown):VaultDraftSnapshot|undefi
     releaseStatus:"Unissued",
     completionPercentage:snapshot["completionPercentage"],
     missingFields:snapshot["missingFields"] as string[],
-    sections:sections.map(section=>({title:(section as Record<string,unknown>)["title"] as string,rows:(section as Record<string,unknown>)["rows"] as string[][]})),
+    sections:sections.map(section=>({title:(section as Record<string,unknown>)["title"] as string,rows:((section as Record<string,unknown>)["rows"] as string[][]).map(row=>frozen ? row.map((value,index)=>index===1 ? normalizeFrozenDraftRowValue(row[0]??"",value,row[2]??"",frozen) : normalizeFrozenRequirementSourceNote(value,frozen)) : row)})),
     ...(baseline?{requirementBaseline:baseline as NonNullable<PersistedDocumentDraftSnapshot["requirementBaseline"]>}:{}),
     ...(bomSource?{bomSource:bomSource as NonNullable<PersistedDocumentDraftSnapshot["bomSource"]>}:{}),
     ...(validText(snapshot["documentBody"])?{documentBody:snapshot["documentBody"]}:{}),
