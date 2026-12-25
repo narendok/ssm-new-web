@@ -9,7 +9,35 @@ export function linkedVerificationCases(prs:Report|undefined,dvp:Report|undefine
     !a.sourceRecordId||a.sourceRecordId!==b.sourceRecordId||!a.scope||a.scope!==b.scope||
     !(a.version>0&&a.revision>0)||a.version!==b.version||a.revision!==b.revision)return;
   const matches=new Map<string,string[][]>();
+  const ledger=(report:Report)=>report.sections.filter(s=>s.title==="Locked targets / AI off");
+  const left=ledger(prs!),right=ledger(dvp);
+  const targets=new Map<string,string>();
+  if(left.length||right.length){
+    if(left.length!==1||right.length!==1)return;
+    for(const [field,value] of left[0]!.rows){
+      const id=/^(INT-\d{4}|AIS140-[A-Z0-9-]+) - .+$/.exec(field??"")?.[1];
+      if(!id||!value?.trim()||targets.has(id))return;
+      targets.set(id,value);
+    }
+    const remaining=new Map(targets);
+    for(const [field,value] of right[0]!.rows){
+      const id=field?.split(" - ")[0];
+      if(!id||!remaining.has(id)||remaining.get(id)!==value)return;
+      remaining.delete(id);
+    }
+    if(remaining.size)return;
+  }
   for(const section of dvp.sections){
+    if(section.title==="Proposed checks / no results"){
+      for(const [id,description] of section.rows){
+        if(!id||!targets.has(id)||!description) return;
+        const parts=description.split(" Target: ");
+        const [target,evidence]=parts[1]?.split(" | Retain: ")??[];
+        if(!parts[0]?.trim()||parts.length!==2||target!==targets.get(id)||!evidence?.trim())return;
+        matches.set(id,[...matches.get(id)??[],[id,`Method: ${parts[0]}\nTarget: ${target}\nEvidence: ${evidence}\nStatus: Proposed only`,`Rev ${a.revision} · v${a.version} · ${id}`]]);
+      }
+      continue;
+    }
     if(!section.title.startsWith("Requirement-to-test planning matrix"))continue;
     for(const row of section.rows){
       const match=/^(?:[A-Z0-9]+(?:-[A-Z0-9]+)+\s+\u00b7\s+)?(INT-\d{4}|AIS140-[A-Z0-9-]+)(?=\s+\u00b7|$)/.exec(row[0]??"");

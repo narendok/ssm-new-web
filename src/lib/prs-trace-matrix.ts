@@ -1,7 +1,26 @@
 type Section = { title: string; rows: readonly (readonly string[])[] };
 export function prsTraceMatrix(type:string|null|undefined, section:Section, sections:readonly Section[]) {
-  if(!["TECH-PRS","EHW-PRS","PRS"].includes(type??"") ||
-     !/^15\.?\s+Requirement Traceability Matrix$/i.test(section.title.trim()) || !section.rows.length) return;
+  if(!["TECH-PRS","EHW-PRS","PRS"].includes(type??"") || !section.rows.length) return;
+  if(section.title==="Product requirements"){
+    const ledger=sections.filter(s=>s.title==="Locked targets / AI off");
+    if(ledger.length!==1)return;
+    const targets=new Map<string,[string,string]>();
+    for(const [field,value] of ledger[0]!.rows){
+      const m=/^(INT-\d{4}|AIS140-[A-Z0-9-]+) - (.+)$/.exec(field??"");
+      if(!m||!value?.trim()||targets.has(m[1]!))return;
+      targets.set(m[1]!,[m[2]!,value]);
+    }
+    const rows:string[][]=[];
+    for(const [id,statement] of section.rows){
+      const target=id&&targets.get(id);
+      if(!target||!statement?.trim())return;
+      rows.push([id!,target[0]+"\n"+statement,target[1],"—","Check DVP by ID\nProposed only"]);
+      targets.delete(id!);
+    }
+    if(targets.size)return;
+    return {columns:["ID","Requirement","Locked target","Sec.","Verification"],rows};
+  }
+  if(!/^15\.?\s+Requirement Traceability Matrix$/i.test(section.title.trim()))return;
   const rows:string[][]=[];
   for(const row of section.rows){
     const [field="",value="",source=""]=row;

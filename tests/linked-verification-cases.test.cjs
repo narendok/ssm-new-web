@@ -19,3 +19,16 @@ test("reject mismatches between projected metadata and loaded snapshots",()=>{
  assert.equal(link(prs,prs),undefined);
  assert.equal(link(prs,undefined),undefined);
 });
+const {prsTraceMatrix}=require("../src/lib/prs-trace-matrix.ts");
+test("trial links proposed cases by exact baseline, target and ID",()=>{
+ const ledger={title:"Locked targets / AI off",rows:[["INT-0047 - Voltage","12 V"],["AIS140-A3-TRAILER-ID - Tag","5 minutes"]]};
+ const spec={title:"Product requirements",rows:[["INT-0047","Nominal 12 V"],["AIS140-A3-TRAILER-ID","Read every 5 minutes"]]};
+ const checks={title:"Proposed checks / no results",rows:[["AIS140-A3-TRAILER-ID","Replay Target: 5 minutes | Retain: trace"],["INT-0047","Review Target: 12 V | Retain: supply diagram"]]};
+ const p={...prs,sections:[ledger,spec]},d={...dvp,sections:[ledger,checks]};
+ assert.equal(prsTraceMatrix(p.templateType,spec,p.sections).rows.length,2);
+ assert.equal(link(p,d).size,2);
+ assert.match(link(p,d).get("INT-0047")[0][1],/supply diagram/);
+ assert.equal(link(p,{...d,sections:[ledger,{...checks,rows:[["INT-0047","Review Target: 24 V | Retain: trace"]]}]}),undefined);
+ assert.equal(link(p,{...d,sections:[{...ledger,rows:ledger.rows.slice(1)},checks]}),undefined);
+ assert.equal(prsTraceMatrix(p.templateType,{...spec,rows:[spec.rows[0],spec.rows[0]]},p.sections),undefined);
+});
