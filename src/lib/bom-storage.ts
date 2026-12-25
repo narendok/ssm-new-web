@@ -14,7 +14,7 @@ export function expandBom(snapshot:Record<string,unknown>){
   const encoded=snapshot["bomDeflateV1"];
   if(encoded===undefined)return snapshot;
   try{
-    if(typeof encoded!=="string"||encoded.length>9400||!["BOT-REFERENCE","ASSEMBLY-REFERENCE"].includes(String(snapshot["templateType"])))return;
+    if(typeof encoded!=="string"||encoded.length>9400||!["PINOUT-REFERENCE","BOT-REFERENCE","ASSEMBLY-REFERENCE"].includes(String(snapshot["templateType"])))return;
     const out=inflateSync(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)),{out:new Uint8Array(128001)});
     if(out.length>128000)return;
     const sections=JSON.parse(strFromU8(out));

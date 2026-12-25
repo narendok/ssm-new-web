@@ -24,3 +24,13 @@ test("compressed snapshot roundtrips with revision and all lines",()=>{
  assert.equal(packed.requirementBaseline.revision,1);
  assert.equal(expandBom({...packed,bomDeflateV1:"!"}),undefined);
 });
+test("connector positions must be complete, unique and in range",()=>{
+ const {pinRows,buildPinout}=require("../src/lib/reference-bom.ts");
+ const data=Array.from({length:16},(_,i)=>["","PIN "+(i+1),"PIN "+(20-i),"signal","color","0.5","label","IO","remark"]);
+ const rows=pinRows(data,"test");
+ assert.equal(rows.length,16);
+ assert.match(rows[15][2],/test row 18.*remark/);
+ assert.throws(()=>pinRows(data.slice(1),"test"));
+ for(const invalid of ["PIN 21","PIN 19",""])assert.throws(()=>pinRows(data.map((r,i)=>i?r:["","PIN 1",invalid,"signal"]),"test"));
+ assert.equal(buildPinout({project_record_id:"a",status:"Draft"},"a",{pinout:true}),undefined);
+});
