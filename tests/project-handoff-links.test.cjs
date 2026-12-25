@@ -14,3 +14,14 @@ test('handoffs show scoped source links and keep planned verification separate f
  assert.ok(rows.every(row=>row[2].includes('Suggested team:')&&!row[2].includes('undefined')));
  assert.match(rows.find(row=>row[0].startsWith('T4.1-R'))[1],/recorded results/);
 });
+test('intake and tentative BOM are traceable without implying purchase or production release',async()=>{
+ const {buildProjectDeliverableDependencies:build}=await import('../src/lib/project-deliverable-dependencies.ts');
+ const templates=['TECH-CRS','TECH-PRS','DVP-PLAN','KEY-PARTS','BOM','ARCH','HSI','BRINGUP-MATRIX'];
+ const documents=templates.map(template=>({id:template,template,projectId:'p',departmentId:'team',uploadScope:'internal',draftReleaseStatus:'Unissued',savedRequirementBaseline:{projectRecordId:'p',sheetId:'s',revision:1,version:5,scope:'Client'}}));
+ const {sections}=build('TEST','G0_01',{projectId:'p',departmentId:'team',documents});
+ const refs=sections.find(s=>s.title==='Department draft references').rows;
+ assert.equal(refs.length,8);
+ assert.equal(refs[0][0],'T1.1 · TECH-CRS');
+ assert.match(refs[4][0],/T2\.6 .*Tentative BOM .*no purchase or production authorization/);
+ assert.match(sections[0].rows.find(r=>r[0]==='Release audit')[1],/dispatch authorization/);
+});
