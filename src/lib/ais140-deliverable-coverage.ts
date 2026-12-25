@@ -30,7 +30,7 @@ export const AIS140_DELIVERABLE_SOURCES: readonly AIS140DeliverableSource[] = [
   { id: "device-bringup", sourceFile: "TCU-03_AIS-140_Device-Bring-Up-Procedure_Rev0.1_CONTENT_FINAL.docx", family: "Device bring-up procedure", templateTypes: ["BRINGUP-SOP"], titleMatch: /device bring.?up|bring.?up procedure/i, support: "partial-draft", limitation: "Procedure draft is available; DUT, board/firmware revisions and measured run evidence must be recorded." },
   { id: "ota-guide", sourceFile: "TCU-03_AIS-140_OTA-Command-Guide_CAN-FW-TBD.xlsx", family: "OTA command guide", templateTypes: ["OTA-GUIDE"], titleMatch: /ota.{0,20}command guide|firmware command guide/i, support: "partial-draft", limitation: "The guide reproduces all eight workbook tabs and 24 source command rows. The source conflicts on RFIDTAG availability; no exact project firmware binary is selected, so command and RFID support remain unverified." },
   { id: "ecn", sourceFile: "TCU-03_AIS-140_ECN-Shared-BOT_Rev0.1_CONTENT_FINAL.docx", family: "Engineering change notice", templateTypes: ["ECR", "ECO"], titleMatch: /\bECN\b|engineering change notice/i, support: "partial-draft", limitation: "Generic ECR/ECO templates exist; this sample needs its own exact change and evidence before an AIS140 ECN is drafted." },
-  { id: "lessons-learned", sourceFile: "TCU-03_AIS-140_Shared-BOT-Lessons-Learned_Rev0.1_CONTENT_FINAL.docx", family: "Lessons learned", templateTypes: [], support: "controlled-source", limitation: "No AIS140-specific generator; lessons may become actions only after project applicability review." },
+  { id: "lessons-learned", sourceFile: "TCU-03_AIS-140_Shared-BOT-Lessons-Learned_Rev0.1_CONTENT_FINAL.docx", family: "Lessons learned", templateTypes: ["LESSONS-REVIEW"], titleMatch: /lessons learned/i, support: "partial-draft", limitation: "Review each historical finding for applicability before assigning corrective work." },
   { id: "technical-specs", sourceFile: "AIS-140 Tracker_TechnicalSpecs_15042026.pptx", family: "Technical specification presentation", templateTypes: [], support: "controlled-source", limitation: "Visual reference only; adopted claims need traceability to the controlled requirement or approved design." },
   { id: "panic-image", sourceFile: "Ais140_panic_Image_45v3vf45v3vf45v3.png", family: "Panic interface image", templateTypes: [], support: "controlled-source", limitation: "Image attachment only; it is not an electrical or acceptance specification." },
 ];
@@ -51,7 +51,7 @@ export const trackerWork: Record<string, {owner:string; template?:string; next?:
   "device-bringup":{owner:"EHW",template:"BRINGUP-SOP"},
   "ota-guide":{owner:"Firmware",template:"OTA-GUIDE"},
   ecn:{owner:"Engineering / QA",next:"Identify a change request and affected revisions before drafting."},
-  "lessons-learned":{owner:"QA",next:"Review applicability and assign actions for relevant findings."},
+  "lessons-learned":{owner:"QA",template:"LESSONS-REVIEW",next:"Review applicability and assign actions for relevant findings."},
   "technical-specs":{owner:"Sales / EHW",next:"Trace each proposed claim to a locked value or reviewed design."},
   "panic-image":{owner:"EHW",next:"Confirm applicability and link the approved interface drawing."},
 };
