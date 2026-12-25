@@ -1,0 +1,21 @@
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const {linkedVerificationCases:link}=require("../src/lib/linked-verification-cases.ts");
+const baseline={sheetId:"s",sourceRecordId:"r",projectRecordId:"p",revision:1,version:129,scope:"Client"};
+const prs={templateType:"TECH-PRS",projectRecordId:"p",requirementBaseline:baseline,sections:[]};
+const rows=["A3-GNSS-01 \u00b7 INT-0022 \u00b7 Position","A3-GNSS-02 \u00b7 INT-0022 \u00b7 Position","INT-0047 \u00b7 Voltage","A3-RFID-01 \u00b7 AIS140-A3-TRAILER-ID \u00b7 Tag","INT-00220 \u00b7 Invalid","Comment about INT-0022"].map(x=>[x,"Target: approved","INT-0099"]);
+const dvp={...prs,templateType:"DVP-PLAN",sections:[{title:"Requirement-to-test planning matrix",rows},{title:"Notes",rows}]};
+test("multiple cases and an undefined method stay with their exact parameter",()=>{
+ const m=link(prs,dvp);
+ assert.deepEqual([...m.keys()],["INT-0022","INT-0047","AIS140-A3-TRAILER-ID"]);
+ assert.deepEqual(m.get("INT-0022"),rows.slice(0,2));
+ assert.deepEqual(m.get("INT-0047"),[rows[2]]);
+});
+test("reject mismatches between projected metadata and loaded snapshots",()=>{
+ for(const [field,value] of Object.entries(baseline)){
+  assert.equal(link(prs,{...dvp,requirementBaseline:{...baseline,[field]:typeof value==="number"?value+1:"other"}}),undefined);
+ }
+ assert.equal(link(prs,{...dvp,projectRecordId:"other"}),undefined);
+ assert.equal(link(prs,prs),undefined);
+ assert.equal(link(prs,undefined),undefined);
+});
