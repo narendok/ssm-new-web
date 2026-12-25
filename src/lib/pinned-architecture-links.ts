@@ -3,7 +3,7 @@ type SourceDoc = {
   department_id?: string | null | undefined;
   metadata: Record<string, unknown>;
 };
-const names = new Map([["TECH-PRS","PRS"],["KEY-PARTS","KPA · tentative BOM"],["DVP-PLAN","DVP"]]);
+const names = new Map([["BOM","Tentative BOM"],["TECH-PRS","PRS"],["KEY-PARTS","KPA · tentative BOM"],["DVP-PLAN","DVP"]]);
 const handoffNames = new Map([
   ["HSI","Hardware/software interface"],["OTA-GUIDE","OTA guide"],
   ["BRINGUP-MATRIX","Bring-up matrix"],["STATION-WIRING","Fixture wiring"],
@@ -37,7 +37,16 @@ export function pinnedSourceLinks(
   const result = new Map<string,{id:string;label:string}>();
   for (const [type, description, pointer] of rows) {
     const label = type && (parent==="ARCH" ? names : handoffNames).get(type);
-    if (!label || !pointer?.startsWith("Vault document ")) continue;
+    if (!label) continue;
+    if (parent==="ARCH" && !pointer && description) {
+      const [ref, key, status, ...extra] = description.split(" / ");
+      if (!type || !ref || !key || status!=="unissued snapshot" || extra.length) continue;
+      const cited=documents.find(d=>d.id===key);
+      if (!cited || !matches(cited,type) || cited.metadata["reference"]!==ref) continue;
+      result.set(key,{id:key,label:type==="KEY-PARTS"?"KPA":label});
+      continue;
+    }
+    if (!pointer?.startsWith("Vault document ")) continue;
     const id = pointer.slice("Vault document ".length);
     const doc = documents.find(d=>d.id===id);
     if (!doc || !matches(doc,type)) continue;
@@ -48,5 +57,12 @@ export function pinnedSourceLinks(
       result.set(id,{id,label});
     }
   }
-  return [...result.values()];
+  return [...result.values()].map(link=>{
+    const source = documents.find(d=>d.id===link.id);
+    if (!source || parent!=="ARCH") return link;
+    const revised = documents.some(d=>d.id!==source.id && d.department_id===source.department_id &&
+      d.metadata["priorId"]===source.id && d.metadata["priorRef"]===source.metadata["reference"] &&
+      matches(d,String(source.metadata["draftType"])));
+    return revised ? {...link,label:link.label+" · cited version (revision available)"} : link;
+  });
 }

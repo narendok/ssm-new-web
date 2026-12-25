@@ -42,3 +42,12 @@ test("two same-title plans remain individually identifiable in the compact selec
  assert.match(html,/DVP · #second/);
  assert.match(html,/2 unissued drafts/);
 });
+test("snapshot references open the cited BOM and flag only exact same-baseline revisions",()=>{
+ const row=["BOM","bom / bom / unissued snapshot"];
+ const bom=doc("bom","BOM"),rev=doc("rev","BOM",{priorId:"bom",priorRef:"bom"});
+ const resolve=child=>pinnedArchitectureLinks([sar,bom,child],"sar",frozen,[row]);
+ assert.deepEqual(resolve(rev),[{id:"bom",label:"Tentative BOM · cited version (revision available)"}]);
+ assert.equal(resolve(doc("rev","BOM",{priorId:"bom",priorRef:"wrong"}))[0].label,"Tentative BOM");
+ assert.deepEqual(links([sar,bom],[["BOM","wrong / bom / unissued snapshot"],["BOM","bom / bom / unissued snapshot / extra"]]),[]);
+ assert.deepEqual(links([sar,doc("bom","BOM",{scope:"client"})],[row]),[]);
+});
