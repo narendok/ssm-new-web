@@ -9,10 +9,11 @@ export function projectLinkModeForRecordType(
 ): ProjectLinkMode {
   if (!type) return "none";
   const code = department.toUpperCase();
-  // Sales intake precedes a project; HR/People records are departmental records.
-  if ((code === "SAL" && type === "Enquiry") || ["HR", "HROPS", "HR/OPS"].includes(code)) return "none";
+  if (code === "SAL" && type === "Enquiry") return "none";
   const stageBound = stages.some(stage => stage.department.toUpperCase() === code && stage.exitTypes.includes(type));
   if (stageBound) return "required";
+  // Ordinary HR records stay departmental. Configured exit evidence belongs to its project.
+  if (["HR", "HROPS", "HR/OPS"].includes(code)) return "none";
   if (code === "SAL" && ["Opportunity", "Order", "Handover"].includes(type)) return "optional";
   const spec = recordFormSpec(code);
   const projectField = spec?.fields.find(field => field.key === "projectId" || field.key === "project_id" || field.master === "projects");

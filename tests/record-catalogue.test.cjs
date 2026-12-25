@@ -112,3 +112,12 @@ test('EHW record creation can attach its original in the same modal with idempot
  assert.match(sharedTest,/Legacy stage label:/);
  assert.match(sharedTest,/recordProjectStageCandidates\.find\(code=>configuredRecordStages\.some/);
 });
+
+test('HR kickoff evidence keeps the project while ordinary HR and intake remain independent',()=>{
+ const type='Stage evidence · G0_01';
+ const stages=[{department:'HR',exitTypes:[type]},{department:'SAL',exitTypes:['Enquiry']}];
+ assert.equal(projectLinkModeForRecordType('HR',type,stages),'required');
+ assert.equal(projectLinkModeForRecordType('HR','Training',stages),'none');
+ assert.equal(projectLinkModeForRecordType('HR','Asset',stages),'none');
+ assert.equal(projectLinkModeForRecordType('SAL','Enquiry',stages),'none');
+});
