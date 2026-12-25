@@ -142,3 +142,9 @@ test('reference review count and labels match the inspected pack',async()=>{
  assert.ok(html.includes(check.checked));
  assert.ok(html.includes('Review changed files'));
 });
+test('AI copies are labelled without opening the draft body',async()=>{
+ const {savedDraftContext}=await import('../src/components/AIS140DeliverableCoveragePanel.tsx');
+ const doc={id:'sample',title:'SAR',draftType:'ARCH'};
+ assert.match(savedDraftContext({...doc,aiAssisted:true}),/^AI-assisted/);
+ assert.doesNotMatch(savedDraftContext(doc),/AI-assisted/);
+});

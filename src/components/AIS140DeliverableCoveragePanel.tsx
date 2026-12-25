@@ -12,7 +12,7 @@ export function savedDraftContext(document: AIS140CoverageDocument) {
   const baseline = coverageBaseline(document);
   const timestamp = Date.parse(document.updatedAt ?? "");
   const date = Number.isFinite(timestamp) ? new Date(timestamp).toISOString().slice(0,16).replace("T"," ") + " UTC · " : "";
-  return `${release} · ${docRevision} · ${baseline.key === "unknown" ? requirementRevision : baseline.label} · ${date}#${document.id.slice(0,8)}`;
+  return `${document.aiAssisted ? "AI-assisted · " : ""}${release} · ${docRevision} · ${baseline.key === "unknown" ? requirementRevision : baseline.label} · ${date}#${document.id.slice(0,8)}`;
 }
 
 export function AIS140DeliverableCoveragePanel({
@@ -74,7 +74,7 @@ export function AIS140DeliverableCoveragePanel({
         {plans.length > 1 ? <select aria-label="Open verification plan" className="max-w-full rounded-md border bg-card p-1" value=""
           onChange={e=>{const plan=plans.find(doc=>doc.id===e.target.value); if(plan) onOpenDocument(plan);}}>
           <option value="">Open DVP · {plans.length} drafts</option>
-          {plans.map(doc=><option key={doc.id} value={doc.id}>#{doc.id.slice(0,8)} · {doc.updatedAt?.slice(0,10) ?? "Undated"} · Doc Rev {doc.revision ?? "?"} · {coverageBaseline(doc).label}</option>)}
+          {plans.map(doc=><option key={doc.id} value={doc.id}>{doc.aiAssisted && "AI-assisted · "}#{doc.id.slice(0,8)} · {doc.updatedAt?.slice(0,10) ?? "Undated"} · Doc Rev {doc.revision ?? "?"} · {coverageBaseline(doc).label}</option>)}
         </select> : plans.length
           ? plans.map(doc=>
             <Button key={doc.id} size="sm" variant="outline" onClick={()=>onOpenDocument(doc)}>Open DVP · {savedDraftContext(doc)}</Button>)
