@@ -121,3 +121,12 @@ test('HR kickoff evidence keeps the project while ordinary HR and intake remain 
  assert.equal(projectLinkModeForRecordType('HR','Asset',stages),'none');
  assert.equal(projectLinkModeForRecordType('SAL','Enquiry',stages),'none');
 });
+
+test('stage record payload keeps pinned project, canonical stage and charter link',()=>{
+ const type='Stage evidence · G0_01';
+ const spec=recordFormSpec('HR',[type]);
+ const fields=recordFieldValues(spec,type,{projectId:'P1',recordStage:'wrong',sourceReferences:'DOC-01',evidenceSummary:'Planning only'});
+ assert.equal(fields.projectId,'P1');
+ assert.equal(fields.recordStage,'G0_01');
+ assert.equal(fields.sourceReferences,'DOC-01');
+});
