@@ -68,7 +68,7 @@ export function AIS140DeliverableCoveragePanel({
           </select>
         </label>}
         {selected && <button type="button" className="text-primary underline" onClick={()=>setFilter("")}>Clear filter</button>}
-        {([["ECN-REVIEW","ECN applicability review"],["FW-HANDOFF","Firmware and jig handoff"],["PCB-REVIEW","PCB source review"],["PROJECT-AUDIT","Department cycle audit"],["PROJECT-DEPENDENCIES","Deliverable dependencies"]] as const).map(([type,title])=>{
+        {([["CLAIMS-REVIEW","Technical claims review"],["ECN-REVIEW","ECN applicability review"],["FW-HANDOFF","Firmware and jig handoff"],["PCB-REVIEW","PCB source review"],["PROJECT-AUDIT","Department cycle audit"],["PROJECT-DEPENDENCIES","Deliverable dependencies"]] as const).map(([type,title])=>{
           const saved=documents.filter(doc=>(doc.autoDraftSnapshot?.templateType ?? doc.draftType)===type);
           if (!saved.length) return onDraft ? <Button key={type} type="button" size="sm" variant="outline" onClick={()=>onDraft(type,title)}>Prepare {title}</Button> : null;
           return saved.map(doc=><Button key={doc.id} type="button" size="sm" variant="outline" title={savedDraftContext(doc)} onClick={()=>onOpenDocument(doc)}>Open {title} · #{doc.id.slice(0,8)}</Button>);
