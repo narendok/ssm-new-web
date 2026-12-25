@@ -9,6 +9,16 @@ export type GuidedRequirementDraft = {
   rawSnippet: string;
 };
 
+/** Keep only valid master-catalogue selections while preserving blank values for later review. */
+export function normalizeGuidedMasterSelections(selected: unknown, knownIds: ReadonlySet<string>): Array<readonly [string, string]> {
+  if (!selected || typeof selected !== "object" || Array.isArray(selected)) return [];
+  return Object.entries(selected as Record<string, unknown>).flatMap(([id, value]) =>
+    /^(?:INT-\d{4}|AIS140-A3-TRAILER-ID)$/.test(id) && knownIds.has(id) && typeof value === "string"
+      ? [[id, value.trim().slice(0, 2000)] as const]
+      : [],
+  );
+}
+
 const AUTO_MAPPED_KEYS = new Set([
   "voltageSystem", "has4G", "has2G", "targetCountries", "targetCountry", "simType", "gnssOption",
   "hasCAN", "pins", "hasRS485", "hasRS232", "ipRating", "dimL", "dimW", "dimH", "batteryType",
