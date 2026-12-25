@@ -15,6 +15,12 @@ export function savedDraftContext(document: AIS140CoverageDocument) {
   return `${document.aiAssisted ? "AI-assisted · " : ""}${release} · ${docRevision} · ${baseline.key === "unknown" ? requirementRevision : baseline.label} · ${date}#${document.id.slice(0,8)}`;
 }
 
+const reviews = [
+  {type:"PCB-REVIEW",title:"PCB source review",ids:["bot-bom","top-bot-bom","pinout"]},
+  {type:"ECN-REVIEW",title:"ECN applicability review",ids:["ecn"]},
+  {type:"CLAIMS-REVIEW",title:"Technical claims review",ids:["technical-specs","panic-image"]},
+];
+
 export function AIS140DeliverableCoveragePanel({
   project,
   documents: allDocuments,
@@ -28,7 +34,8 @@ export function AIS140DeliverableCoveragePanel({
   onOpenDocument: (document: AIS140CoverageDocument) => void;
   onDraft?: ((template:string, title:string)=>void) | undefined;
 }) {
-  const [reviewOnly, setReviewOnly] = useState(false);
+  const [mode,setMode] = useState<"all"|"changed"|"missing">("all");
+  const reviewOnly = mode==="changed";
   const [filter, setFilter] = useState("");
   if (!isAIS140Project(project.reference, project.title)) return null;
   const options = new Map(allDocuments.filter(d=>d.draftType || d.autoDraftSnapshot).map(d=>{
@@ -47,6 +54,23 @@ export function AIS140DeliverableCoveragePanel({
 
   const evidence = documents.filter(doc => (doc.autoDraftSnapshot?.templateType ?? doc.draftType) === "UNIT-EVIDENCE");
   const flagged = rows.filter(row => packCheck.review.includes(row.id));
+  const missing = rows.filter(row=>!row.drafts.length);
+  const visible = reviewOnly ? flagged : mode==="missing" ? missing : rows;
+  function linkedReview(id:string) {
+    const review = reviews.find(item=>item.ids.includes(id));
+    if (!review) return null;
+    const saved = documents.filter(doc=>(doc.autoDraftSnapshot?.templateType ?? doc.draftType)===review.type);
+    if (!saved.length) return onDraft ? <Button type="button" size="sm" variant="outline" onClick={()=>onDraft(review.type,review.title)}>Prepare {review.title}</Button> : null;
+    if (saved.length===1) return <Button type="button" size="sm" variant="outline" title={savedDraftContext(saved[0]!)} onClick={()=>onOpenDocument(saved[0]!)}>Open {review.title}</Button>;
+    return <select className="max-w-full rounded border bg-card p-1" aria-label={review.title} value="" onChange={e=>{
+      const doc=saved.find(item=>item.id===e.target.value);
+      if(doc)onOpenDocument(doc);
+    }}>
+      <option value="">{review.title} · {saved.length}</option>
+      {saved.map(item=><option key={item.id} value={item.id}>{savedDraftContext(item)}</option>)}
+    </select>;
+  }
+
   return (
     <details className="rounded-lg border bg-card px-3 py-2 text-xs">
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 font-semibold">
@@ -68,7 +92,7 @@ export function AIS140DeliverableCoveragePanel({
           </select>
         </label>}
         {selected && <button type="button" className="text-primary underline" onClick={()=>setFilter("")}>Clear filter</button>}
-        {([["CLAIMS-REVIEW","Technical claims review"],["ECN-REVIEW","ECN applicability review"],["FW-HANDOFF","Firmware and jig handoff"],["PCB-REVIEW","PCB source review"],["PROJECT-AUDIT","Department cycle audit"],["PROJECT-DEPENDENCIES","Deliverable dependencies"]] as const).map(([type,title])=>{
+        {([["FW-HANDOFF","Firmware and jig handoff"],["PROJECT-AUDIT","Department cycle audit"],["PROJECT-DEPENDENCIES","Deliverable dependencies"]] as const).map(([type,title])=>{
           const saved=documents.filter(doc=>(doc.autoDraftSnapshot?.templateType ?? doc.draftType)===type);
           if (!saved.length) return onDraft ? <Button key={type} type="button" size="sm" variant="outline" onClick={()=>onDraft(type,title)}>Prepare {title}</Button> : null;
           return saved.map(doc=><Button key={doc.id} type="button" size="sm" variant="outline" title={savedDraftContext(doc)} onClick={()=>onOpenDocument(doc)}>Open {title} · #{doc.id.slice(0,8)}</Button>);
@@ -93,18 +117,23 @@ export function AIS140DeliverableCoveragePanel({
         </details>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2 border-t pt-2">
-        <Button type="button" size="sm" variant={reviewOnly ? "default" : "outline"} aria-pressed={reviewOnly} onClick={()=>setReviewOnly(!reviewOnly)}>
-          {reviewOnly ? "Show all references" : "Review changed files · " + flagged.length}
+        <Button type="button" size="sm" variant={reviewOnly ? "default" : "outline"} aria-pressed={reviewOnly} onClick={()=>setMode(reviewOnly?"all":"changed")}>
+          {"Review changed files · " + flagged.length}
         </Button>
+        <Button type="button" size="sm" variant={mode==="missing"?"default":"outline"} aria-pressed={mode==="missing"} onClick={()=>setMode(mode==="missing"?"all":"missing")}>No matched draft · {missing.length}</Button>
+        {mode!=="all" && <button type="button" className="text-primary underline" onClick={()=>setMode("all")}>Show all references</button>}
         <span className="text-muted-foreground">TCU-03 pack checked {packCheck.checked} · SHA-256 vs 14 Dec 2026 inventory</span>
       </div>
       {reviewOnly && <p className="mt-2">Document Control · Compare file revisions with the owner before adopting values. A changed file may contain formatting changes only.</p>}
+      {mode==="missing" && <p className="mt-2 text-muted-foreground">Only drafts visible to your role count here. A review records open decisions and does not replace a controlled source.</p>}
+      {!visible.length && <p role="status">No references match this filter.</p>}
       <ul className="mt-2 divide-y">
-        {(reviewOnly ? flagged : rows).map((row) => (
+        {visible.map((row) => (
           <li key={row.id} className="grid gap-1 py-2 sm:grid-cols-[minmax(0,0.85fr)_minmax(0,1.35fr)_minmax(0,1.15fr)] sm:items-center">
             <span className="font-medium">{row.family}{packCheck.review.includes(row.id) && <span className="block text-amber-700 dark:text-amber-400">Reference changed</span>}<span className="block text-muted-foreground">{trackerWork[row.id]?.owner}</span></span>
             <details className="min-w-0 text-muted-foreground">
-              <summary className="cursor-pointer">{row.limitation}</summary>
+              <summary className="cursor-pointer">{trackerWork[row.id]?.next ?? row.limitation}</summary>
+              {trackerWork[row.id]?.next && <span className="block">{row.limitation}</span>}
               <span className="block break-all font-mono text-[10px]">{row.sourceFile}</span>
               {row.support === "partial-draft" ? "Draft template available · document evidence/review needed" : "Controlled source only · AIS140-specific draft not wired"}
               {row.templateTypes.length > 0 && <span className="block">Templates: {row.templateTypes.join(", ")}</span>}
@@ -147,7 +176,8 @@ export function AIS140DeliverableCoveragePanel({
               </> : onDraft && trackerWork[row.id]?.template ?
                 <Button size="sm" variant="outline" aria-label={`Prepare ${row.family}`}
                   onClick={()=>onDraft(trackerWork[row.id]!.template!,row.family)}>Prepare draft</Button>
-                : <span className="max-w-60 text-muted-foreground">{trackerWork[row.id]?.next ?? "No linked draft"}</span>}
+                : !reviews.some(r=>r.ids.includes(row.id)) && <span className="text-muted-foreground">No linked draft</span>}
+              {linkedReview(row.id)}
             </span>
           </li>
         ))}

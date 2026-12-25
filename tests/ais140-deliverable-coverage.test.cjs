@@ -161,3 +161,14 @@ test('unit evidence stays scoped to eligible owners and never claims dispatch',a
  assert.doesNotMatch(existing,/Prepare checklist/);
  assert.match(existing,/cannot authorize shipment/);
 });
+test('coverage lists review actions separately from unmatched source families',async()=>{
+ const React=await import('react');
+ const {renderToStaticMarkup}=await import('react-dom/server');
+ const {AIS140DeliverableCoveragePanel}=await import('../src/components/AIS140DeliverableCoveragePanel.tsx');
+ const documents=['PCB-REVIEW','ECN-REVIEW','CLAIMS-REVIEW'].map(type=>({id:type,title:type,draftType:type}));
+ const html=renderToStaticMarkup(React.createElement(AIS140DeliverableCoveragePanel,{project:{reference:'AIS140',title:'Tracker'},documents,onOpenDocument:()=>{}}));
+ assert.match(html,/0\/18 source families/);
+ assert.equal((html.match(/Open PCB source review/g)||[]).length,3);
+ assert.equal((html.match(/Open ECN applicability review/g)||[]).length,1);
+ assert.equal((html.match(/Open Technical claims review/g)||[]).length,2);
+});
