@@ -302,7 +302,7 @@ export function DepartmentProjectWorkspace(props: Props) {
   const projectTasks = projectScopedRecords.filter((record) => record.type === "Task");
   const stageWorkCode = project && stageWork?.projectId === project.id ? stageWork.code : "";
   const stageDraftQuery = useQuery({
-    queryKey: ["shared-stage-draft-documents", props.sharedTestMembership?.organizationId, stageWork?.projectId, stageWorkCode],
+    queryKey: ["shared-stage-draft-documents", props.sharedTestMembership?.organizationId, props.sharedTestMembership?.membershipId, stageWork?.projectId, stageWorkCode],
     queryFn: () => loadStageDraftDocuments({ data: {
       organizationId: props.sharedTestMembership!.organizationId,
       projectId: stageWork!.projectId,
@@ -373,7 +373,7 @@ export function DepartmentProjectWorkspace(props: Props) {
   const stageWorkTasks = stageWorkCode ? projectTasks.filter(stageWorkMatches) : [];
   const stageWorkDeliverables = stageWorkCode ? deptWorkRecords.filter(stageWorkMatches) : [];
   const stageWorkDrafts = (stageDraftQuery.data ?? []).filter(document =>
-    document.project_id === project?.id && document.project_stage?.toUpperCase() === stageWorkCode.toUpperCase(),
+    document.project_id === project?.id && (document.project_stage?.toUpperCase() === stageWorkCode.toUpperCase() || (document.project_stage === null && document.release_status === "Unissued")),
   );
   const duplicateReferenceCounts = new Map<string, number>();
   for (const record of filteredDeptRecords) {
@@ -1119,7 +1119,7 @@ export function DepartmentProjectWorkspace(props: Props) {
             <ul className="space-y-1">
               {stageWorkDrafts.map(document => <li key={document.id} className="flex flex-wrap items-center gap-2 rounded-md border border-border px-2 py-1.5 text-xs">
                 <span className="min-w-0 flex-1 font-medium">{document.title}</span>
-                <span className="text-muted-foreground">{document.template_type || document.document_type} · {document.release_status === "Unissued" ? "Draft / unissued" : document.release_status || "Status not recorded"}{document.baseline_revision ? ` · Requirements Rev ${document.baseline_revision} frozen` : ""}</span>
+                <span className="text-muted-foreground">{document.template_type || document.document_type}{document.project_stage === null && " · Suggested by template"} · {document.release_status === "Unissued" ? "Draft / unissued" : document.release_status || "Status not recorded"}{document.baseline_revision ? ` · Requirements Rev ${document.baseline_revision}` : ""}</span>
                 <Button type="button" variant="link" size="sm" onClick={() => {
                   setStageWork(null);
                   props.onOpenDocument(document.id);
