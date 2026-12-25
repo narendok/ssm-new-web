@@ -113,3 +113,22 @@ test('every Prepare action survives metadata-only reload as exactly one matching
     assert.deepEqual(rows.filter(row => row.drafts.length).map(row => row.id), [source.id]);
   }
 });
+
+test('coverage separates projects, sheets and versions even when revision numbers match', async () => {
+  const { coverageBaseline } = await import('../src/lib/ais140-deliverable-coverage.ts');
+  const base = {projectRecordId:'one', sheetId:'sheet',scope:'Client',revision:1,version:129};
+  const key = changes => coverageBaseline({id:'doc',title:'PRS',requirementRevision:1,savedRequirementBaseline:{...base,...changes}}).key;
+  assert.equal(new Set([key({}), key({version:87}), key({sheetId:'two'}), key({projectRecordId:'other'}), key({scope:'Internal'})]).size,5);
+  assert.equal(key({revision:2}), 'unknown');
+  assert.equal(coverageBaseline({id:'doc',title:'PRS',requirementRevision:1}).key,'unknown');
+});
+
+test('same-name DVP choices show distinct record IDs in newest-first order',async()=>{
+ const React=await import('react');
+ const { renderToStaticMarkup }=await import('react-dom/server');
+ const { AIS140DeliverableCoveragePanel }=await import('../src/components/AIS140DeliverableCoveragePanel.tsx');
+ const documents=['first','second'].map((id,index)=>({id,title:'DVP',revision:'01',draftType:'DVP-PLAN',updatedAt:'2026-12-2'+index}));
+ const html=renderToStaticMarkup(React.createElement(AIS140DeliverableCoveragePanel,{project:{reference:'AIS140',title:'Tracker'},documents,onOpenDocument:()=>{}}));
+ assert.match(html,/Open verification plan/);
+ assert.ok(html.includes('#second') && html.indexOf('#second')<html.indexOf('#first'));
+});

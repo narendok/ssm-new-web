@@ -64,9 +64,22 @@ export type AIS140CoverageDocument = {
   draftType?: string | null | undefined;
   revision?: string | undefined;
   requirementRevision?: number | undefined;
+  updatedAt?: string | undefined;
+  savedRequirementBaseline?: {sheetId:string; projectRecordId:string; scope:string; revision:number; version:number} | null | undefined;
   draftReleaseStatus?: string | undefined;
   autoDraftSnapshot?: { templateType?: string | null; sourceReference?: string | null; sourceFamilyIds?: string[] | null } | undefined;
 };
+
+export function coverageBaseline(doc: AIS140CoverageDocument) {
+  const b = doc.savedRequirementBaseline;
+  if (!b || (doc.requirementRevision !== undefined && doc.requirementRevision !== b.revision)) {
+    return {key:"unknown", label:"Exact baseline unavailable"};
+  }
+  return {
+    key: [b.projectRecordId, b.sheetId, b.scope, b.revision, b.version].join("/"),
+    label: `${b.scope} Rev ${b.revision} · v${b.version} · ${b.sheetId.slice(0,8)}`,
+  };
+}
 
 export function isAIS140Project(reference: string, title: string): boolean {
   return /ais\s*-?\s*140/i.test(`${reference} ${title}`);

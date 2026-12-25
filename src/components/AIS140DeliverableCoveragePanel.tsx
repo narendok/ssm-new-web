@@ -1,5 +1,6 @@
 import { FileText, ArrowUpRight } from "lucide-react";
-import { trackerWork } from "@/lib/ais140-deliverable-coverage";
+import { useState } from "react";
+import { trackerWork, coverageBaseline } from "@/lib/ais140-deliverable-coverage";
 import { ais140DeliverableCoverage, isAIS140Project, type AIS140CoverageDocument } from "@/lib/ais140-deliverable-coverage";
 import { Button } from "@/components/ui/button";
 
@@ -7,21 +8,35 @@ export function savedDraftContext(document: AIS140CoverageDocument) {
   const release = document.draftReleaseStatus === "Unissued" ? "Draft · Unissued" : document.draftReleaseStatus || "Draft";
   const docRevision = document.revision ? `Doc Rev ${document.revision}` : "Doc revision unavailable";
   const requirementRevision = document.requirementRevision !== undefined ? `Requirements Rev ${document.requirementRevision}` : "No linked requirement revision";
-  return `${release} · ${docRevision} · ${requirementRevision}`;
+  const baseline = coverageBaseline(document);
+  const timestamp = Date.parse(document.updatedAt ?? "");
+  const date = Number.isFinite(timestamp) ? new Date(timestamp).toISOString().slice(0,16).replace("T"," ") + " UTC · " : "";
+  return `${release} · ${docRevision} · ${baseline.key === "unknown" ? requirementRevision : baseline.label} · ${date}#${document.id.slice(0,8)}`;
 }
 
 export function AIS140DeliverableCoveragePanel({
   project,
-  documents,
+  documents: allDocuments,
   onOpenDocument,
-  onDraft,
+  onDraft: prepare,
 }: {
   project: { reference: string; title: string };
   documents: readonly AIS140CoverageDocument[];
   onOpenDocument: (document: AIS140CoverageDocument) => void;
   onDraft?: ((template:string, title:string)=>void) | undefined;
 }) {
+  const [filter, setFilter] = useState("");
   if (!isAIS140Project(project.reference, project.title)) return null;
+  const options = new Map(allDocuments.filter(d=>d.draftType || d.autoDraftSnapshot).map(d=>{
+    const b = coverageBaseline(d);
+    return [b.key, b.label] as const;
+  }));
+  const selected = options.has(filter) ? filter : "";
+  const documents = selected ? allDocuments.filter(d=>coverageBaseline(d).key === selected) : allDocuments;
+  // A filtered historical view must never create a draft against a different baseline.
+  const onDraft = selected ? undefined : prepare;
+  const plans = documents.filter(doc=> (doc.autoDraftSnapshot?.templateType ?? doc.draftType) === "DVP-PLAN")
+    .sort((a,b)=>(Date.parse(b.updatedAt ?? "") || 0) - (Date.parse(a.updatedAt ?? "") || 0));
   const rows = ais140DeliverableCoverage(documents);
   const draftReady = rows.filter((row) => row.support === "partial-draft").length;
   const linked = rows.filter((row) => row.drafts.length > 0).length;
@@ -40,10 +55,21 @@ export function AIS140DeliverableCoveragePanel({
         Coverage is scoped to this project and your role. Requirement approval is tracked separately: a frozen baseline stays approved while each document collects its own evidence, review and release.
       </details>
       <div className="mt-2 flex flex-wrap items-center gap-2 [&_button]:h-auto [&_button]:max-w-full [&_button]:whitespace-normal [&_button]:py-1.5">
+        {options.size > 0 && <label className="flex flex-wrap items-center gap-2">Requirements
+          <select className="rounded-md border bg-card p-1" value={selected} onChange={e=>setFilter(e.target.value)}>
+            <option value="">All saved baselines</option>
+            {Array.from(options, ([key,label])=><option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>}
+        {selected && <button type="button" className="text-primary underline" onClick={()=>setFilter("")}>Clear filter</button>}
         <strong>Verification plan · QA</strong>
-        {documents.some(doc=>doc.draftType==="DVP-PLAN")
-          ? documents.filter(doc=>doc.draftType==="DVP-PLAN").map(doc=>
-            <Button key={doc.id} size="sm" variant="outline" onClick={()=>onOpenDocument(doc)}>{doc.title}</Button>)
+        {plans.length > 1 ? <select aria-label="Open verification plan" className="max-w-full rounded-md border bg-card p-1" value=""
+          onChange={e=>{const plan=plans.find(doc=>doc.id===e.target.value); if(plan) onOpenDocument(plan);}}>
+          <option value="">Open DVP · {plans.length} drafts</option>
+          {plans.map(doc=><option key={doc.id} value={doc.id}>#{doc.id.slice(0,8)} · {doc.updatedAt?.slice(0,10) ?? "Undated"} · Doc Rev {doc.revision ?? "?"} · {coverageBaseline(doc).label}</option>)}
+        </select> : plans.length
+          ? plans.map(doc=>
+            <Button key={doc.id} size="sm" variant="outline" onClick={()=>onOpenDocument(doc)}>Open DVP · {savedDraftContext(doc)}</Button>)
           : onDraft && <Button size="sm" variant="outline" onClick={()=>onDraft("DVP-PLAN","Design Verification Plan")}>Prepare DVP</Button>}
       </div>
       <ul className="mt-2 divide-y">

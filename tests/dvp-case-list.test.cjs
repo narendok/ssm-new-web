@@ -1,0 +1,20 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+test('DVP preserves source, missing test definition, status and acceptance gates',async()=>{
+ const React=await import('react');
+ const {renderToStaticMarkup}=await import('react-dom/server');
+ const {DvpCaseList}=await import('../src/components/DvpCaseList.tsx');
+ const rows=[['Case 1','Owner: QA · Fixture: Bench A\nPlanned method: Verify time: UTC\nAcceptance criteria: Not supplied\nStatus: Planned · not executed','Vault evidence'],['INT-0047','Test definition needed','']];
+ const html=renderToStaticMarkup(React.createElement(DvpCaseList,{rows,renderSource:text=>React.createElement('a',null,text)}));
+ for(const field of ['Owner','Fixture','Acceptance criteria','Status','Planned method'])assert.ok(html.includes('>'+field+'</dt>'));
+ assert.match(html,/Verify time: UTC/);
+ assert.match(html,/Planned · not executed/);
+ assert.match(html,/Not supplied/);
+ assert.match(html,/<a>Vault evidence<\/a>/);
+ assert.match(html,/Test definition needed/);
+ assert.match(html,/Source reference not recorded/);
+ const legacy=renderToStaticMarkup(React.createElement(DvpCaseList,{rows:[['INT-0047','Target: Approved · 12 V · Method / sample / configuration: To be defined · Acceptance criteria: Not recorded · Planned only · not executed']]}));
+ assert.match(legacy,/Approved · 12 V<\/dd>/);
+ assert.match(legacy,/Method \/ sample \/ configuration<\/dt>/);
+ assert.match(legacy,/Status<\/dt>/);
+});
