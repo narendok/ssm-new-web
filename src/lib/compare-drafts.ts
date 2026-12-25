@@ -1,4 +1,4 @@
-import {narrativeTitle} from "./document-section-heading";
+import {isNarrative} from "./document-section-heading";
 
 type Section={title:string;tables?:readonly {rows:readonly (readonly string[])[]}[]|undefined;paragraphs?:readonly string[]|undefined;rows:readonly (readonly string[])[]};
 export type DraftSide={
@@ -17,14 +17,14 @@ export function compareDrafts(before:DraftSide,after:DraftSide,id:string,referen
      !b||!b.sheetId||!b.sourceRecordId||!b.projectRecordId||b.projectRecordId!==before.projectRecordId||
      before.projectRecordId!==after.projectRecordId||before.sourceRecordId!==after.sourceRecordId||
      !before.templateType||before.templateType!==after.templateType||before.templateVersion!==after.templateVersion||
-     canonical(b)!==canonical(after.requirementBaseline)||after.sections[0]?.title!==narrativeTitle||
+     canonical(b)!==canonical(after.requirementBaseline)||!after.sections[0]||!isNarrative(after.sections[0].title)||
      !after.sections[0].paragraphs?.length||after.sections[0].rows.length)return;
-  const original=before.sections.filter(s=>s.title!==narrativeTitle);
+  const original=before.sections.filter(s=>!isNarrative(s.title));
   if(!original.length)return;
   const retained=after.sections.slice(1);
   const differences=Array.from({length:Math.max(original.length,retained.length)},(_,i)=>
     canonical(original[i])!==canonical(retained[i])?original[i]?.title||retained[i]?.title||"Untitled section":null).filter(Boolean);
-  const priorText=before.sections.find(s=>s.title===narrativeTitle)?.paragraphs;
+  const priorText=before.sections.find(s=>isNarrative(s.title))?.paragraphs;
   const cited=[...new Set(after.sections[0].paragraphs.flatMap(p=>p.match(/\b(?:INT-\d{4}|AIS140-A3-[A-Z0-9-]+)\b/g)??[]))];
   const rows=original.flatMap(s=>[...s.rows,...(s.tables??[]).flatMap(t=>t.rows)]);
   const matched=cited.flatMap(id=>{

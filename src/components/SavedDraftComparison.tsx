@@ -1,3 +1,4 @@
+import {manualTitle} from "@/lib/document-section-heading";
 import {useState} from "react";
 import {useQuery} from "@tanstack/react-query";
 import {compareDrafts,type DraftSide} from "@/lib/compare-drafts";
@@ -24,7 +25,7 @@ export function SavedDraftComparison({draft,source,queryKey,load,parse,open}:{
             {result.before.map((v,i)=><p className="break-words leading-relaxed" key={i}>{v}</p>)}
             <button type="button" className="text-primary underline" onClick={open}>Open full source</button>
           </div>
-          <div className="rounded-md border-l-4 border-teal-500 bg-muted/50 p-3 space-y-2"><strong>After · saved AI narrative</strong>
+          <div className="rounded-md border-l-4 border-teal-500 bg-muted/50 p-3 space-y-2"><strong>After · {draft.sections[0]?.title===manualTitle?"manual draft":"saved AI narrative"}</strong>
             {result.after.map((v,i)=><p className="break-words leading-relaxed" key={i}>{v}</p>)}
           </div>
         </div>

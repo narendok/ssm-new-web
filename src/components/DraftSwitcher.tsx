@@ -19,7 +19,7 @@ export function DraftSwitcher({documents,currentId,onOpen}:{
     }}>
     {groups.map(g=><optgroup key={g.label} label={g.label}>
       {g.matches.map(d=><option title={d.title} key={d.id} value={d.id}>
-        {g.label} · {d.aiAssisted?"AI-assisted":"Standard"} · {d.id===currentId?"Rev "+baseline.revision+" v"+baseline.version:
+        {g.label} · {d.aiAssisted?"AI-assisted":d.manual?"Manual":"Standard"} · {d.id===currentId?"Rev "+baseline.revision+" v"+baseline.version:
           (suffix(d.title)?suffix(d.title)+" · ":"")+(d.updatedAt?.slice(0,10)??"")+" #"+d.id.slice(0,8)}
       </option>)}
     </optgroup>)}

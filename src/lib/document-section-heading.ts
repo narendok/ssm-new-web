@@ -13,10 +13,13 @@ export function documentSectionTitle(title: string, sectionIndex: number): strin
 
 export const narrativeTitle = "AI-assisted engineering narrative";
 
+export const manualTitle="Engineering narrative · manual draft";
+export function isNarrative(title:string|undefined){return title===narrativeTitle||title===manualTitle}
+
 export function numberedSectionTitle(title: string, index: number, firstTitle?: string) {
-  if (title === narrativeTitle) return title;
+  if (isNarrative(title)) return title;
   // A numbered reference can contain subsections that shift later array indices.
   if (/^\d+(?:\.\d+[.]?|[.)])\s+/.test(title.trim())) return title.trim();
-  const chapter = firstTitle === narrativeTitle ? index - 1 : index;
+  const chapter = isNarrative(firstTitle) ? index - 1 : index;
   return `${chapter + 1}.0 ${documentSectionTitle(title, chapter)}`;
 }

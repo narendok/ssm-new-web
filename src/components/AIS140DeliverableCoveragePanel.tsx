@@ -12,7 +12,7 @@ export function savedDraftContext(document: AIS140CoverageDocument) {
   const baseline = coverageBaseline(document);
   const timestamp = Date.parse(document.updatedAt ?? "");
   const date = Number.isFinite(timestamp) ? new Date(timestamp).toISOString().slice(0,16).replace("T"," ") + " UTC · " : "";
-  return `${document.aiAssisted ? "AI-assisted · " : ""}${release} · ${docRevision} · ${baseline.key === "unknown" ? requirementRevision : baseline.label} · ${date}#${document.id.slice(0,8)}`;
+  return `${document.aiAssisted ? "AI-assisted · " : document.manual?"Manual · ":""}${release} · ${docRevision} · ${baseline.key === "unknown" ? requirementRevision : baseline.label} · ${date}#${document.id.slice(0,8)}`;
 }
 
 const reviews = [

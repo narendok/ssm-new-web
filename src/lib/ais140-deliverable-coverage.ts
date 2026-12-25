@@ -62,6 +62,7 @@ export type AIS140CoverageDocument = {
   type?: string;
   /** Lightweight metadata projection used in Vault lists; the full snapshot is lazy-loaded. */
   aiAssisted?: boolean;
+  manual?: boolean;
   draftType?: string | null | undefined;
   revision?: string | undefined;
   requirementRevision?: number | undefined;
