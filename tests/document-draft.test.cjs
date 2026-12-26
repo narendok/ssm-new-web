@@ -9,6 +9,19 @@ const draftModule = { exports: {} };
 new Function('module', 'exports', compiled)(draftModule, draftModule.exports);
 const { buildDocumentDraft, appendDraftSourceSection, restoreDocumentDraftSnapshot } = draftModule.exports;
 
+test('saved kickoff charter opens without a new template or implied authorization',()=>{
+  const saved={templateType:'PROJECT-CHARTER',templateVersion:'r1',completionPercentage:0,
+    missingFields:['Sponsor authorization'],releaseStatus:'Unissued',
+    sections:[{title:'Coordination plan',rows:[['Kickoff','Pending']]}]};
+  const preview=restoreDocumentDraftSnapshot(saved);
+  assert.equal(preview.type,saved.templateType);
+  assert.equal(preview.isClientDeliverable,false);
+  assert.deepEqual(preview.missingFields,saved.missingFields);
+  assert.equal(preview.sections[0].rows[0][1],'Pending');
+  for(const change of [{sections:[]},{releaseStatus:'Released'},{templateType:'UNKNOWN'},{sections:[{title:'Scope',rows:[['bad']]}]}])
+    assert.equal(restoreDocumentDraftSnapshot({...saved,...change}),undefined);
+});
+
 test('AIS140 architecture draft template version tracks the latest structure revision', () => {
   const draft = buildDocumentDraft('AIS140 architecture', 'TEST', undefined, undefined, 'ARCH');
   assert.equal(draft.templateVersion, '2026-12-16.1');

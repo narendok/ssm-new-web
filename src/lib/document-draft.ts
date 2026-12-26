@@ -475,8 +475,12 @@ export function appendDraftSourceSection<T extends { sections: { title: string; 
 
 /** Rehydrates the exact stored field/provenance rows for preview; it never rereads mutable source records. */
 export function restoreDocumentDraftSnapshot(snapshot: PersistedDocumentDraftSnapshot) {
-  const type = snapshot.templateType && Object.hasOwn(DOCUMENT_FORMATS, snapshot.templateType) ? snapshot.templateType : undefined;
+  // Existing planning charters contain their own sections. Do not offer an empty
+  // template for new charters or infer sponsor approval from the frozen inputs.
+  const type = snapshot.templateType && (snapshot.templateType === "PROJECT-CHARTER" ||
+    Object.hasOwn(DOCUMENT_FORMATS, snapshot.templateType)) ? snapshot.templateType : undefined;
   if (!type || !snapshot.templateVersion || snapshot.releaseStatus !== "Unissued" || !Array.isArray(snapshot.sections)) return undefined;
+  if (type === "PROJECT-CHARTER" && !snapshot.sections.some(section=>section?.rows?.length)) return undefined;
   const sections = snapshot.sections.filter(section =>
     typeof section.title === "string" && Array.isArray(section.rows) && section.rows.every(row => Array.isArray(row) && row.length >= 2 && row.every(value => typeof value === "string"))
   ).map(section => ({ title: section.title, rows: section.rows.map(row => [row[0] ?? "", row[1] ?? "", row[2] ?? "", ...row.slice(3)]) }));
