@@ -20,7 +20,7 @@ import { getSharedTestWorkspace, mutateSharedTaskTimer, mutateSharedTestWorkspac
 import { registerSharedDocument } from "@/lib/shared-vault.functions";
 import { beginControlledDocumentUpload, completeControlledDocumentUpload } from "@/lib/controlled-documents.functions";
 import { sharedStageSaveError } from "@/lib/shared-stage-errors";
-import { getCoordination } from "./SharedProjectAnalysis";
+import { useCoordination } from "./SharedProjectAnalysis";
 import { DepartmentProjectWorkspace } from "./DepartmentProjectWorkspace";
 import type { AreaId } from "./RoleAwareSidebar";
 import { TaskWorkTimer } from "./TaskWorkTimer";
@@ -127,7 +127,7 @@ function SharedOperationalWorkspaceContent({
   const [reuseRevisionId,setReuseRevisionId]=useState(''),[reuseAssessment,setReuseAssessment]=useState('');
   const attachReuse=useServerFn(attachReusableRevisionToRecord),loadReuse=useServerFn(getLifecycleWorkspace);
   const reuseOptions=useQuery({queryKey:['lifecycle-workspace',membership.membershipId],queryFn:()=>loadReuse(),retry:false});
-  const coordination = useServerFn(getCoordination),
+  const coordination = useCoordination(),
     write = useServerFn(mutateSharedTestWorkspace),
     writeTaskTimer = useServerFn(mutateSharedTaskTimer),
     loadRoleConfiguration = useServerFn(getSharedDepartmentRoleConfiguration),

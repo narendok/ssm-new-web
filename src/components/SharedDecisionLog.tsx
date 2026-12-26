@@ -5,13 +5,13 @@ import { useServerFn } from "@tanstack/react-start";
 import { OfficialDecisionLogModal } from "./DecisionDeviationLog";
 import { getSharedDecisions,mutateSharedDecision,type SharedDecisionPayload } from "@/lib/shared-decisions.functions";
 import { getSharedTestWorkspace } from "@/lib/shared-test.functions";
-import { getCoordination } from "./SharedProjectAnalysis";
+import { useCoordination } from "./SharedProjectAnalysis";
 import { CANONICAL_STAGES } from "@/lib/department-chronicles";
 import { isSelectableMasterStatus } from "@/lib/shared-master-options";
 import type { TestMembership } from "@/lib/test-auth.functions";
 import type { DecisionRecord } from "./CompanyDirectoryAndLegalHub";
 export function SharedDecisionLog({membership,departmentCode,activeProject,initialQuery,onClose,fullPage=false,sidebarExpanded=true}:{membership:TestMembership;departmentCode?:string|undefined;activeProject?:string|undefined;initialQuery?:string|undefined;onClose:()=>void;fullPage?:boolean|undefined;sidebarExpanded?:boolean|undefined}){
-  const load=useServerFn(getSharedDecisions),snapshot=useServerFn(getSharedTestWorkspace),coordination=useServerFn(getCoordination),mutate=useServerFn(mutateSharedDecision);
+  const load=useServerFn(getSharedDecisions),snapshot=useServerFn(getSharedTestWorkspace),coordination=useCoordination(),mutate=useServerFn(mutateSharedDecision);
   const query=useQuery({queryKey:["shared-decisions",membership.organizationId,membership.membershipId],queryFn:()=>load(),refetchInterval:15000});
   const workspace=useQuery({queryKey:["shared-test-workspace",membership.organizationId,membership.membershipId],queryFn:()=>snapshot()});
   const common=useQuery({queryKey:["project-coordination",membership.organizationId,membership.membershipId],queryFn:()=>coordination()});

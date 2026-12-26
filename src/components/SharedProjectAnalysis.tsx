@@ -27,16 +27,32 @@ async function withSharedRequestDeadline<T>(request: Promise<T>, label: string):
   }
 }
 
+import { packCoordination, unpackCoordination, type Wire } from "@/lib/coordination-wire";
+
 export const getCoordination = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const rpc = context.supabase as unknown as {
-      rpc(name: string): Promise<{ data: Json; error: { message: string } | null }>;
+      rpc(name: string): Promise<{ data: Json; error: { code?:string; message: string } | null }>;
     };
+    const compact=await rpc.rpc("get_compact_project_coordination");
+    if(!compact.error)return compact.data as unknown as Wire<Coordination>;
+    if(compact.error.code!=="PGRST202")throw new Error(compact.error.message);
     const { data, error } = await rpc.rpc("get_project_coordination");
     if (error) throw new Error(error.message);
-    return data as unknown as { records: AnalysisRecord[]; documents: AnalysisDocument[] };
+    return packCoordination(data as unknown as Coordination);
   });
+
+type Coordination = {
+  records: AnalysisRecord[];
+  documents: AnalysisDocument[];
+  taskMembers?: { id: string; display_name: string | null; role: string; department_id: string }[];
+};
+
+export function useCoordination(){
+  const request=useCoordination();
+  return async (options?:{signal:AbortSignal})=>unpackCoordination(await request(options));
+}
 
 export function SharedProjectAnalysis({
   membership,
@@ -63,7 +79,7 @@ export function SharedProjectAnalysis({
   initialSorFileReference?: string | undefined;
   onInitialSorFileConsumed?: (()=>void) | undefined;
 }) {
-  const load = useServerFn(getCoordination);
+  const load = useCoordination();
   const loadTasks = useServerFn(getSharedTestWorkspace);
   const saveTask = useServerFn(mutateSharedTestWorkspace);
   const query = useQuery({
