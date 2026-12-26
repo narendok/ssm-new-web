@@ -1,3 +1,4 @@
+import { lockedInputLabel } from '@/lib/locked-input-counts';
 import { documentPaperProfile } from "@/lib/document-paper-profile";
 import { parseDocumentLogo } from "@/lib/document-logo";
 import React, { useId, useState } from "react";
@@ -21,7 +22,7 @@ import {
 import { supportsDraftDocx, type buildDocumentDraft, type DraftSource, type PersistedDocumentDraftSnapshot } from "@/lib/document-draft";
 import { NativeAttachmentCard } from "./NativeAttachmentCard";
 import { hardwareDraftParameterLabel, isHardwareRequirementDraft } from "@/lib/hardware-requirement-trace";
-import { documentOpenItemLabel, hardwareDraftSummary, hardwareReviewItem, mappedLockedRequirementCount } from "@/lib/hardware-draft-summary";
+import { documentOpenItemLabel, hardwareDraftSummary, hardwareReviewItem } from "@/lib/hardware-draft-summary";
 import { buildBringUpTestMatrix } from "@/lib/bring-up-test-matrix";
 import { dispatchRestorationColumns, dispatchRestorationSection, unitMeasurementColumns, unitMeasurementSection } from "@/lib/hardware-retest-evidence";
 
@@ -164,7 +165,7 @@ export function DocumentStandardViewer({
   const baseline = draft.snapshot.requirementBaseline;
   const hardware = isHardwareRequirementDraft(draft.type ?? "");
   const summary = hardwareDraftSummary(draft.type, draft.sections, Boolean(baseline));
-  const lockedParametersMapped = mappedLockedRequirementCount(draft.sections, Boolean(baseline));
+  const lockedParametersMapped = lockedInputLabel(draft.sections, Boolean(baseline));
   const fieldLabel = (field = "") => hardware ? hardwareDraftParameterLabel(field) : field;
   const signers = [["Prepared By",document.preparedBy],["Reviewed By",document.reviewedBy],["Controlled By",document.approvedBy]] as const;
   const historicalDecisions = signers.filter(([,person]) => person && person.status !== "Pending");
@@ -417,7 +418,7 @@ export function DocumentStandardViewer({
                 </p>
                 <p className="text-muted-foreground text-[11px] mt-0.5 leading-normal">
                   Template Type: <strong>{draft.type ?? "Generic / Fallback"}</strong> (v{draft.templateVersion}) ·{" "}
-                  {baselineLabel ? <><strong>{lockedParametersMapped} Master IDs mapped to this draft</strong> · {draft.missingFields.length} document evidence/details to complete</> : draft.type === "ARCH" ? <>Open engineering/document inputs: <strong>{draft.missingFields.length}</strong></> : <>Document fields sourced: <strong>{draft.completionPercentage}%</strong> ({draft.missingFields.length} document details to complete)</>}.
+                  {baselineLabel ? <><strong>{lockedParametersMapped}</strong> · {draft.missingFields.length} document evidence/details to complete</> : draft.type === "ARCH" ? <>Open engineering/document inputs: <strong>{draft.missingFields.length}</strong></> : <>Document fields sourced: <strong>{draft.completionPercentage}%</strong> ({draft.missingFields.length} document details to complete)</>}.
                   Values below are compiled with strict provenance. Missing parameters strictly render as TBD.
                 </p>
                 {baselineLabel && <p className="mt-1 text-muted-foreground text-[11px]">Requirements baseline: <strong className="text-foreground">{baselineLabel}</strong>. Open items below are document inputs and evidence; requirements approval is not pending.</p>}

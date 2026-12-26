@@ -49,29 +49,7 @@ export function documentOpenItemLabel(type: string | undefined, field: string, b
   return documentStatusLabels.find(([pattern]) => pattern.test(field))?.[1] ?? hardwareReviewItem(type, field);
 }
 
-export function mappedLockedRequirementCount(
-  sections: PersistedDocumentDraftSnapshot["sections"],
-  hasApprovedBaseline: boolean,
-) {
-  if (!hasApprovedBaseline) return 0;
-  const mapped = new Set<string>();
-  for (const section of sections) {
-    for (const [field, value] of section.rows) {
-      // Some locked custom requirement rows preserve their generated field UUID
-      // before the catalogue ID (for example `custom_<uuid> · INT-0022 · …`).
-      // Count that Master ID too; the user-facing field label is still the same
-      // selected, frozen catalogue requirement.
-      const id = field?.match(/(?:^| · )(INT-\d{4}) · /)?.[1];
-      if (!id || !value?.trim() || /^(?:TBD|BLOCKED|unknown|not recorded)\b/i.test(value.trim())) continue;
-      // With an approved baseline the draft snapshot already contains only
-      // the selected locked rows. Do not infer approval from citation wording:
-      // some valid source notes cite a controlled file without repeating
-      // “Approved Rev N” in every row.
-      mapped.add(id);
-    }
-  }
-  return mapped.size;
-}
+export { mappedLockedRequirementCount } from './locked-input-counts';
 
 function hsiInterfaceSummary(sections: PersistedDocumentDraftSnapshot["sections"]) {
   const rows = sections.find(section => section.title === "Interface baseline")?.rows ?? [];
