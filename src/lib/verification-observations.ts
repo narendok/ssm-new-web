@@ -1,5 +1,28 @@
 /** Add proposed observations only. Never infer tolerances or executed results. */
 export function proposedObservation(id:string, target:string) {
+  const scope:Record<string,string>={
+    "INT-0017":"electrical and electronic functions",
+    "INT-0018":"mechanical and enclosure design",
+    "INT-0019":"embedded firmware",
+  };
+  if(scope[id] && /^(yes|no)$/i.test(target.trim())) return {
+    action:"Inspect the scope matrix and department allocations for "+scope[id]+".",
+    expected:"The scope matrix "+(/^yes$/i.test(target.trim())?"includes ":"excludes ")+scope[id]+". Flag conflicting assignments for review.",
+    evidence:"Scope matrix revision and linked allocation rows.",
+  };
+  if(id==="INT-0283" && /^IP\d{2}$/i.test(target.trim())) return {
+    action:"Review the enclosure drawing and proposed ingress test procedure, including connector and seal configuration.",
+    expected:"Both specify "+target.trim()+". A document check cannot establish ingress performance.",
+    evidence:"Drawing revision and proposed ingress test configuration. Physical test evidence remains outstanding.",
+  };
+  if ((id==="INT-0275" || id==="INT-0276") && /^[+−-]?\d+(?:\.\d+)?\s*°C$/.test(target.trim())) {
+    const boundary=id==="INT-0275"?"minimum":"maximum";
+    return {
+      action:"Review the proposed chamber procedure for the "+boundary+" operating temperature. Check how the procedure monitors device operation at the boundary.",
+      expected:"The procedure specifies "+target.trim()+" as the "+boundary+" operating temperature. QA must confirm dwell time, tolerance and acceptance criteria before testing.",
+      evidence:"Procedure revision, boundary setting and proposed functional checks. Chamber results remain outstanding.",
+    };
+  }
   if(id==="INT-0238" && /^\d+(?:\.\d+)?\s*s$/.test(target.trim())) return {
     action:"Run periodic reporting against an isolated receiver. Record arrival timestamps for consecutive messages.",
     expected:"Compare successive intervals with "+target.trim()+". Leave the verdict open until QA sets the observation window and tolerance.",

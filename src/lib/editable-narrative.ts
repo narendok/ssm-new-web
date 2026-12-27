@@ -1,5 +1,6 @@
 import {masterRequirementDisplayLabel} from "./hardware-requirement-trace";
 import {isNarrative} from "./document-section-heading";
+import {proposedObservation} from "./verification-observations";
 
 export function editableNarrative(saved:{title:string;paragraphs?:readonly string[]|undefined}|undefined,
  facts:readonly {id:string;label:string;value:string}[],type:string){
@@ -21,6 +22,8 @@ export function editableNarrative(saved:{title:string;paragraphs?:readonly strin
     const subject=f.id==="INT-0022"?"satellite positioning":f.id==="INT-0026"?"vehicle or asset monitoring":undefined;
     const statement=nominal?"The nominal supply voltage is "+target+".":positive&&subject?"The tracker shall support "+subject+".":undefined;
     const requirement=statement?[statement,...notes].join(" "):label+" — "+value.replaceAll(" · ",". ");
+    const method=type==="DVP-PLAN" ? proposedObservation(f.id,value) : undefined;
+    if(method) return {heading,text:"Stimulus — "+method.action+"\nExpected — "+method.expected+"\nEvidence — "+method.evidence,ids:[f.id]};
     const checks:Record<string,[string,string]>={
       "INT-0022":["Exercise the location function with a documented GNSS input.","Save the input conditions and location output for review."],
       "INT-0026":["Exercise monitoring with a traceable asset event.","Capture the event and corresponding monitoring record."],
