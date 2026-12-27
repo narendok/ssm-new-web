@@ -60,9 +60,10 @@ export function pinnedSourceLinks(
   return [...result.values()].map(link=>{
     const source = documents.find(d=>d.id===link.id);
     if (!source || parent!=="ARCH") return link;
-    const revised = documents.some(d=>d.id!==source.id && d.department_id===source.department_id &&
+    const revisions = documents.filter(d=>d.id!==source.id && d.department_id===source.department_id &&
+      typeof source.metadata["reference"]==="string" && source.metadata["reference"] &&
       d.metadata["priorId"]===source.id && d.metadata["priorRef"]===source.metadata["reference"] &&
-      matches(d,String(source.metadata["draftType"])));
-    return revised ? {...link,label:link.label+" · cited version (revision available)"} : link;
+      matches(d,String(source.metadata["draftType"]))).map(d=>d.id);
+    return revisions.length ? {...link,revisions} : link;
   });
 }

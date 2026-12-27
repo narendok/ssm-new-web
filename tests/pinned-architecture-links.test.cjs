@@ -46,8 +46,12 @@ test("snapshot references open the cited BOM and flag only exact same-baseline r
  const row=["BOM","bom / bom / unissued snapshot"];
  const bom=doc("bom","BOM"),rev=doc("rev","BOM",{priorId:"bom",priorRef:"bom"});
  const resolve=child=>pinnedArchitectureLinks([sar,bom,child],"sar",frozen,[row]);
- assert.deepEqual(resolve(rev),[{id:"bom",label:"Tentative BOM · cited version (revision available)"}]);
- assert.equal(resolve(doc("rev","BOM",{priorId:"bom",priorRef:"wrong"}))[0].label,"Tentative BOM");
+ assert.deepEqual(resolve(rev),[{id:"bom",label:"Tentative BOM",revisions:["rev"]}]);
+ for(const child of [{...rev,department_id:"unrelated"},...[
+   {priorRef:"wrong"},{scope:"client"},{projectId:"other"},{draftReleaseStatus:"Released"},
+   {savedRequirementBaseline:{...frozen,version:5}},{draftType:"KEY-PARTS"}
+ ].map(change=>({...rev,metadata:{...rev.metadata,...change}}))])
+   assert.equal(resolve(child)[0].revisions,undefined);
  assert.deepEqual(links([sar,bom],[["BOM","wrong / bom / unissued snapshot"],["BOM","bom / bom / unissued snapshot / extra"]]),[]);
  assert.deepEqual(links([sar,doc("bom","BOM",{scope:"client"})],[row]),[]);
 });
