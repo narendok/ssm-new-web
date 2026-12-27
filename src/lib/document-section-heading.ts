@@ -13,6 +13,11 @@ export function documentSectionTitle(title: string, sectionIndex: number): strin
 
 export const narrativeTitle = "AI-assisted engineering narrative";
 
+// Trial headings describe provenance but are not editable narrative revisions.
+export function hasAiDraftLabel(title: unknown): boolean {
+  return title === narrativeTitle || (typeof title === "string" && title.endsWith(" / AI-assisted TEST"));
+}
+
 export const manualTitle="Engineering narrative · manual draft";
 export function isNarrative(title:string|undefined){return title===narrativeTitle||title===manualTitle}
 

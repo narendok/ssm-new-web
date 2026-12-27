@@ -1,3 +1,5 @@
+import { bringUpTestStages } from "./hardware-engineering-sources";
+
 export type RecordField = { key: string; label: string; required?: boolean; kind?: "text" | "date" | "select"; options?: string[]; master?: "people" | "suppliers" | "parts" | "products" | "projects" | "customers" | "locations" | "routes" | "documentTypes"; readOnly?: boolean; automaticValue?: string; automaticLabel?: string };
 export type RecordFormSpec = { types: string[]; fields: RecordField[]; sourceSpec?:RecordFormSpec };
 export type RecordAttachmentSpec = { documentType: string; label: string; accept: string; stageCode: string };
@@ -14,6 +16,7 @@ export function projectLinkModeForRecordType(
   if (stageBound) return "required";
   // Ordinary HR records stay departmental. Configured exit evidence belongs to its project.
   if (["HR", "HROPS", "HR/OPS"].includes(code)) return "none";
+  if (["Fixture wiring", "Pinout schedule", "DFMEA", "Station calibration review", "Station qualification review", "Bring-up procedure", "Test specification", "Unit test record", "Unit retest", "Dispatch sign-off"].includes(type)) return "required";
   if (code === "SAL" && ["Opportunity", "Order", "Handover"].includes(type)) return "optional";
   const spec = recordFormSpec(code);
   const projectField = spec?.fields.find(field => field.key === "projectId" || field.key === "project_id" || field.master === "projects");
@@ -172,7 +175,7 @@ export const formSpecs: Partial<Record<string, RecordFormSpec>> = {
     ],
   },
   ehw: {
-    types: ["PRS", "Hardware tracker", "Schematic", "BOM", "Gerber release"],
+    types: ["PRS", "Hardware tracker", "Schematic", "BOM", "Gerber release", "Fixture wiring", "Pinout schedule", "DFMEA", "Bring-up procedure"],
     fields: [
       { key: "controlledNumber", label: "Controlled number", required: true },
       { key: "title", label: "Title", required: true },
@@ -230,7 +233,7 @@ export const formSpecs: Partial<Record<string, RecordFormSpec>> = {
     ],
   },
   qa: {
-    types: ["APQP gate", "DVP&R", "IQC", "IPQC", "FQC", "8D CAPA", "Certificate"],
+    types: ["APQP gate", "DVP&R", "IQC", "IPQC", "FQC", "8D CAPA", "Certificate", "Station calibration review", "Station qualification review", "Test specification", "Unit test record", "Unit retest", "Dispatch sign-off"],
     fields: [
       { key: "controlledNumber", label: "Controlled number", required: true },
       { key: "title", label: "Title", required: true },
@@ -244,7 +247,7 @@ export const formSpecs: Partial<Record<string, RecordFormSpec>> = {
     ],
   },
   emf: {
-    types: ["Line startup checklist", "PFD", "PFMEA", "Control plan"],
+    types: ["Line startup checklist", "PFD", "PFMEA", "Control plan", "Fixture wiring", "Unit test record", "Unit retest"],
     fields: [
       { key: "controlledNumber", label: "Controlled number", required: true },
       { key: "title", label: "Title", required: true },
@@ -347,10 +350,116 @@ export function recordFormSpec(department: string, configuredTypes?:string[]): R
   return base && configuredTypes ? {...base,sourceSpec:base,types:[...new Set([...base.types,...configuredTypes])]} : base;
 }
 export function recordFields(spec: RecordFormSpec, type: string): RecordField[] {
+  const fields = fieldsForRecordType(spec, type);
+  if (!["Schematic", "BOM", "Pinout schedule", "Fixture wiring", "Firmware release"].includes(type)) return fields;
+  return [...fields, {key:"productVariant", label:"Product variant · enter the exact locked variant or All variants"}];
+}
+
+function fieldsForRecordType(spec: RecordFormSpec, type: string): RecordField[] {
   const baseSpec=spec.sourceSpec||spec;
+  if (type === "Certificate") return [...baseSpec.fields,
+    {key:"certificateIdentifier",label:"Certificate number or controlled identifier"},
+    {key:"certificateIssuer",label:"Issuing authority"},
+    {key:"certificateConfiguration",label:"Exact approved product configuration, including applicable board and firmware revisions"},
+    {key:"certificatePcbRevision",label:"PCB revision stated in the certificate scope"},
+    {key:"certificatePinoutReference",label:"Approved pinout record reference for the certified PCB"},
+    {key:"certificatePinoutRevision",label:"Approved pinout record revision"},
+    {key:"certificateFirmwareBuild",label:"Firmware build stated in the certificate scope"},
+    {key:"certificateFirmwareReference",label:"Approved firmware release reference for the certified build"},
+    {key:"certificateFirmwareRevision",label:"Approved firmware release record revision"},
+    {key:"certificateFirmwareNotApplicable",label:"Reviewed reason if the certified configuration has no firmware"},
+    {key:"productVariant",label:"Exact product variant on the certificate"},
+    {key:"requirementSheetId",label:"Approved requirement sheet ID"},
+    {key:"requirementVersion",label:"Approved requirement sheet version"},
+    {key:"certificateRequirementIds",label:"Applicable catalogue Master IDs, separated by semicolons"},
+    {key:"certificateValidFrom",label:"Certificate valid from (UTC)",kind:"date"},
+    {key:"certificateValidThrough",label:"Certificate valid through (UTC)",kind:"date"},
+  ];
+  if (type === "Test specification") return [
+    {key:"testId",label:"Test ID",required:true},
+    {key:"testStage",label:"Test stage",kind:"select",options:[...bringUpTestStages],required:true},
+    {key:"netTestPoint",label:"Net or test point",required:true},
+    {key:"testCondition",label:"Stimulus and test conditions",required:true},
+    {key:"testAcceptanceKind",label:"Acceptance method",kind:"select",options:["Numerical tolerance","Functional observation"]},
+    {key:"testFunctionalCriterion",label:"Functional pass criterion written as an observable outcome"},
+    {key:"minimumTolerance",label:"Minimum accepted value"},
+    {key:"maximumTolerance",label:"Maximum accepted value"},
+  ];
+  if (type === "Bring-up procedure") return [
+    {key:"procedureReference",label:"Controlled procedure reference"},
+    {key:"prePowerChecks",label:"Pre-power and isolation checks"},
+    {key:"stopConditions",label:"Stop conditions"},
+    {key:"safeShutdown",label:"Safe shutdown instructions"},
+    {key:"jumperRestoration",label:"Shipping configuration restoration"},
+    {key:"bringUpSteps",label:"Steps separated by ; — stage | action | tools | preconditions | expected observation | stop and recovery. Use Visual / ESD, Continuity, Power-up, Rail check, Programming, Functional checks, Restoration in order.",required:true},
+  ];
+  if (type === "Unit test record" || type === "Unit retest") return [
+    {key:"serialNumber",label:"Unit serial number",required:true},
+    ...(type === "Unit retest" ? [
+      {key:"ncrReference",label:"NCR record reference",required:true},
+      {key:"originalFailedRun",label:"Original failed run reference",required:true},
+      {key:"previousTestRun",label:"Immediately preceding run reference",required:true},
+    ] : []),
+    {key:"result",label:"Recorded result",kind:"select",options:["PASS","FAIL","BLOCKED","NT","NA"],required:true},
+    {key:"pcbSerialNumber",label:"PCB serial number"},
+    {key:"operator",label:"Operator initials"},
+    {key:"testDate",label:"Recorded test date and time"},
+    {key:"runEnvironment",label:"Test environment",kind:"select",options:["Bench","End-of-line"]},
+    {key:"testedProductModel",label:"EOL product or model code"},
+    {key:"testedStationIdentifier",label:"EOL station ID"},
+    {key:"testedProductionLine",label:"EOL production line"},
+    {key:"testedProfileReference",label:"EOL test script or profile reference used"},
+    {key:"testedProfileRevision",label:"EOL test script or profile revision used"},
+    {key:"testedDeviceIdentity",label:"EOL device identity, including IMEI where applicable, or N/A: reason"},
+    {key:"testedSimIdentity",label:"EOL SIM identity or profile, or N/A: reason"},
+    {key:"testEvidence",label:"Controlled test evidence reference"},
+    {key:"rawTestLogs",label:"Raw log reference"},
+    {key:"waveformEvidence",label:"Waveform or instrument evidence reference"},
+    {key:"unitMeasurementRows",label:"Test results — test ID | Master ID | actual reading or observation | unit | PASS/FAIL/BLOCKED/NT/NA | instrument or observation source | zoned timestamp | evidence | test specification reference | specification revision. Leave unit blank for an observation. Use one row per line."},
+    {key:"testedPcbRevision",label:"PCB revision fitted during the run"},
+    {key:"testedFirmwareRelease",label:"Approved firmware release reference"},
+    {key:"testedFirmwareRevision",label:"Firmware record revision used"},
+    {key:"testedFirmwareChecksum",label:"SHA-256 recorded during the run"},
+    {key:"unitFirmwareNotApplicable",label:"Reason if no firmware was used"},
+    {key:"testedFixture",label:"Approved fixture reference used"},
+    {key:"testedFixtureRevision",label:"Fixture record revision used"},
+    {key:"testedCalibration",label:"QA calibration review reference used"},
+    {key:"testedCalibrationRevision",label:"QA calibration review revision used"},
+  ];
+  if (type === "Station calibration review") return [
+    {key:"fixtureReference",label:"Approved fixture record reference",required:true},
+    {key:"fixtureRevision",label:"Approved fixture record revision",required:true},
+    {key:"calibrationEvidence",label:"Calibration certificates and instrument coverage",required:true},
+    {key:"calibrationInstrumentIds",label:"Covered instrument IDs, separated by semicolons",required:true},
+    {key:"calibrationValidFrom",label:"Calibration valid from (UTC)",kind:"date",required:true},
+    {key:"calibrationValidThrough",label:"Earliest calibration expiry (UTC)",kind:"date",required:true},
+  ];
+  if (type === "Station qualification review") return [
+    {key:"fixtureReference",label:"Approved fixture reference",required:true},
+    {key:"fixtureRevision",label:"Approved fixture revision",required:true},
+    {key:"qualificationStationRevision",label:"Station revision qualified",required:true},
+    {key:"qualificationCalibrationReference",label:"QA calibration review reference used",required:true},
+    {key:"qualificationCalibrationRevision",label:"QA calibration review revision used",required:true},
+    {key:"qualificationDate",label:"Qualification date (UTC)",kind:"date",required:true},
+    {key:"qualificationProduct",label:"Product configuration and revision qualified",required:true},
+    {key:"qualificationBuild",label:"Firmware/software build qualified, or documented inapplicability",required:true},
+    {key:"qualificationRecipe",label:"Test recipe and revision qualified",required:true},
+    {key:"qualificationInstructions",label:"Work instruction and revision used",required:true},
+    {key:"qualificationOperatorEvidence",label:"Operator readiness evidence reference",required:true},
+    {key:"qualificationChallengeRows",label:"Known controls, one row per line — control ID | expected PASS or FAIL | observed PASS or FAIL | evidence reference. Record at least one of each.",required:true},
+  ];
+  if (type === "Dispatch sign-off") return [
+    {key:"shippingConfiguration",label:"Released shipping configuration reference",required:true},
+    {key:"overrideRemovalEvidence",label:"Controlled restoration evidence reference"},
+    {key:"approvalEvidence",label:"QA sign-off evidence reference"},
+    {key:"restorationVerified",label:"Overall restoration verified",kind:"select",options:["Yes","No"],required:true},
+    {key:"dispatchRestorationRows",label:"Shipping restoration checklist",required:true},
+  ];
+  const failSafeRows = {key:"failSafeRows",label:"DFMEA rows separated by ; — driver or actuator output | boot state | brownout state | detected fault and safe state | DFMEA item. If reviewed as inapplicable, enter N/A: reason."};
   const evidenceStage=type.startsWith('Stage evidence · ')?hardwareStageForRecordType(type):undefined;
   if(evidenceStage)return [{key:'recordStage',label:'Stage · automatic',kind:'text',readOnly:true,automaticValue:evidenceStage.code,automaticLabel:evidenceStage.label},
-    {key:'evidenceSummary',label:'Evidence / draft content',required:true},{key:'sourceReferences',label:'Source references'},{key:'assumptions',label:'Assumptions / unresolved items'}];
+    {key:'evidenceSummary',label:'Evidence / draft content',required:true},{key:'sourceReferences',label:'Source references'},{key:'assumptions',label:'Assumptions / unresolved items'},
+    ...(evidenceStage.code === "HW_13" ? [failSafeRows] : [])];
   const fields = spec.fields
     .filter(field => !["title", "controlledNumber", "projectId"].includes(field.key) && field.master !== "locations")
     .map(field => {
@@ -363,6 +472,85 @@ export function recordFields(spec: RecordFormSpec, type: string): RecordField[] 
         : field;
     });
   const stage=hardwareStageForRecordType(type);
+  const powerTimingFields = [
+    {key:"startupSequence",label:"Boot sequence and timing"},
+    {key:"resetReleaseTiming",label:"Reset release timing and conditions"},
+    {key:"watchdogWindow",label:"Watchdog service window with units and conditions"},
+    {key:"watchdogServiceInterval",label:"Watchdog service interval with units and conditions"},
+    {key:"shutdownSequence",label:"Shutdown order and timing"},
+    {key:"wakeSources",label:"Wake sources"},
+  ];
+  if (type === "Schematic") return [
+    ...fields,
+    {key:"mcuPartNumber",label:"Microcontroller part number"},
+    {key:"mcuPackage",label:"Microcontroller package"},
+    {key:"mcuCoreSupply",label:"Microcontroller core or logic supply and source rail"},
+    {key:"mcuOperatingClock",label:"Microcontroller operating clock and conditions"},
+    {key:"externalMemoryConfiguration",label:"External memory part, capacity and interface, or reviewed N/A reason"},
+    {key:"removableStorageInterface",label:"Removable storage medium, interface and signals, or reviewed N/A reason"},
+    {key:"railEnablePins",label:"Rail enable pins and polarity"},
+    {key:"powerGoodTiming",label:"Power-good timing and conditions"},
+    ...powerTimingFields,
+    {key:"activeCurrentBudget",label:"Active current budget and conditions"},
+    {key:"standbyCurrentBudget",label:"Standby current budget and conditions"},
+    {key:"sleepCurrentBudget",label:"Sleep current budget and conditions"},
+    {key:"deepSleepCurrentBudget",label:"Deep-sleep current budget and conditions"},
+    {key:"analogScalingRows",label:"Analog rows separated by ; — ADC channel | signal | divider components with values | Vref | scaling equation | worst-case tolerance. If reviewed as inapplicable, enter N/A: reason."},
+  ];
+  if (type === "DFMEA" || type === "Design FMEA") return [...fields.filter(field => field.key !== "hwStage"), failSafeRows];
+  if (type === "Firmware release" && stage) return [
+    ...fields.filter(field=>field.key!=="gate"),
+    {key:"recordStage",label:"Stage · automatic",kind:"text",readOnly:true,automaticValue:stage.code,automaticLabel:stage.label},
+    {key:"firmwareRevision",label:"Firmware build or binary identity"},
+    {key:"firmwareBuildDate",label:"Firmware build date",kind:"date"},
+    {key:"firmwareChecksum",label:"Declared SHA-256"},
+    {key:"supportedPcbRevision",label:"Supported PCB revision"},
+    {key:"programmingInstructions",label:"Programming instructions"},
+    {key:"commandProtocol",label:"Command protocol"},
+    {key:"testModeEntry",label:"Test mode entry"},
+    {key:"testModeExit",label:"Test mode exit and restoration"},
+    {key:"expectedResponses",label:"Expected responses"},
+    {key:"serialLoggingContract",label:"Serial logging contract"},
+    {key:"wiredInterfaceType",label:"Wired interface for the release"},
+    {key:"wiredDataRate",label:"Wired data rate with units"},
+    {key:"wiredMessageDefinition",label:"Message or DBC specification reference"},
+    ...powerTimingFields,
+  ];
+  if (type === "Pinout schedule") return [...fields,
+    {key:"hardwareRevision",label:"PCB revision covered by this pinout"},
+    {key:"pinMap",label:"Pinout or pinout document reference"},
+    {key:"mcuPinRows",label:"MCU rows separated by ; — pin | net | INPUT/OUTPUT/BIDIRECTIONAL/ANALOG/HIGH-Z/POWER/NC | active state | pull | reset state | peripheral. Record None or N/A where reviewed."},
+    {key:"connectorPinRows",label:"Connector rows separated by ; — assembly or boundary | assembly revision | connector | pin | signal | I/O type | electrical characteristics | function and notes. Use N/A: reason when no connector applies."},
+    {key:"indicatorRows",label:"Indicator rows separated by ; — assembly | assembly revision | indicator ID | color | function | operating behavior | approved timing or N/A: reason. Use N/A: reason for the whole section when no indicator applies."},
+    {key:"wiredInterfaceType",label:"Wired interface on this pinout"},
+    {key:"wiredDataRate",label:"Wired data rate with units"},
+    {key:"wiredTerminationPreference",label:"Approved termination preference"},
+    {key:"programmingDebugConstraints",label:"Programming/debug connector, interface, levels and access constraints"},
+    {key:"programmingInterfaceRows",label:"Debug rows separated by ; — header | interface | pin assignments | boot strap states | revision-specific jumpers. Use N/A: reason if no interface applies."},
+    {key:"communicationRows",label:"Communication rows separated by ; — bus instance | interface type | transceiver | data rate | termination strategy | resistance | address map | chip-select polarity | message IDs | message definition. Use N/A: reason for inapplicable columns."},
+  ];
+  if (type === "Fixture wiring") return [...fields,
+    {key:"stationIdentifier",label:"Station ID covered by this fixture revision"},
+    {key:"stationRevision",label:"Station revision"}, {key:"jigRevision",label:"Jig revision"},
+    {key:"fixtureWiring",label:"Fixture interconnect drawing reference"},
+    {key:"instrumentList",label:"Required instruments and IDs"},
+    {key:"fixtureInstrumentIds",label:"Calibration-controlled instrument IDs, separated by semicolons"},
+    {key:"harnessCircuitMap",label:"Harness connections"}, {key:"harnessWireSpecification",label:"Wire colors and gauges"},
+    {key:"jigCircuitRows",label:"Jig rows separated by ; — connector | pin | channel | signal | DRIVE/SENSE/BIDIRECTIONAL/PASSIVE | color | gauge | CONNECTED/NC/DNP. For NC or DNP leave channel, direction, color and gauge empty."},
+    {key:"fixtureRequirementRows",label:"Circuit requirement links — DUT connector | DUT pin | Master ID. Use one link per line."},
+    {key:"pogoProbeRows",label:"Pogo rows separated by ; — probe | connected fixture channel | board test point | contact specification. For inapplicability use N/A: reason."},
+    {key:"fixtureSwitchRows",label:"Relay/switch rows separated by ; — relay or switch | connected channel or FIXTURE ONLY: reason | normal state | test state | safe state | drawing reference. For inapplicability use N/A: reason."},
+    {key:"simulatedLoadRows",label:"Load rows separated by ; — load | connected channel or FIXTURE ONLY: reason | type | approved rating or setting | source reference. For inapplicability use N/A: reason."},
+    {key:"stationProtectionRows",label:"Protection rows separated by ; — EMERGENCY STOP, REVERSE POLARITY or CURRENT FOLDBACK | device or setting | trigger | safe response | evidence reference. Record each control."},
+    {key:"stationRoutineCheckRows",label:"Readiness rows separated by ; — station item | routine check | when required | abnormal response | procedure reference and revision."},
+    {key:"stationReactionRows",label:"EOL reaction rows separated by ; — PASS, FIRST FAIL, RETEST FAIL or REPEATED FAILURE | operator action | Quality or Engineering action | evidence to retain | procedure reference and revision. Record all four decisions."},
+    {key:"signalDirections",label:"Signal drive and sense directions"}, {key:"ncDnpCircuits",label:"NC and DNP circuits"},
+    {key:"benchSupplyRating",label:"Bench supply rating"}, {key:"currentLimitSetting",label:"Approved current limit setting"},
+    {key:"relayMatrix",label:"Relay matrix"}, {key:"loadMap",label:"Simulated load specification"},
+    {key:"protectionLimits",label:"Protection limits"}, {key:"esdControls",label:"ESD controls"},
+    {key:"emergencyStop",label:"Emergency stop provision"}, {key:"reversePolarityProtection",label:"Reverse-polarity protection"},
+    {key:"currentFoldback",label:"Current foldback"},
+  ];
   if(stage&&baseSpec!==formSpecs['ehw'])return [...fields.filter(f=>!(type==='Firmware release'&&f.key==='gate')),{key:'recordStage',label:'Stage · automatic',kind:'text',readOnly:true,automaticValue:stage.code,automaticLabel:stage.label}];
   return fields;
 }

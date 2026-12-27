@@ -9,6 +9,14 @@ const draftModule = { exports: {} };
 new Function('module', 'exports', compiled)(draftModule, draftModule.exports);
 const { buildDocumentDraft, appendDraftSourceSection, restoreDocumentDraftSnapshot } = draftModule.exports;
 
+test('charter counts only unique populated catalogue IDs in the frozen input section',async()=>{
+  const {mappedLockedRequirementCount:count}=await import('../src/lib/hardware-draft-summary.ts');
+  const rows=[['INT-0013 Variant','Tracker'],['INT-0013 Variant','Tracker'],['INT-0047 Supply','TBD'],['AIS140-A3-ID Custom','Yes']];
+  const sections=[{title:'Frozen inputs / simulated only',rows}];
+  assert.equal(count(sections,true),1);
+  assert.equal(count(sections,false),0);
+  assert.equal(count([{title:'Notes',rows}],true),0);
+});
 test('saved kickoff charter opens without a new template or implied authorization',()=>{
   const saved={templateType:'PROJECT-CHARTER',templateVersion:'r1',completionPercentage:0,
     missingFields:['Sponsor authorization'],releaseStatus:'Unissued',
@@ -106,7 +114,7 @@ test('project audit only cites the selected department and exact project links',
 
 test('stage recommendations distinguish verification planning and test execution', async () => {
   const { recommendedLifecycleDrafts } = await import('../src/lib/lifecycle-intake-drafts.ts');
-  assert.deepEqual(recommendedLifecycleDrafts('G0_02'), ['TECH-CLR', 'HW-FEAS']);
+  assert.deepEqual(recommendedLifecycleDrafts('G0_02'), ['TECH-CLR', 'HW-FEAS', 'KEY-PARTS']);
   assert.deepEqual(recommendedLifecycleDrafts('HW_14'), ['DVP-PLAN']);
   assert.deepEqual(recommendedLifecycleDrafts('HW_31'), ['BRINGUP-MATRIX', 'UNIT-EVIDENCE']);
   assert.deepEqual(recommendedLifecycleDrafts('G7_02'), ['STATION-WIRING', 'EOL-SOP']);
@@ -127,8 +135,10 @@ test('lifecycle intake keeps zero and false and never promotes proposed values t
   const draft = buildLifecycleIntakeSections('TECH-CLR', input, catalogue);
   assert.deepEqual(draft.sections[1].rows.map(row => row[1]), ['Under clarification · 0', 'Under clarification · false']);
   const approved = buildLifecycleIntakeSections('DVP-PLAN', { ...input, status: 'Approved' }, catalogue);
-  assert.deepEqual(approved.sections[1].rows.map(row => row[1]), ['Approved · 0', 'Approved · false']);
-  assert.equal(approved.blockers.length, 0);
+  const approvedMatrix = approved.sections.find(section => section.title === 'Requirement-to-test planning matrix · not executed');
+  assert.match(approvedMatrix.rows[0][1], /Target: Approved · 0 V/);
+  assert.match(approvedMatrix.rows[1][1], /Target: Approved · false · Method/);
+  assert.equal(approved.blockers.length, 2); // each included requirement needs a planned method and acceptance criteria
   assert.ok(approved.sections.every(section => !section.rows.some(row => row.includes('PASS'))));
 });
 
@@ -162,17 +172,19 @@ test('lifecycle intake drafts include custom requirements as traceable prose wit
   assert.match(draft.sections[2].rows[0][2], /Synthetic AIS140 SOR §4\.2/);
 
   const approved = buildLifecycleIntakeSections('DVP-PLAN', { ...input, status: 'Approved' }, []);
-  assert.equal(approved.blockers.length, 0);
-  assert.match(approved.sections[2].rows[0][1], /approved target for Trailer RFID input is 2 readers/);
-  assert.match(approved.sections[2].rows[0][1], /no measurement or pass\/fail result is asserted/);
+  assert.equal(approved.blockers.length, 1); // method/configuration and acceptance criteria remain an owner input
+  const approvedMatrix = approved.sections.find(section => section.title === 'Requirement-to-test planning matrix · not executed');
+  assert.ok(approved.sections.find(section => section.title === 'Plan purpose, scope and control'));
+  assert.match(approvedMatrix.rows[0][1], /Approved · 2 readers/);
+  assert.match(approvedMatrix.rows[0][1], /Planned only · not executed · no result asserted/);
   const { buildDraftDocx } = await import('../src/lib/document-draft-docx.ts');
   const { unzipSync, strFromU8 } = require('fflate');
   const docx = buildDraftDocx({ documentId:'AIS140-PRS-TEST', title:'AIS140 Product Requirement Specification', revision:'Rev 01' },
     restoreDocumentDraftSnapshot({ templateType:'DVP-PLAN', templateVersion:'test-v1', releaseStatus:'Unissued', sections:approved.sections, missingFields:approved.blockers }),
     { companyName:'TEST', techCenter:'', plantLocation:'', confidentialityNotice:'', complianceFooter:'' });
   const body = strFromU8(unzipSync(docx)['word/document.xml']);
-  assert.match(body, /The approved target for Trailer RFID input is 2 readers/);
-  assert.match(body, /no measurement or pass\/fail result is asserted by this draft/);
+  assert.match(body, /Approved · 2 readers/);
+  assert.match(body, /Planned only · not executed · no result asserted/);
 });
 
 test('workbook uses an approved exact-baseline tolerance and leaves readings blank', async () => {
@@ -921,7 +933,10 @@ test('frozen hardware draft wording separates approved requirements from open do
   const draft = { sections: [{ title: 'Interface', rows: [
     ['INT-0047 · Nominal voltage', '12 V', 'Shared TEST enquiry scope · provisional intake · controlled Amendment 3 source and applicability pending · Release review pending'],
     ['mcuPartNumber', 'TBD — owner confirmation required', 'No source provided · Owner EHW · Release review pending'],
+    ['scope', 'TBD — owner confirmation required', 'No source provided'],
+    ['INT-0088 · Maximum current', 'TBD — owner confirmation required', 'Requirements Rev 1 v129 · Owner EHW'],
     ['failedRun', 'Recorded FAIL, review pending', 'Synthetic test record · QA review pending'],
+    ['Bring-up source', 'Six-sheet planning reference', 'Source states production validation/release approval is pending.'],
   ] }] };
   const normalized = normalizeFrozenHardwareDraftWording(draft, { revision: 1, version: 129 });
   const rows = normalized.sections[0].rows;
@@ -929,9 +944,32 @@ test('frozen hardware draft wording separates approved requirements from open do
   assert.match(rows[0][2], /Document input open/);
   assert.doesNotMatch(rows[0][2], /provisional intake|applicability pending|release review pending/i);
   assert.match(rows[1][2], /Document input open/);
-  assert.match(rows[2][1], /Recorded FAIL, review pending/);
-  assert.match(rows[2][2], /QA review pending/);
+  assert.equal(rows[2][1], 'Not provided in source — document detail needed', 'missing template content must not look like a pending requirement review');
+  assert.equal(rows[3][1], 'TBD — owner confirmation required', 'a genuinely missing locked requirement value remains explicit');
+  assert.match(rows[4][1], /Recorded FAIL, review remains open/);
+  assert.match(rows[4][2], /QA review remains open/);
+  assert.match(rows[5][2], /production validation\/release approval is not recorded/i);
+  assert.doesNotMatch(rows.flat().join(" "), /\bpending\b/i);
+  assert.match(rows[4][1], /FAIL/, "normalization must preserve the recorded test result");
   assert.match(draft.sections[0].rows[0][2], /provisional intake/, 'the saved source is not mutated');
+});
+
+test('locked-baseline wording applies to non-hardware Vault document families too', async () => {
+  const { normalizeFrozenHardwareDraftWording } = await import('../src/lib/hardware-requirement-trace.ts');
+  const { buildDocumentDraft, DOCUMENT_FORMATS } = await import('../src/lib/document-draft.ts');
+  const baseline = { revision: 2, version: 130 };
+  const families = ['TECH-PRS', 'EOL-SOP', 'ARCH', 'UNIT-EVIDENCE'];
+  for (const type of families) {
+    const fields = Object.fromEntries(
+      DOCUMENT_FORMATS[type].flatMap(section => section.fields).map(field => [field, 'Operating limit pending QA and Firmware review']),
+    );
+    const generated = buildDocumentDraft(`${type} draft`, type, { reference: 'Synthetic TEST source', fields }, undefined, type);
+    const normalized = normalizeFrozenHardwareDraftWording(generated, baseline);
+    const text = normalized.sections.flatMap(section => section.rows.flat()).join(' ');
+    assert.match(text, /remains open for QA and Firmware technical review/, `${type} should separate technical review from requirements approval`);
+    assert.doesNotMatch(text, /\bpending\b/i, `${type} should not imply the frozen requirements approval is pending`);
+    assert.equal(generated.sections.flatMap(section => section.rows.flat()).some(value => /\bpending\b/i.test(value)), true, 'normalization must not mutate the source draft');
+  }
 });
 
 test('hardware setup and handoff read approved records, and calibration must cover the exact fixture revision', async () => {
@@ -1527,8 +1565,62 @@ test('Word rendition preserves draft status and escaped source data in an A4 doc
   assert.match(body, /A &amp; B &lt; 10.*<w:br\/>.*Second line/);
   assert.match(body, /w:w="11906" w:h="16838"/);
   assert.match(strFromU8(parts['word/header.xml']), /Test &amp; Co/);
+  assert.match(strFromU8(parts['word/header.xml']), /Tech Center: Engineering · Manufacturing Plant: Not configured/);
   assert.match(strFromU8(parts['word/footer.xml']), /w:instr="PAGE"/);
   assert.throws(() => buildDraftDocx(document, buildDocumentDraft('BOM', 'TEST-BOM-01'), settings), /unavailable/);
+});
+
+test('AIS140 DVP Word output presents readable planning inputs and a traceable planned-test matrix', async () => {
+  const { unzipSync, strFromU8 } = require('fflate');
+  const { buildDraftDocx } = await import('../src/lib/document-draft-docx.ts');
+  const draft = buildDocumentDraft('AIS140 Amendment 3 · Design Verification Plan', 'DVP-TEST-01', undefined, undefined, 'DVP-PLAN');
+  draft.sections.push({
+    title: 'Requirement-to-test planning matrix · not executed',
+    rows: [[
+      'A3-RFID-01 · AIS140-A3-TRAILER-ID · Trailer RFID identification',
+      'Target: Approved · Synthetic TEST · IS 16722:2018 passive trailer tag\nOwner: QA · Fixture: Simulated reader and fictional trailer tag\nPlanned method: Advance the fixture clock through 0, 5, and 10 minutes.\nPlanned expected observation (not acceptance criteria; review required): Each five-minute read is stored with the correct tag and capture time.\nAcceptance criteria: Not supplied · QA approval required before execution\nStatus: Planned · not executed · no result asserted',
+      'Amendment 3 PDF, clauses 3.1.1.27–28 · Synthetic TEST SOR lines 28–33',
+    ]],
+  });
+  const body = strFromU8(unzipSync(buildDraftDocx(
+    { documentId: 'DVP-TEST-01', title: 'AIS140 Amendment 3 · Design Verification Plan', revision: 'Rev 01', project: 'TEST project', stage: 'G0_02' },
+    draft,
+    { companyName: 'Synthetic TEST', techCenter: 'Engineering', plantLocation: 'TEST only', confidentialityNotice: 'Internal', complianceFooter: 'Unissued' },
+  ))['word/document.xml']);
+  assert.match(body, /Planning input/);
+  assert.match(body, /Recorded plan \/ document detail/);
+  assert.match(body, /Test Method/);
+  assert.match(body, /Sample Plan/);
+  assert.match(body, /A3-RFID-01 · AIS140-A3-TRAILER-ID/);
+  assert.match(body, /Requirement \/ test case/);
+  assert.match(body, /Acceptance criteria: Not supplied · QA approval required before execution/);
+  assert.match(body, /Planned · not executed · no result asserted/);
+  assert.match(body, /Amendment 3 PDF, clauses 3\.1\.1\.27–28 · Synthetic TEST SOR lines 28–33/);
+  assert.doesNotMatch(body, /\btestMethod\b|\bsamplePlan\b|\bplannedCriteria\b/);
+});
+
+test('AIS140 hardware-feasibility Word tables reserve width for source provenance', async () => {
+  const { unzipSync, strFromU8 } = require('fflate');
+  const { buildDraftDocx } = await import('../src/lib/document-draft-docx.ts');
+  const draft = restoreDocumentDraftSnapshot({
+    templateType:'HW-FEAS', templateVersion:'2026-12-16.2', releaseStatus:'Unissued',
+    requirementBaseline:{revision:1,version:129,sheetId:'locked-rev-1'},
+    sections:[{title:'Reference component supply screen',rows:[
+      ['STM32G0B1CET6','DigiKey India · observed 16 Dec 2026: 0 in stock; 52-week manufacturer lead time; Active lifecycle status.',
+        'Reference BOM MPN only. Regional allocation is not established; do not substitute without compatibility approval. https://supplier.example/STM32G0B1CET6'],
+    ]}], missingFields:[],
+  });
+  const body = strFromU8(unzipSync(buildDraftDocx({documentId:'HW-FEAS-TEST',title:'AIS140 feasibility',revision:'Rev 01',project:'TEST',stage:'G0_02'},draft,
+    {companyName:'Synthetic TEST',techCenter:'Engineering',plantLocation:'TEST only',confidentialityNotice:'Internal',complianceFooter:'Unissued'}))['word/document.xml']);
+  const headerAt = body.indexOf('Feasibility input');
+  const gridAt = body.lastIndexOf('<w:tblGrid>', headerAt);
+  const gridEnd = body.indexOf('</w:tblGrid>', gridAt);
+  const widths = [...body.slice(gridAt, gridEnd).matchAll(/<w:gridCol w:w="(\d+)"\/>/g)].map(match => Number(match[1]));
+  assert.equal(widths.length, 3);
+  assert.ok(widths[0] < widths[1] && widths[1] < widths[2]);
+  assert.match(body, /Regional allocation is not established/);
+  assert.match(body, /Requirements baseline: Approved \/ frozen · Rev 1 · version 129 · locked-rev-1/);
+  assert.match(body, /w:pgSz w:w="11906" w:h="16838"/);
 });
 
 test('technical PRS Word draft applies Arial styles, AIS-140 margins and single-location approval control', async () => {
@@ -1561,7 +1653,7 @@ test('technical PRS Word draft applies Arial styles, AIS-140 margins and single-
   assert.match(styles,/w:ascii="Arial".*w:hAnsi="Arial"/);
   assert.match(styles,/w:styleId="Heading1".*w:outlineLvl/);
   assert.match(header,/PRS-TEST-01.*Rev 01.*2026-12-14.*Internal engineering document/);
-  assert.match(body,/Requirements baseline: Rev 1 · version 58 · locked-sheet/);
+  assert.match(body,/Requirements baseline: Approved \/ frozen · Rev 1 · version 58 · locked-sheet/);
   assert.match(body,/The linked requirements baseline is already approved at Rev 1; statuses below apply only to this document\./);
   assert.match(body,/Open document inputs &amp; evidence/);
   assert.match(body,/Document reviewer decision not recorded/);

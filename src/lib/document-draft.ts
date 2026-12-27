@@ -5,14 +5,13 @@ export type DraftSource = {
   attachments?: AttachmentMeta[] | undefined;
 };
 
-const wordDraftTypes = new Set(["SOR", "REVIEW", "QUO", "PRS", "EHW-PRS", "HW-FEAS", "SOP", "WI", "BRINGUP-SOP", "BRINGUP", "HSI", "ARCH", "STATION-WIRING", "UNIT-EVIDENCE", "EOL", "EOL-SOP", "CAL", "GRN", "EWAY", "AUDIT", "RISK", "TECH-CRS", "TECH-CLR", "TECH-PRS", "TECH-TRG", "DVP-PLAN", "PROJECT-AUDIT", "PROJECT-DEPENDENCIES", "PROJECT-SCHEDULE", "PROJECT-ASSET-COST", "PROJECT-BUDGET-VARIANCE"]);
+const wordDraftTypes = new Set(["SOR", "REVIEW", "QUO", "PRS", "EHW-PRS", "HW-FEAS", "DATASHEET", "AIS140-INSTALL-GUIDE", "SOP", "WI", "BRINGUP-SOP", "BRINGUP", "HSI", "ARCH", "KEY-PARTS", "OTA-GUIDE", "STATION-WIRING", "UNIT-EVIDENCE", "EOL", "EOL-SOP", "CAL", "GRN", "EWAY", "AUDIT", "RISK", "TECH-CRS", "TECH-CLR", "TECH-PRS", "TECH-TRG", "DVP-PLAN", "PROJECT-AUDIT", "PCB-REVIEW", "FW-HANDOFF", "LESSONS-REVIEW", "ECN-REVIEW", "SPEC-DECK", "CLAIMS-REVIEW", "PINOUT-REFERENCE", "BOT-REFERENCE", "ASSEMBLY-REFERENCE", "PROJECT-DEPENDENCIES", "PROJECT-SCHEDULE", "PROJECT-ASSET-COST", "PROJECT-BUDGET-VARIANCE"]);
 
 export function supportsDraftDocx(type: string | undefined) {
   return !!type && wordDraftTypes.has(type);
 }
 
 export type Section = { title: string; fields: string[] };
-
 export type DocumentDraftTable = { title?: string; level?: 2 | 3; columns: string[]; rows: string[][]; source?: string };
 export type DocumentContentSection = {
   title: string;
@@ -46,7 +45,7 @@ export type PersistedDocumentDraftSnapshot = {
   releaseStatus: "Unissued";
   completionPercentage: number;
   missingFields: string[];
-  sections: { title: string; rows: string[][] }[];
+  sections: DocumentContentSection[];
   priorDraft?: { documentId: string; reference: string };
   requirementBaseline?: {
     sheetId: string;
@@ -71,7 +70,8 @@ export const CATALOGUE_FAMILY_MAP: Record<string, string> = {
   "EHW-PRS": "D08", "HW-FEAS": "D08", "FW-FRS": "D08", "SW-SRS": "D08", "MECH-MRS": "D08",
   "PUR-SRS": "D08", "QA-QRS": "D08", "EMF-MPR": "D08", "MMF-MPR": "D08",
   "FIN-CFS": "D08", "SIT-SRS": "D08", "HROPS-CRS": "D08", PRS: "D08",
-  BOM: "D11", DFMEA: "D12", DVP: "D13", ECR: "D14", ECO: "D14",
+  "FW-HANDOFF": "D09", "PCB-REVIEW": "D11", "PINOUT-REFERENCE":"D09", "BOT-REFERENCE":"D11", "ASSEMBLY-REFERENCE":"D11", BOM: "D11", DFMEA: "D12", DVP: "D13", "ECN-REVIEW": "D14", ECR: "D14", ECO: "D14",
+  DATASHEET: "D09", "AIS140-INSTALL-GUIDE": "D09", "KEY-PARTS": "D09", "OTA-GUIDE": "D09",
   PPAP: "D19", PSW: "D19", PFMEA: "D22", CP: "D22",
   PDI: "D23", "8D": "D25", NCR: "D25", INV: "D26", SKILL: "D27",
   SOP: "D01", WI: "D01", "BRINGUP-SOP": "D01", BRINGUP: "D13", HSI: "D09", ARCH: "D09",
@@ -80,6 +80,46 @@ export const CATALOGUE_FAMILY_MAP: Record<string, string> = {
 };
 
 export const DOCUMENT_FORMATS: Record<string, Section[]> = {
+  DATASHEET: [
+    { title: "Product identity and intended application", fields: ["productName", "productModel", "productDescription", "intendedApplication"] },
+    { title: "Electrical and functional characteristics", fields: ["nominalSupply", "operatingLimits", "interfaces", "functionalBehavior"] },
+    { title: "Physical and environmental characteristics", fields: ["dimensions", "mass", "mounting", "environment", "indicators"] },
+    { title: "Configuration, traceability and release", fields: ["hardwareRevision", "firmwareRevision", "sourceTrace", "reviewEvidence", "releaseApproval"] },
+  ],
+  "AIS140-INSTALL-GUIDE": [
+    { title: "AIS-140 Variants", fields: ["selectedVariant", "vehicleApplicability", "canObdApplicability"] },
+    { title: "Introduction", fields: ["purpose", "intendedUse", "applicabilityNotice"] },
+    { title: "Package Contents", fields: ["device", "harness", "antennas", "panicKit", "mountingKit"] },
+    { title: "Device Overview", fields: ["productModel", "boardRevision", "firmwareRevision", "lockedRequirements"] },
+    { title: "Types of Indicators :", fields: ["indicatorBehavior", "indicatorApplicability"] },
+    { title: "Open Wire Vs 16-PIN Connector Interface", fields: ["connectorVariant", "pinoutRevision", "harnessRevision"] },
+    { title: "Troubleshooting :", fields: ["troubleshootingScope", "serviceBoundary"] },
+    { title: "Basic Troubleshooting Steps", fields: ["powerFault", "networkFault", "gnssFault", "serviceEscalation"] },
+    { title: "Device Installation Guide", fields: ["installationReleaseState", "installerAuthorization"] },
+    { title: "Do's and Don'ts", fields: ["approvedPractice", "prohibitedPractice"] },
+    { title: "Installation Procedure :", fields: ["vehicleProfile", "procedureRevision", "installationApproval"] },
+    { title: "Pre-Installation & Initial Checks", fields: ["safetyIsolation", "tooling", "revisionCheck"] },
+    { title: "Power Connection – Commercial Vehicles", fields: ["commercialVehicleProfile", "operatingLimits", "powerPinout"] },
+    { title: "Power Connection – Personal Vehicles", fields: ["personalVehicleApplicability", "personalVehiclePinout"] },
+    { title: "Ignition Signal Sensing Connection", fields: ["ignitionSource", "signalPolarity", "signalThreshold"] },
+    { title: "Panic Button Installation", fields: ["panicApplicability", "panicDevice", "panicPinout", "panicAcceptance"] },
+    { title: "Device Placement Guidelines", fields: ["deviceLocation", "antennaPlacement", "mountingDrawing"] },
+    { title: "Contact Details", fields: ["supportContact", "documentControl"] },
+  ],
+  "KEY-PARTS": [
+    { title: "Component decision and evidence matrix", fields: ["mcuMapping", "powerProtection", "backupEnergy", "ioProtection", "rfSensors", "memory", "enclosureThermal"] },
+    { title: "Review and release", fields: ["boardRevision", "approvedBom", "qualificationEvidence", "reviewEvidence", "releaseApproval"] },
+  ],
+  "OTA-GUIDE": [
+    { title: "Firmware command reference and project boundary", fields: ["sourceWorkbook", "sourceRevision", "selectedFirmware", "supportedCommands", "unsupportedCommands", "commandPolicy"] },
+    { title: "Requirement linkage and interface decision", fields: ["lockedRequirements", "rfidInterface", "vehicleVariant", "endpointContract"] },
+    { title: "Verification, review and release", fields: ["verificationEvidence", "sourceDiscrepancyDisposition", "technicalReview", "releaseAuthorization"] },
+  ],
+  "FW-HANDOFF": [],
+  "LESSONS-REVIEW": [],
+  "ECN-REVIEW": [],
+  "SPEC-DECK": [], "CLAIMS-REVIEW": [], "PINOUT-REFERENCE": [], "BOT-REFERENCE": [], "ASSEMBLY-REFERENCE": [],
+  "PCB-REVIEW": [],
   "PROJECT-AUDIT": [],
   "PROJECT-DEPENDENCIES": [],
   "PROJECT-SCHEDULE": [],
@@ -308,15 +348,18 @@ export const DOCUMENT_FORMATS: Record<string, Section[]> = {
   ],
 };
 
-export const CLIENT_DELIVERABLE_TYPES = new Set(["QUO", "NDA", "PDI", "PSW", "INV"]);
+export const CLIENT_DELIVERABLE_TYPES = new Set(["QUO", "NDA", "PDI", "PSW", "INV", "AIS140-INSTALL-GUIDE"]);
 
 /** Explicit aliases are compatibility inputs; arbitrary substrings never select a template. */
 export const DOCUMENT_TEMPLATE_VERSION = "2026-11-15.1";
 const revisedHardwareTemplates = new Set(["HSI", "BRINGUP-MATRIX", "STATION-WIRING", "UNIT-EVIDENCE"]);
 
 function documentTemplateVersion(type: string | undefined) {
+  if (type === "EOL-SOP") return "2026-12-16.1";
+  if (type === "DATASHEET") return "2026-12-16.4";
+  if (type === "AIS140-INSTALL-GUIDE" || type === "OTA-GUIDE" || type === "KEY-PARTS") return "2026-12-16.3";
   if (type === "ARCH") return "2026-12-16.1";
-  if (type === "HW-FEAS") return "2026-12-15.1";
+  if (type === "HW-FEAS") return "2026-12-16.2";
   if (type === "HSI") return "2026-12-13.4";
   if (type === "BRINGUP-MATRIX") return "2026-12-13.7";
   if (type === "STATION-WIRING") return "2026-12-13.4";
@@ -346,6 +389,9 @@ export function draftType(title: string, id: string, explicitType?: string): str
 
   const value = `${title} ${id}`.toUpperCase();
   if (value.includes("HW-FEAS") || /HARDWARE.*FEASIBILITY/.test(value)) return "HW-FEAS";
+  if (value.includes("KEY-PARTS") || /KEY[ -]PART(?:S)? ANALYSIS/.test(value)) return "KEY-PARTS";
+  if (value.includes("OTA COMMAND GUIDE") || value.includes("OTA-GUIDE")) return "OTA-GUIDE";
+  if (/AIS\s*-?\s*140/.test(value) && /USER(?:'S)?\s*(?:AND|&)\s*INSTALLATION|INSTALLATION\s*GUIDE/.test(value)) return "AIS140-INSTALL-GUIDE";
   if (/\b(?:EOL|END[ -]OF[ -]LINE)\b.*\bFUNCTIONAL[ -]TEST(?:ING)?\b.*\bSOP\b/.test(value)) return "EOL-SOP";
   const tokens = value.split(/[^A-Z0-9]+/).filter(Boolean);
 
@@ -441,7 +487,7 @@ export function buildDocumentDraft(
       classification: isClient ? "Client deliverable — release and access require explicit authorization" : "Internal engineering document — internal confidential",
     },
     supported: Boolean(sections),
-    sections: (sections ?? [{ title: "Source document", fields: ["scope", "requirements", "evidence"] }]).map((section) => ({
+    sections: (sections ?? [{ title: "Source document", fields: ["scope", "requirements", "evidence"] }]).map((section): DocumentContentSection => ({
       title: section.title,
       rows: section.fields.map((field) => {
         const own = source?.fields[field]?.trim();
@@ -458,7 +504,7 @@ export function buildDocumentDraft(
 }
 
 /** Add an explicitly linked, source-backed section to a draft shown in preview and persisted output. */
-export function appendDraftSourceSection<T extends { sections: { title: string; rows: string[][] }[] }>(
+export function appendDraftSourceSection<T extends { sections: DocumentContentSection[] }>(
   draft: T,
   title: string,
   rows: readonly (readonly string[])[],
@@ -473,6 +519,23 @@ export function appendDraftSourceSection<T extends { sections: { title: string; 
   };
 }
 
+/** Keep section structure metadata (such as the controlled AIS140 outline) in saved Vault snapshots. */
+export function persistDocumentDraftSections(sections: readonly DocumentContentSection[]) {
+  return sections.map(section => ({
+    title: section.title,
+    rows: section.rows.map(row => row.map(value => value ?? "")),
+    ...(section.outline ? { outline: section.outline.map(entry => ({ ...entry })) } : {}),
+    ...(section.headingLevel ? { headingLevel: section.headingLevel } : {}),
+    ...(section.paragraphs ? { paragraphs: [...section.paragraphs] } : {}),
+    ...(section.tables ? { tables: section.tables.map(table => ({
+      ...(table.title ? { title: table.title } : {}),
+      ...(table.level ? { level: table.level } : {}),
+      columns: [...table.columns], rows: table.rows.map(row => [...row]),
+      ...(table.source ? { source: table.source } : {}),
+    })) } : {}),
+  }));
+}
+
 /** Rehydrates the exact stored field/provenance rows for preview; it never rereads mutable source records. */
 export function restoreDocumentDraftSnapshot(snapshot: PersistedDocumentDraftSnapshot) {
   // Existing planning charters contain their own sections. Do not offer an empty
@@ -482,8 +545,28 @@ export function restoreDocumentDraftSnapshot(snapshot: PersistedDocumentDraftSna
   if (!type || !snapshot.templateVersion || snapshot.releaseStatus !== "Unissued" || !Array.isArray(snapshot.sections)) return undefined;
   if (type === "PROJECT-CHARTER" && !snapshot.sections.some(section=>section?.rows?.length)) return undefined;
   const sections = snapshot.sections.filter(section =>
-    typeof section.title === "string" && Array.isArray(section.rows) && section.rows.every(row => Array.isArray(row) && row.length >= 2 && row.every(value => typeof value === "string"))
-  ).map(section => ({ title: section.title, rows: section.rows.map(row => [row[0] ?? "", row[1] ?? "", row[2] ?? "", ...row.slice(3)]) }));
+    typeof section.title === "string" && Array.isArray(section.rows) && section.rows.every(row => Array.isArray(row) && row.length >= 2 && row.every(value => typeof value === "string")) &&
+    (section.headingLevel === undefined || section.headingLevel === 1 || section.headingLevel === 2 || section.headingLevel === 3) &&
+    (section.paragraphs === undefined || (Array.isArray(section.paragraphs) && section.paragraphs.every(value => typeof value === "string"))) &&
+    (section.tables === undefined || (Array.isArray(section.tables) && section.tables.every(table =>
+      typeof table === "object" && table !== null && Array.isArray(table.columns) && table.columns.length > 0 && table.columns.every(value => typeof value === "string") &&
+      Array.isArray(table.rows) && table.rows.every(row => Array.isArray(row) && row.length === table.columns.length && row.every(value => typeof value === "string")) &&
+      (table.title === undefined || typeof table.title === "string") && (table.source === undefined || typeof table.source === "string") &&
+      (table.level === undefined || table.level === 2 || table.level === 3)))) &&
+    (section.outline === undefined || (Array.isArray(section.outline) && section.outline.every(entry =>
+      typeof entry.title === "string" && (entry.level === 1 || entry.level === 2 || entry.level === 3) &&
+      (entry.rowIndex === undefined || (Number.isInteger(entry.rowIndex) && entry.rowIndex >= 0 && entry.rowIndex < section.rows.length)))))
+  ).map(section => ({
+    title: section.title,
+    rows: section.rows.map(row => [row[0] ?? "", row[1] ?? "", row[2] ?? "", ...row.slice(3)]),
+    ...(section.outline ? { outline: section.outline.map(entry => ({ ...entry })) } : {}),
+    ...(section.headingLevel ? { headingLevel: section.headingLevel } : {}),
+    ...(section.paragraphs ? { paragraphs: [...section.paragraphs] } : {}),
+    ...(section.tables ? { tables: section.tables.map(table => ({
+      ...(table.title ? { title: table.title } : {}), ...(table.level ? { level: table.level } : {}),
+      columns: [...table.columns], rows: table.rows.map(row => [...row]), ...(table.source ? { source: table.source } : {}),
+    })) } : {}),
+  }));
   if (sections.length !== snapshot.sections.length) return undefined;
   if (snapshot.documentBody?.trim()) sections.push({ title: "Saved auto-draft content", rows: [["Draft body", snapshot.documentBody, "Saved unissued template content"]] });
   const isClientDeliverable = CLIENT_DELIVERABLE_TYPES.has(type);

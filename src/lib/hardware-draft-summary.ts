@@ -24,20 +24,20 @@ const stationReviewOwners: Readonly<Record<string, string>> = {
   nominalSupplyVoltage: "Hardware", minimumOperatingVoltage: "Hardware", maximumOperatingVoltage: "Hardware",
 };
 
-export function hardwareReviewItem(type: string | undefined, field: string) {
+export function hardwareReviewItem(type: string | null | undefined, field: string) {
   const owners = type === "UNIT-EVIDENCE" ? unitReviewOwners : type === "STATION-WIRING" ? stationReviewOwners : undefined;
   const owner = type === "HSI" && /^[a-z][A-Za-z0-9]*$/.test(field)
     ? hardwareVerificationOwner(field)
     : owners?.[field];
-  if (typeof owner !== "string") return field;
   const label = field.replace(/([a-z])([A-Z])/g, (_, first: string, next: string) => `${first} ${next.toLowerCase()}`)
     .replace(/^./, first => first.toUpperCase())
-    .replace(/^Pcb\b/, "PCB").replace(/^Ncr\b/, "NCR");
-  return `${label} · Review with ${owner}`;
+    .replace(/^Pcb\b/, "PCB").replace(/^Ncr\b/, "NCR")
+    .replace(/^Dvp\b/, "DVP").replace(/^Ais\b/, "AIS");
+  return typeof owner === "string" ? `${label} · Review with ${owner}` : label;
 }
 
 /** Keeps a frozen requirements baseline separate from the document's own open review inputs. */
-export function documentOpenItemLabel(type: string | undefined, field: string, baseline?: { revision: number }) {
+export function documentOpenItemLabel(type: string | null | undefined, field: string, baseline?: { revision: number }) {
   if (!baseline) return hardwareReviewItem(type, field);
   if (/^(?:requirements?\s+)?(?:baseline|approval|freeze)\b.*\b(?:pending|awaiting|not approved)\b/i.test(field)) return undefined;
   const documentStatusLabels: Array<[RegExp, string]> = [
