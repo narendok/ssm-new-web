@@ -1,5 +1,7 @@
 export function assertPlanningClaims(output: string, sources: readonly {id:string; value:string; label:string}[]) {
   const text = output.normalize("NFKC");
+  if (/\b(?:meets|meeting|maintains|maintaining|achieves|achieved|certified to|complies with)\s+(?:(?:a|an|the|required|ingress|protection|IP|rating|of)\s+)*IP\s*\d{2}\b|\bIP\s*\d{2}\s+(?:rating\s+)?(?:is\s+|was\s+)?(?:achieved|verified|certified|passed)\b/i.test(text))
+    throw Error("Describe the IP rating as a requirement. Ingress performance needs separate evidence.");
   if (/\b(?:result|status|verdict|outcome)\s*[:=–—-]\s*(?:pass|fail|ok|approved)\b|\b(?:we|the (?:test|device|unit|prototype))\s+(?:has |was )?(?:verified|met all|passed|failed)\b|\b(?:customer|client)\s+(?:has\s+)?(?:approved|accepted|signed off)\b/i.test(text))
     throw Error("Unverified test result or sign-off in a planning draft.");
   const source = sources.map(s=>s.label+" "+s.value).join(" ");

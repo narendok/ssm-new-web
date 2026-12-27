@@ -1,3 +1,4 @@
+import {variantApplicabilityRows} from "@/lib/variant-applicability";
 import { lockedInputLabel } from '@/lib/locked-input-counts';
 import { documentPaperProfile } from "@/lib/document-paper-profile";
 import { parseDocumentLogo } from "@/lib/document-logo";
@@ -131,7 +132,7 @@ export function DocumentStandardViewer({
     : undefined;
   const bringUpTestMatrix = draft.type === "BRINGUP-MATRIX" ? buildBringUpTestMatrix(draft.sections, document.stage) : undefined;
   const variantRows = draft.type === "BRINGUP-MATRIX"
-    ? (draft.sections.find(section => section.title === "EOL Setup")?.rows ?? []).filter(row => row[0]?.startsWith("INT-0013 · "))
+    ? variantApplicabilityRows(draft.sections)
     : [];
   const previewSections = draft.type === "BRINGUP-MATRIX" && !draft.sections.some(section => section.title === "Variant Applicability")
     ? [{
