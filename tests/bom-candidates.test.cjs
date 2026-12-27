@@ -1,0 +1,31 @@
+const test=require('node:test'),assert=require('node:assert/strict')
+const {rankedInventory,addCandidate,candidateTitle}=require('../src/lib/bom-candidates.ts')
+const id='12345678-1234-4123-8123-123456789012'
+const item={id,title:'GPS module',reference:'A',mpn:'ABC',available:4,status:'released',isDemo:false}
+const sections=[{title:'Locked targets / AI off',rows:[['INT-0022 - GNSS','Yes']]}]
+const pick={requirement:'INT-0022',inventoryId:id}
+test('rank contextual matches, then available stock and exclude demos',()=>{
+ const rows=rankedInventory([{...item,title:'Other module'},{...item,available:0},item,{...item,isDemo:true},{...item,status:'obsolete'}],'module','GNSS')
+ assert.deepEqual(rows.map(r=>r.reasons),[['gps'],['gps'],[]])
+ assert.equal(rows[0].item.available,4)
+ assert.equal(rankedInventory([item],'aBc','').length,1)
+})
+test('new tentative line references original source without changing it or stock',()=>{
+ const next=addCandidate(sections,pick,[item],'SAR-A')
+ assert.equal(sections.length,1);assert.equal(item.available,4)
+ assert.equal(next[1].title,candidateTitle);assert.match(next[1].rows[0][2],/INT-0022.*SAR-A/)
+ assert.throws(()=>addCandidate(next,pick,[item]),/already/)
+ assert.throws(()=>addCandidate(sections,pick,[]),/unavailable/)
+ assert.throws(()=>addCandidate(sections,{...pick,requirement:'INT-0999'},[item]),/locked/)
+})
+test('manual candidates remain unverified and cannot impersonate inventory',()=>{
+ const manual={requirement:'INT-0022',supplier:'Mouser',mpn:'ABC'}
+ assert.match(addCandidate(sections,manual,[])[1].rows[0][1],/unverified/)
+ assert.throws(()=>addCandidate(sections,{...manual,inventoryId:id},[item]))
+})
+test('Smart BOM masters remain selectable without stock and pending parts stay excluded',()=>{
+ const {inventoryMasters}=require('../src/lib/bom-candidates.ts')
+ const rows=inventoryMasters([item,{...item,id:'pending',status:'in_review'},{...item,id:'approved',status:'Approved'}],[item])
+ assert.deepEqual(rows.map(r=>[r.id,r.available]),[[id,4],['approved',0]])
+ assert.deepEqual(inventoryMasters([], [item]),[])
+})

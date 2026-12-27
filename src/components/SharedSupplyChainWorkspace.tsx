@@ -12,6 +12,7 @@ import { isSelectableMasterStatus } from "@/lib/shared-master-options";
 import { readLifecycleBaseline, projectLifecycleStages } from "@/lib/lifecycle-baseline";
 import { getRecordedProjectTrack, recordedCompletedStageCodes } from "@/lib/canonical-lifecycle";
 import { SharedMasterSelect } from "./SharedMasterSelect";
+import {AddInventoryPartButton, InventoryPartAdd} from "./InventoryPartAdd";
 import { Button } from "./ui/button";
 import { bomEditorMatchesSavedSource, buildSavedBomDraftLines } from "@/lib/bom-document-source";
 
@@ -487,8 +488,7 @@ export function SharedSupplyChainWorkspace({
             <p className="mt-1 text-xs text-muted-foreground">Review each approved EHW/PUR requirement, search the canonical Inventory catalog, and explicitly add the matching Part. No compatibility is inferred.</p>
             {keyPartRequirements.length ? <div className="mt-3 max-h-80 space-y-3 overflow-y-auto">{keyPartRequirements.map((requirement) => <div key={requirement.id} className="grid gap-2 rounded-md border border-border/70 p-2 md:grid-cols-[minmax(0,1fr)_minmax(220px,.8fr)_auto] md:items-end">
               <p className="min-w-0 text-xs"><strong className="block">{requirement.label}</strong><span className="text-muted-foreground">{requirement.value}</span></p>
-              <SharedMasterSelect label={`Key Part for ${requirement.label}`} value={requirementPartSelections[requirement.id] ?? ""} options={partOptions} onChange={(partId) => setRequirementPartSelections((current) => ({ ...current, [requirement.id]: partId }))} />
-              <Button variant="outline" disabled={!requirementPartSelections[requirement.id]} onClick={() => addRequirementPart(requirement)}>Add Part</Button>
+              <InventoryPartAdd label={`Key Part for ${requirement.label}`} value={requirementPartSelections[requirement.id] ?? ""} options={partOptions} onChange={(partId) => setRequirementPartSelections((current) => ({ ...current, [requirement.id]: partId }))} onAdd={() => addRequirementPart(requirement)} />
             </div>)}</div> : <p className="mt-2 text-xs text-muted-foreground">No applicable final EHW/PUR requirement values are present in the approved baseline.</p>}
           </section>}
           <div className="space-y-3">
@@ -499,7 +499,7 @@ export function SharedSupplyChainWorkspace({
               <label className="grid gap-1 text-xs">Ref des (optional)<input className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={line.referenceDesignator} onChange={(event) => setLines(current => current.map(item => item.id===line.id?{...item,referenceDesignator:event.target.value}:item))} placeholder="U1, C1-C4"/></label>
               <Button variant="outline" disabled={lines.length===1} onClick={() => setLines(current => current.filter(item=>item.id!==line.id))}>Remove</Button>
             </div>)}
-            <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setLines(current => [...current,emptyLine()])}>Add Inventory part</Button><Button disabled={busy||!project||!approvedRequirementSheet||!partOptions.length} onClick={() => void saveBom()}>{activeBom?"Save tentative revision":"Save tentative BOM"}</Button></div>
+            <div className="flex flex-wrap gap-2"><AddInventoryPartButton onClick={() => setLines(current => [...current,emptyLine()])}/><Button disabled={busy||!project||!approvedRequirementSheet||!partOptions.length} onClick={() => void saveBom()}>{activeBom?"Save tentative revision":"Save tentative BOM"}</Button></div>
             {!partOptions.length && <p className="text-xs text-muted-foreground">No approved/released Inventory parts are selectable yet. Engineering-only and pending Purchasing requests stay out of this picker.</p>}
           </div>
           {activeBom && <div className="flex flex-wrap gap-2 border-t border-border pt-3">

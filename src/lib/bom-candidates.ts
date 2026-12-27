@@ -1,0 +1,46 @@
+import {z} from "zod";
+export const candidateInput=z.object({
+  requirement:z.string().trim().min(1).max(100),
+  inventoryId:z.string().uuid().optional(),
+  mpn:z.string().trim().regex(/^[a-z0-9][a-z0-9._/+()# -]{0,89}$/i).optional(),
+  supplier:z.string().trim().regex(/^[a-z0-9][a-z0-9 .&()-]{0,79}$/i).optional(),
+  architectureId:z.string().uuid().optional()
+}).refine(p=>p.inventoryId ? !p.mpn&&!p.supplier : !!p.mpn&&!!p.supplier);
+export type PickPart=z.infer<typeof candidateInput>;
+type Item={id:string;title:string;reference:string;mpn:string|null;category:string|null;subcategory:string|null;available:number;status:string;isDemo:boolean};
+export const candidateTitle="Tentative parts for engineering review";
+type Master={id:string;reference:string;title:string;status:string;mpn?:string|null|undefined};
+export function inventoryMasters(masters:readonly Master[],stock:readonly Item[]){
+ const byId=new Map(stock.map(p=>[p.id,p]));
+ return masters.filter(p=>["approved","released"].includes(p.status.trim().toLowerCase())).map(p=>{
+   const row=byId.get(p.id);
+   return {...p,mpn:p.mpn??null,category:row?.category??null,subcategory:row?.subcategory??null,
+     available:row?.available??0,isDemo:row?.isDemo??false};
+ });
+}
+export function rankedInventory(items:Item[],query:string,context:string){
+ const tokens=(s:string)=>s.toLowerCase().match(/[a-z0-9]+/g)??[];
+ const keys=new Set(tokens(context).filter(w=>w.length>=3&&!/^(the|and|with|for|from|input|yes|only|requirement|function|shall|test|review|data)$/.test(w)));
+ if(keys.has("gnss"))keys.add("gps");
+ if(keys.has("lte"))keys.add("4g");
+ if(keys.has("voltage"))keys.add("regulator");
+ return items.filter(p=>!p.isDemo&&!/obsolete|inactive|rejected|retired|blocked/i.test(p.status)).flatMap(item=>{
+   const text=[item.title,item.mpn,item.reference,item.category,item.subcategory].join(" ").toLowerCase();
+   if(!query.trim().toLowerCase().split(/\s+/).every(t=>text.includes(t)))return [];
+   const reasons=[...new Set(tokens(text).filter(t=>keys.has(t)))];
+   return [{item,reasons}];
+ }).sort((a,b)=>b.reasons.length-a.reasons.length||Number(b.item.available>0)-Number(a.item.available>0)||a.item.title.localeCompare(b.item.title));
+}
+export function addCandidate(sections:{title:string;rows:string[][]}[],pick:PickPart,items:Item[],sar?:string){
+ const choice=candidateInput.parse(pick);
+ const field=sections.find(s=>s.title==="Locked targets / AI off")?.rows.find(([k])=>k?.split(" - ")[0]===choice.requirement);
+ if(!field?.[1])throw Error("Choose a locked requirement.");
+ const item=choice.inventoryId?rankedInventory(items,"","").find(p=>p.item.id===choice.inventoryId)?.item:undefined;
+ if(choice.inventoryId&&!item)throw Error("Inventory part unavailable. Refresh the catalogue.");
+ const code=item?.mpn?.trim()||item?.reference||choice.mpn!;
+ const prior=sections.find(s=>s.title===candidateTitle)?.rows??[];
+ if(prior.some(row=>row[0]?.toUpperCase()===code.toUpperCase()))throw Error("Part already listed in this draft.");
+ const source=item?"Inventory · "+item.reference+" · "+item.title:"Supplier lead · "+choice.supplier+" · unverified";
+ const row=[code,source+" · Tentative only",field.join(" · ")+(sar?" · SAR "+sar:"")];
+ return [...sections.filter(s=>s.title!==candidateTitle),{title:candidateTitle,rows:[...prior,row]}];
+}
