@@ -153,6 +153,7 @@ export function SharedDocumentVault({
   const [ingestionResult,setIngestionResult]=useState<IngestionExtractionResult|null>(null),[matchSummary,setMatchSummary]=useState<CanonicalMatchSummary|null>(null),[ingestionBusy,setIngestionBusy]=useState(false);
   const [busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
   const [sourceDownloadError,setSourceDownloadError]=useState<{documentId:string;fileId:string;message:string}|null>(null);
+  const [checkedFiles,setCheckedFiles]=useState<Record<string,number>>({});
   const registrationRequest=useRef<string|null>(null),fileInput=useRef<HTMLInputElement>(null),uploadLock=useRef(false);
   const load=useServerFn(getSharedVaultDocuments),workspace=useServerFn(getSharedTestWorkspace),coordination=useCoordination(),loadProjects=useServerFn(getSharedVaultProjectOptions),register=useServerFn(registerSharedDocument),loadRoleConfiguration=useServerFn(getSharedDepartmentRoleConfiguration);
   const begin=useServerFn(beginControlledDocumentUpload),finish=useServerFn(completeControlledDocumentUpload),list=useServerFn(listControlledDocumentFiles),download=useServerFn(getControlledDocumentDownload);
@@ -315,9 +316,20 @@ export function SharedDocumentVault({
     setBusy(true);
     setError("");
     setSourceDownloadError(null);
+    setCheckedFiles(previous=>{const next={...previous};delete next[fileId];return next});
     try {
       const result=await download({data:{fileId,...(draftDocumentId?{draftDocumentId}:{})}});
-      window.location.assign(result.url);
+      const response=await fetch(result.url,{cache:"no-store",credentials:"omit"});
+      if(!response.ok)throw new Error("Original unavailable. Retry the download.");
+      const bytes=await response.arrayBuffer();
+      await verifyControlledFileBytes(bytes,{size_bytes:result.sizeBytes,checksum:result.checksum});
+      const url=URL.createObjectURL(new Blob([bytes],{type:"application/octet-stream"}));
+      const link=document.createElement("a");
+      link.href=url;
+      link.download=result.originalName;
+      link.click();
+      window.setTimeout(()=>URL.revokeObjectURL(url),30000);
+      setCheckedFiles(previous=>({...previous,[fileId]:bytes.byteLength}));
     } catch (error) {
       const message = error instanceof Error ? error.message : "Download unavailable.";
       if (draftDocumentId) {
@@ -1144,7 +1156,8 @@ export function SharedDocumentVault({
           const cited = f.id === citedFileId;
           return <div key={f.id} className={`flex flex-wrap items-center justify-between gap-2 p-3${cited ? " bg-primary/10" : ""}`}>
             <div><p className="text-sm font-medium">{f.original_name}{cited && <span className="ml-2 text-xs text-primary">Cited revision</span>}</p>
-              <p className="text-xs text-muted-foreground">Rev {f.revision} · {Math.ceil(f.size_bytes/1024)} KB · {f.checkFailed?"Storage check failed":!f.originalAvailable?"Original unavailable / upload pending":f.superseded_at?"Historical revision":"Stored original"}</p></div>
+              <p className="text-xs text-muted-foreground">Rev {f.revision} · {f.size_bytes.toLocaleString()} bytes · {f.checkFailed?"Storage check failed":!f.originalAvailable?"Original unavailable / upload pending":f.superseded_at?"Historical revision":"Stored original"}</p>
+              {f.originalAvailable && !f.checkFailed && checkedFiles[f.id]===f.size_bytes && <p role="status" className="text-xs text-emerald-600 dark:text-emerald-400">SHA-256 verified on download</p>}</div>
             {!f.originalAvailable && <Button size="sm" variant="outline" disabled={files.isFetching} onClick={()=>void files.refetch()}>Retry check</Button>}<Button size="sm" variant="outline" disabled={busy||!f.originalAvailable} onClick={()=>void downloadOriginal(f.id)}>Download original</Button>
           </div>;
         })}
