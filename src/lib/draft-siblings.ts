@@ -9,6 +9,31 @@ const families=[
 ] as const;
 
 type Candidate=AIS140CoverageDocument & {projectId?:string|undefined};
+export function savedDraftContext(draft?:{
+  projectRecordId?:string|null|undefined;
+  projectPhase?:string|null|undefined;
+  projectStage?:string|null|undefined;
+  requirementBaseline?:{revision:number;version:number}|null|undefined;
+}){
+  if(!draft?.projectRecordId)return "Common document";
+  const stage=draft.projectStage?.trim();
+  const phase=draft.projectPhase?.trim();
+  if(stage)return ["Saved stage",phase,stage].filter(Boolean).join(" · ");
+  if(phase)return "Saved phase · "+phase;
+  const baseline=draft.requirementBaseline;
+  return baseline ? "Requirements Rev "+baseline.revision+" v"+baseline.version+" · Stage unrecorded at save"
+    : "Stage unrecorded at save";
+}
+export function liveDraftContext(snapshotProject:string|null|undefined,documentProject:string|null|undefined,
+  project:{id:string;fields:Record<string,unknown>}|undefined){
+  if(!snapshotProject || snapshotProject!==documentProject || project?.id!==snapshotProject)return "";
+  const field=(name:string)=>{
+    const value=project.fields[name];
+    return typeof value==="string"?value.trim():"";
+  };
+  const stage=field("currentStage")||field("lifecycleStage");
+  return stage?["Current project",field("companyPhase"),stage].filter(Boolean).join(" · "):"";
+}
 export function draftSiblings(documents:readonly Candidate[],currentId:string){
   const current=documents.find(d=>d.id===currentId);
   if(!current?.projectId || current.savedRequirementBaseline?.projectRecordId!==current.projectId)return [];
