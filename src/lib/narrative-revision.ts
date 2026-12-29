@@ -1,3 +1,4 @@
+import {assertPartSelectionClaims} from "./part-selection-claims";
 import {isNarrative,manualTitle,narrativeTitle} from "./document-section-heading";
 
 type Paragraph={heading:string;text:string;ids:string[]};
@@ -34,6 +35,11 @@ export function assertNarrativeSources(original:Record<string,unknown>, next:Rec
     if(!Array.isArray(sections))throw Error("Missing source sections.");
     return JSON.stringify(stable({...rest,sections:sections.filter(s=>!narrative(s))}));
   };
+  if (Array.isArray(next["sections"][0].paragraphs)) {
+    for(const paragraph of next["sections"][0].paragraphs) {
+      if(typeof paragraph==="string")assertPartSelectionClaims(original["templateType"],paragraph);
+    }
+  }
   if(next["sections"].slice(1).some(narrative)||source(original)!==source(next))
     throw Error("The source draft changed. Reopen it before editing the narrative.");
 }

@@ -21,3 +21,9 @@ test("reject changed snapshot, stale revision and appended duplicate narrative",
   const b=structuredClone(a);change(b);assert.throws(()=>assertNarrativeSources(source,b),/changed/);
  }
 });
+
+test('Vault checks edited sourcing claims even without the AI call',()=>{
+  const original={templateType:'BOM',sections:[]}
+  const edited=narrativeRevision(original,{documentId:'bom',reference:'source'},[{heading:'Sourcing',text:'The supplier lead is selected.',ids:['INT-0219']}],true)
+  assert.throws(()=>assertNarrativeSources(original,edited),/Requirements alone/)
+})
