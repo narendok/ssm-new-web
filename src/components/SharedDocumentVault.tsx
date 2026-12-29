@@ -219,7 +219,10 @@ export function SharedDocumentVault({
   const selectedProjectSummary=current?.projectId?projects.find(p=>p.id===current.projectId):undefined;
   const loadContext=useServerFn(getSharedVaultDocumentContext);
   const currentSourceId=current?.linkedRecordRefs.find(id=>id!==current.projectId)||null;
-  const documentContext=useQuery({queryKey:["shared-vault-document-context",membership.organizationId,membership.membershipId,current?.projectId,currentSourceId],queryFn:()=>loadContext({data:{organizationId:membership.organizationId,projectId:current?.projectId||null,recordId:currentSourceId}}),enabled:Boolean(current),...vaultBrowseCache});
+  // Project options resolve record_id as either the project itself or a source.
+  // Waiting prevents a transient source-only request on direct preview reload.
+  const contextReady = !(needsWorkspace ? projectsQuery : projectOptionsQuery).isPending;
+  const documentContext=useQuery({queryKey:["shared-vault-document-context",membership.organizationId,membership.membershipId,current?.projectId,currentSourceId],queryFn:()=>loadContext({data:{organizationId:membership.organizationId,projectId:current?.projectId||null,recordId:currentSourceId}}),enabled:Boolean(current) && contextReady,...vaultBrowseCache});
   const loadRegistration = useServerFn(getSharedVaultRegistration);
   const registrationQuery = useQuery({
     queryKey: ["shared-vault-registration", membership.organizationId, membership.membershipId, current?.id],
