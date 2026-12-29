@@ -532,7 +532,7 @@ function ProjectFlowDiagram({ fields, tasks, deliverables, documents, department
                     }}>
                       <label className="grid gap-1">Assignee
                         <select name="assigneeId" className="rounded border border-input bg-background p-1" defaultValue={assignment.value} disabled={taskUpdatePending}>
-                          <option value="" disabled>Unassigned</option>
+                          <option value="">Unassigned</option>
                           {assignment.value && !assignment.options.some((option) => option.id === assignment.value) && <option value={assignment.value}>{task.fields["assignee"] || "Current assignee"}</option>}
                           {assignment.options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
                         </select>
