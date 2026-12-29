@@ -1,5 +1,8 @@
 type Rule=[RegExp,string,string];
 const rules:Rule[]=[
+ [/^Sponsor authorization$/i,"Project sponsor","Link the sponsor’s dated decision to the exact charter revision. A planning handoff does not authorize kickoff."],
+ [/^Formal kickoff record$/i,"HR","Attach dated kickoff minutes with attendees, decisions, action owners and the charter reference."],
+ [/^Confirmed lead times and committed dates$/i,"Purchasing / Sales","Link dated supplier lead times and the agreed schedule. Keep estimates separate from committed dates."],
  [/analog input scaling/i,"EHW / FW","Link ADC channel, input, divider values and Vref to the scaling equation and worst-case tolerance."],
  [/DFMEA fail-safe/i,"EHW / FW / QA","Cite the DFMEA item and record boot, brownout and fault states for each output."],
  [/programming and debug|programming debug/i,"EHW / FW","Check header pins, debug interface, boot straps and jumpers for the assembly revision."],

@@ -1,5 +1,14 @@
 const {test}=require("node:test"),assert=require("node:assert/strict");
 const {evidenceItem,matchEvidence}=require("../src/lib/evidence-actions.ts");
+test("kickoff gaps suggest distinct reviewers without changing explicit routing",()=>{
+ const auth=evidenceItem("Sponsor authorization")
+ assert.ok(matchEvidence(auth,"Project sponsor","charter revision"))
+ assert.ok(matchEvidence(evidenceItem("Formal kickoff record"),"HR","attendees"))
+ const dates=evidenceItem("Confirmed lead times and committed dates")
+ for(const team of ["Sales","Purchasing"])assert.ok(matchEvidence(dates,team,"supplier"))
+ assert.equal(evidenceItem("Formal kickoff record · Review with Systems").owner,"Systems")
+ assert.equal(evidenceItem("Sponsor authorization for an unrelated release").owner,"Unassigned")
+})
 test("existing reviewer assignments take precedence and support combined filters",()=>{
  const item=evidenceItem("Watchdog window · Review with EHW / FW");
  assert.ok(matchEvidence(item,"FW","recovery"));
