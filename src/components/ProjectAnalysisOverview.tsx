@@ -253,6 +253,7 @@ export function ProjectAnalysisOverview({
               const openTaskCount = Math.max(0, scopedTasks.length - completedTaskCount - activeTaskCount - blockedTaskCount);
               const scopedDependencies = departmentCode ? a.dependencies.filter((dependency) => [dependency.provider, dependency.waiting].some((value) => normalizeDepartmentCode(value) === normalizeDepartmentCode(departmentCode))) : a.dependencies;
               const updates = projectLifecycleUpdates(scopedWork, scopedDependencies);
+              const handovers = updates.deliverables.filter(record => record.type === "Handover");
               const scopedDocuments = departmentCode ? a.documents.filter((document) => document.linkedRecordRefs?.some((reference) => scopedWork.some((record) => record.id === reference))) : a.documents;
               if (projectId === "all") return <button key={a.project.id} type="button" onClick={() => { setProjectId(a.project.id); onProjectSelection?.(a.project.id); setQuery(""); }} className="grid w-full gap-3 rounded-xl border border-border/70 bg-card p-4 text-left transition-colors hover:border-primary/50 hover:bg-muted/20 md:grid-cols-[minmax(0,1fr)_auto_auto] md:items-center">
                 <span className="min-w-0"><span className="block font-mono text-xs text-primary">{a.project.reference}</span><span className="mt-0.5 block truncate text-sm font-semibold">{a.project.title}</span><span className="mt-1 block text-[11px] text-muted-foreground">{a.project.fields["currentStage"] || a.project.fields["lifecycleStage"] || "Stage not recorded"} · {completedTaskCount}/{scopedTasks.length} visible tasks · {a.documents.length} linked documents</span></span>
@@ -289,7 +290,13 @@ export function ProjectAnalysisOverview({
                   </div>
                   <div>
                     <h3 className="font-semibold">Department handoffs</h3>
-                    <p>{updates.handoffs.length} linked · {updates.handoffs.filter((handoff) => handoff.blocked).length} blocked</p>
+                    <p>{handovers.length} handover {handovers.length === 1 ? "record" : "records"} · {updates.handoffs.length} {updates.handoffs.length === 1 ? "dependency" : "dependencies"} · {updates.handoffs.filter((handoff) => handoff.blocked).length} blocked</p>
+                    <ul className="mt-1 space-y-1">
+                      {handovers.map(record => <li key={record.id} className="break-words">
+                        <span className="font-medium capitalize">{record.status}</span> · {record.title}
+                        <span className="block text-muted-foreground">{record.reference}</span>
+                      </li>)}
+                    </ul>
                   </div>
                 </section>
                 <ProjectLifecycleGantt fields={a.project.fields} tasks={scopedTasks} updates={updates}/>
@@ -300,7 +307,7 @@ export function ProjectAnalysisOverview({
                     <span className="flex min-w-0 items-center gap-2">
                       <ArrowLeftRight className="size-4 shrink-0 text-primary" />
                       <span className="min-w-0">
-                        <span className="block font-semibold">Cross-team handoffs</span>
+                        <span className="block font-semibold">Cross-team dependencies</span>
                         <span className="block text-[11px] text-muted-foreground">Saved project dependencies and their current next steps</span>
                       </span>
                     </span>
