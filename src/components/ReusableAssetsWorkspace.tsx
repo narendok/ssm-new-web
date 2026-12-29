@@ -18,6 +18,7 @@ export function ReusableAssetsWorkspace({
   onPublish,
   onLink,
   onClose,
+  initialProjectId,
 }: {
   assets: ReusableAssetRevision[];
   uses: ProjectAssetUse[];
@@ -28,6 +29,7 @@ export function ReusableAssetsWorkspace({
   onPublish: (asset: ReusableAssetRevision) => void | Promise<void>;
   onLink: (use: ProjectAssetUse) => void | Promise<void>;
   onClose: () => void;
+  initialProjectId?: string | undefined;
 }) {
   const [title, setTitle] = useState(""),
     [kind, setKind] = useState<ReusableAssetRevision["kind"]>("PCB"),
@@ -36,9 +38,10 @@ export function ReusableAssetsWorkspace({
     [doc, setDoc] = useState(""),
     [item, setItem] = useState(""),
     [compatibility, setCompatibility] = useState(""),
+    [masterParameters, setMasterParameters] = useState(""),
     [parent, setParent] = useState(""),
     [selected, setSelected] = useState(""),
-    [consumer, setConsumer] = useState(""),
+    [consumer, setConsumer] = useState(initialProjectId || ""),
     [assessment, setAssessment] = useState(""),
     [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -112,12 +115,22 @@ export function ReusableAssetsWorkspace({
                 onChange={(e) => setCompatibility(e.target.value)}
               />
             </label>
+            <label className="block">
+              Verified device parameters from the source revision
+              <textarea className={cls} value={masterParameters} onChange={(event) => setMasterParameters(event.target.value)} placeholder="INT-0047 = 24 V" />
+              <span className="text-xs text-muted-foreground">One master parameter ID and documented value per line.</span>
+            </label>
             <button
               className="rounded bg-primary px-3 py-2 text-primary-foreground"
               disabled={busy}
               onClick={async () => {
                 const preceding = assets.find((a) => a.id === parent);
                 const document = documents.find((d) => d.id === doc);
+                const entries = masterParameters.split(/\r?\n/).filter((line) => line.trim()).map((line) => line.match(/^\s*(INT-\d{4})\s*=\s*(\S.*?)\s*$/));
+                if (entries.some((entry) => !entry) || new Set(entries.map((entry) => entry?.[1])).size !== entries.length) {
+                  setMessage("Enter each master ID once, followed by = and its documented value.");
+                  return;
+                }
                 const asset: ReusableAssetRevision = {
                   id: createUuid(),
                   familyId: preceding?.familyId ?? createUuid(),
@@ -130,6 +143,7 @@ export function ReusableAssetsWorkspace({
                   documentRevision: document?.revision ?? "",
                   inventoryItemId: item,
                   compatibility,
+                  masterParameters: Object.fromEntries(entries.map((entry) => [entry![1]!, entry![2]!])),
                   parentRevisionId: parent,
                   status: "Draft",
                   createdAt: new Date().toISOString(),
@@ -149,6 +163,7 @@ export function ReusableAssetsWorkspace({
                 try {
                   await onPublish(asset);
                   setTitle("");
+                  setMasterParameters("");
                   setMessage(
                     "Reusable draft revision registered; stock quantities were not changed.",
                   );

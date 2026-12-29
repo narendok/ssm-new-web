@@ -1,7 +1,7 @@
 type Source = {
   id:string; department_id:string|null; scope:string; reference:string;
   project:string; kind:string; status:string; baseline:unknown;
-  prior?:{documentId:string;reference:string}|null;
+  prior?:{documentId:string;reference:string}|null|undefined;
 };
 type Pair={from:string;to:string};
 const fields=["projectRecordId","sourceRecordId","sheetId","revision","version","scope"];
@@ -25,7 +25,7 @@ export function revisedSarSections(sections:unknown, baseline:unknown, pairs:Pai
          child.id===id||!child.reference||child.reference.includes(" / ")||
          !["TECH-PRS","DVP-PLAN","KEY-PARTS","BOM"].includes(row[0]??"")||
          [parent,child].some(d=>d.kind!==row[0]||d.scope!=="internal"||d.status!=="Unissued"||
-           d.project!==frozen?.projectRecordId||fields.some(k=>!frozen?.[k]||
+           d.project!==frozen?.["projectRecordId"]||fields.some(k=>!frozen?.[k]||
              (d.baseline as Record<string,unknown>)?.[k]!==frozen[k])))
         throw Error("Source revision is unavailable or does not match the cited draft and baseline.");
       used.add(id);

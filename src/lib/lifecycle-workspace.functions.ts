@@ -47,6 +47,40 @@ interface Rpc {
     args?: Record<string, Json>,
   ): Promise<{ data: unknown; error: { message: string } | null }>;
 }
+export const getVerifiedProjectPcbRevisions = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ projectId: z.string().uuid() }))
+  .handler(async ({ context, data }) => {
+    const result = await (context.supabase as unknown as Rpc).rpc("get_lifecycle_workspace");
+    if (result.error) throw Error(result.error.message);
+    const workspace = snapshot.parse(result.data);
+    const links = workspace.uses.filter((use) => use.projectId === data.projectId);
+    const revisions = await Promise.all(links.map(async (use) => {
+      const asset = workspace.assets.find((entry) => entry.id === use.assetRevisionId);
+      if (!asset || asset.definition["kind"] !== "PCB") return null;
+      const file = workspace.files.find((entry) => entry.id === asset.fileId && entry.documentId === asset.documentId);
+      const title = typeof asset.definition["title"] === "string" ? asset.definition["title"] : file?.title || "Linked reusable PCB";
+      const unavailable = { status: "unverified" as const, id: asset.id, title, fileId: asset.fileId, revision: file?.revision, assessment: use.assessment };
+      if (!file || !/^[a-f0-9]{64}$/i.test(file.checksum)) return unavailable;
+      const receipt = await (context.supabase as unknown as Rpc).rpc("get_controlled_original_verification", { p_file_id: file.id });
+      if (receipt.error || !z.object({verified:z.literal(true),fileId:z.literal(file.id)}).safeParse(receipt.data).success) return unavailable;
+      const parameters = asset.definition["masterParameters"];
+      return {
+        status: "verified" as const,
+        id: asset.id,
+        fileId: file.id,
+        title,
+        revision: file.revision,
+        checksum: file.checksum,
+        assessment: use.assessment,
+        parameters: parameters && typeof parameters === "object" && !Array.isArray(parameters)
+          ? Object.fromEntries(Object.entries(parameters).filter((entry): entry is [string, string] => /^INT-\d{4}$/.test(entry[0]) && typeof entry[1] === "string"))
+          : {},
+      };
+    }));
+    return revisions.filter((revision): revision is NonNullable<typeof revision> => revision !== null);
+  });
+
 export const setProjectCertificationScope = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((data) =>
@@ -174,7 +208,25 @@ export const startLifecycleProject = createServerFn({ method: "POST" })
       { p_payload: payload, p_request_id: requestId },
     );
     if (error) throw Error(error.message);
-    return z.object({ id: z.string().uuid(), reference: z.string() }).parse(result);
+    const project = z.object({ id: z.string().uuid(), reference: z.string() }).parse(result);
+    // Creation has committed. A link conflict must never trigger a second project.
+    const pending = { ...project, linkPending: true };
+    try {
+      const rpc = context.supabase as unknown as Rpc;
+      const snapshot = await rpc.rpc("get_project_input_sheets");
+      if (snapshot.error) return pending;
+      const sheets = z.object({sheets:z.array(z.object({
+        id:z.string().uuid(), source_record_id:z.string(), project_record_id:z.string().nullable(),
+        status:z.string(), version:z.number().int()
+      }))}).parse(snapshot.data).sheets.filter(row => row.source_record_id === payload.opportunityId);
+      const sheet = sheets[0];
+      if (!sheet || sheets.length !== 1 || sheet.status !== "Approved") return pending;
+      if (sheet.project_record_id) return {...project,linkPending:sheet.project_record_id !== project.id};
+      const link = await rpc.rpc("mutate_project_input_sheet", {
+        p_action:"link_project",p_payload:{sheetId:sheet.id,expectedVersion:sheet.version,projectId:project.id}
+      });
+      return {...project,linkPending:!!link.error || !z.object({project_record_id:z.literal(project.id)}).safeParse(link.data).success};
+    } catch { return pending; }
   });
 export const getLifecycleWorkspace = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -206,6 +258,10 @@ export const mutateLifecycleWorkspace = createServerFn({ method: "POST" })
     )
       throw Error("Invalid lifecycle definition.");
     if (data.action === "publish_asset") {
+      const definition = z.object({
+        masterParameters: z.record(z.string().regex(/^INT-\d{4}$/), z.string().trim().min(1).max(2000)).optional(),
+      }).passthrough().parse(data.payload["definition"]);
+      if (Object.keys(definition.masterParameters ?? {}).length > 699) throw Error("Too many master parameters for one reusable revision.");
       const fileId = z.string().uuid().parse(data.payload["fileId"]);
       const { data: file, error } = await context.supabase
         .from("controlled_document_files")

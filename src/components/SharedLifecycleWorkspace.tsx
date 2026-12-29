@@ -18,10 +18,12 @@ export function SharedLifecycleWorkspace({
   mode,
   onClose,
   scopeKey,
+  initialProjectId,
 }: {
   scopeKey: string;
   mode: "settings" | "assets";
   onClose: () => void;
+  initialProjectId?: string | undefined;
 }) {
   const load = useServerFn(getLifecycleWorkspace),
     workspace = useServerFn(getSharedTestWorkspace),
@@ -142,6 +144,7 @@ export function SharedLifecycleWorkspace({
   );
   return (
     <ReusableAssetsWorkspace
+      initialProjectId={initialProjectId}
       assets={assets}
       uses={state.uses.map((u) => ({ ...u, createdBy: "" }))}
       projects={snapshot.records

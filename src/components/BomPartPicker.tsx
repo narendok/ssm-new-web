@@ -1,0 +1,82 @@
+import {useState} from "react";
+import {refineAis140} from "@/lib/ais140-refinement.functions";
+import {refinementInput} from "@/lib/ais140-refinement";
+import {useQuery} from "@tanstack/react-query";
+import {useServerFn} from "@tanstack/react-start";
+import {Button} from "@/components/ui/button";
+import {AddInventoryPartButton, InventoryPartAdd} from "./InventoryPartAdd";
+import {getSharedTestWorkspace} from "@/lib/shared-test.functions";
+import {getSharedInventoryPartCatalog} from "@/lib/shared-inventory.functions";
+import {getSharedVaultDraft} from "@/lib/shared-vault.functions";
+import {parseVaultDraftSnapshot,type VaultDraftSnapshot} from "@/lib/shared-vault";
+import {saveBomCandidate,searchMouserCandidate} from "@/lib/bom-candidates.functions";
+import {inventoryMasters,rankedInventory,candidateInput,type PickPart} from "@/lib/bom-candidates";
+
+export function BomPartPicker({draft,id,scope,architectures,onSaved}:{
+ draft:VaultDraftSnapshot;id:string;scope:string[];architectures:{id:string;ref:string}[];
+ onSaved:(result:{id:string;reference:string})=>Promise<void>;
+}){
+ const [open,setOpen]=useState(false),[partId,setPartId]=useState(""),[supplier,setSupplier]=useState("Mouser"),[mpn,setMpn]=useState("");
+ const [manual,setManual]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
+ const [terms,setTerms]=useState<string[]>([]);
+ const suggest=useServerFn(refineAis140);
+ const input=refinementInput(draft);
+ const [sar,setSar]=useState(""),[req,setReq]=useState(""),[stock,setStock]=useState(false);
+ const load=useServerFn(getSharedInventoryPartCatalog),save=useServerFn(saveBomCandidate),lookup=useServerFn(searchMouserCandidate),read=useServerFn(getSharedVaultDraft);
+ const loadMasters=useServerFn(getSharedTestWorkspace);
+ const masters=useQuery({queryKey:["shared-test-workspace",...scope],queryFn:()=>loadMasters(),enabled:open,retry:false,refetchOnWindowFocus:false,staleTime:60000});
+ const inventory=useQuery({queryKey:["shared-inventory-catalog",...scope],queryFn:()=>load(),enabled:open,retry:false,refetchOnWindowFocus:false,staleTime:60000});
+ const arch=useQuery({queryKey:["bom-architecture",...scope,sar],enabled:open&&!!sar,queryFn:async()=>parseVaultDraftSnapshot(await read({data:{documentId:sar}}))??null,retry:false});
+ const rows=draft.sections.find(s=>s.title==="Locked targets / AI off")?.rows??[];
+ const selected=rows.find(r=>r[0]?.split(" - ")[0]===req);
+ const context=(selected?[selected]:rows).filter(r=>!/^no$/i.test(r[1]??"")).map(r=>r.slice(0,2).join(" ")).join(" ");
+ const architecture=arch.data?.sections.filter(s=>!s.title.startsWith("Locked targets")).flatMap(s=>[...(s.paragraphs??[]),...s.rows.map(row=>row.slice(0,2).join(" "))]).join(" ")??"";
+ const stockItems=inventory.data?.items??[];
+ const availability=new Map(stockItems.map(item=>[item.id,item]));
+ const matches=rankedInventory(inventoryMasters(masters.data?.partOptions??[],stockItems),"",context+" "+architecture+" "+terms.join(" ")).filter(p=>!stock||(inventory.data?.stockLedgerAvailable&&p.item.available>0));
+ const options=matches.map(({item,reasons})=>{
+   const row=availability.get(item.id);
+   return {value:item.id,label:[item.reference,item.title,item.mpn,row&&inventory.data?.stockLedgerAvailable?"available "+row.available+" "+row.unit:"Stock unknown",reasons.length?"Match "+reasons.slice(0,3).join(", "):""].filter(Boolean).join(" · ")};
+ });
+ async function run(fn:()=>Promise<void>){setBusy(true);setMessage("");try{await fn()}catch(e){setMessage(e instanceof Error?e.message:"Please retry.")}finally{setBusy(false)}}
+ const add=(part:Partial<PickPart>)=>run(async()=>{
+   const pick=candidateInput.safeParse({requirement:req,...part,...(sar?{architectureId:sar}:{})});
+   if(!pick.success)throw Error("Choose a requirement and enter a valid supplier and part number.");
+   await onSaved(await save({data:{documentId:id,pick:pick.data,requestId:crypto.randomUUID()}}));
+ });
+ if(!rows.length)return null;
+ const field="min-w-0 rounded-md border bg-background px-3 py-2 text-sm";
+ return <div className="no-print border-b bg-card px-4 py-2 text-sm">
+ <div className="flex items-center gap-3"><AddInventoryPartButton expanded={open} onClick={()=>setOpen(!open)}/>
+ <span className="text-xs text-muted-foreground">Tentative only · No stock reservation</span></div>
+ {open&&<fieldset disabled={busy} className="mt-3 grid gap-3">
+ <div className="grid gap-2 sm:grid-cols-2">
+ <select className={field} aria-label="Link requirement" value={req} onChange={e=>{setReq(e.target.value);setPartId("");setTerms([]);setMessage("")}}><option value="">Choose a locked requirement</option>{rows.map(([k,v])=><option key={k} value={k?.split(" - ")[0]}>{k} · {v}</option>)}</select>
+ <select className={field} aria-label="Architecture context" value={sar} onChange={e=>setSar(e.target.value)}><option value="">Requirements only</option>{architectures.map(a=><option key={a.id} value={a.id}>SAR · {a.ref}</option>)}</select>
+ </div>
+ {sar&&arch.isError&&<p role="alert">Could not load the architecture. Select another source.</p>}
+ <div className="flex flex-wrap items-center gap-2">
+ <label><input type="checkbox" checked={stock} onChange={e=>setStock(e.target.checked)}/> In stock</label>
+ {input?.controlledLedger&&input.facts.some(f=>f.id===req)&&<Button size="sm" variant="outline" onClick={()=>run(async()=>{
+   const result=await suggest({data:{documentId:id,version:input.baseline.version,inventoryTermsFor:req}});
+   setTerms(result.map(t=>t.text));setPartId("");
+ })}>AI shortlist</Button>}
+ <Button size="sm" variant="outline" onClick={()=>{setManual(!manual);setMessage("")}}>Supplier / Mouser</Button></div>
+ {!!terms.length&&<div className="flex flex-wrap items-center gap-2 text-xs">AI search terms
+ {terms.map(t=><button type="button" key={t} className="rounded-full border px-2 py-1" onClick={()=>{setTerms([t]);setPartId("")}}>{t}</button>)}
+ <button type="button" className="underline" onClick={()=>{setTerms([]);setPartId("")}}>Clear</button></div>}
+ <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+ <InventoryPartAdd label="Inventory part" value={partId} options={options} onChange={setPartId}
+   disabled={!req||!!sar&&!arch.data||busy} onAdd={()=>void add({inventoryId:partId})}/>
+ </div>
+ {masters.isPending?<p>Loading approved parts…</p>:masters.error?<Button variant="outline" onClick={()=>void masters.refetch()}>Retry inventory</Button>:!matches.length?<p role="status" className="text-muted-foreground">{stock?"No confirmed stock. Clear In stock to see all approved parts.":"No approved or released inventory parts available."}</p>:<small>Choose a requirement and part. Add Part saves a new tentative draft.</small>}
+ {inventory.error&&<button type="button" onClick={()=>void inventory.refetch()}>Stock unavailable · Retry</button>}
+ {manual&&<div className="flex flex-wrap gap-2 rounded-md bg-muted p-3">
+ <input className={field+" w-full sm:w-32"} aria-label="Supplier" value={supplier} onChange={e=>{setSupplier(e.target.value);setMessage("")}}/>
+ <input className={field+" basis-full sm:basis-48 sm:flex-1"} aria-label="Manufacturer part number" placeholder="Manufacturer part number" value={mpn} onChange={e=>{setMpn(e.target.value);setMessage("")}}/>
+ <Button variant="outline" size="sm" disabled={mpn.trim().length<2} onClick={()=>run(async()=>{const p=await lookup({data:{mpn}});setMpn(p.mpn);setSupplier("Mouser");setMessage(p.description)})}>Check Mouser</Button>
+ <Button size="sm" disabled={!req||!supplier.trim()||!mpn.trim()||!!sar&&!arch.data} onClick={()=>add({mpn,supplier})}>Add to new draft</Button>
+ <small className="w-full">Supplier leads require engineering review. Check Mouser sends only the part number.</small></div>}
+ {message&&<p role="status">{message}</p>}
+ </fieldset>}</div>;
+}

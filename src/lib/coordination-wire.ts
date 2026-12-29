@@ -6,7 +6,7 @@ export function packCoordination<T extends Projection>(data:T):Wire<T>{
   const keys=new Map<string,string>();
   const baselines:Record<string,string>={};
   const records=data.records.map((r,i)=>{
-    const value=r.fields?.lifecycleBaseline;
+    const value=r.fields?.["lifecycleBaseline"];
     if(typeof value!=="string")return r;
     const key=keys.get(value)??String(i+1);
     keys.set(value,key);
@@ -18,7 +18,7 @@ export function packCoordination<T extends Projection>(data:T):Wire<T>{
 
 export function unpackCoordination<T extends Projection>({data,baselines}:Wire<T>):T{
   const records=data.records.map(r=>{
-    const key=r.fields?.lifecycleBaseline;
+    const key=r.fields?.["lifecycleBaseline"];
     if(typeof key!=="string")return r;
     const value=baselines[key];
     if(!Object.prototype.hasOwnProperty.call(baselines,key)||typeof value!=="string")

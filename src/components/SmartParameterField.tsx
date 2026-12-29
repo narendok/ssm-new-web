@@ -4,6 +4,7 @@ import {
   type SmartParameterSpec,
 } from "@/lib/project-smart-inputs";
 import { Sparkles, Sliders, FileText, Check, AlertCircle } from "lucide-react";
+import { corridorEvaluationOptions, splitCorridorEvaluation } from "@/lib/hardware-requirement-trace";
 
 interface SmartParameterFieldProps {
   parameterId: string;
@@ -16,6 +17,7 @@ interface SmartParameterFieldProps {
     finalValue: string;
   };
   disabled?: boolean;
+  baselineFrozen?: boolean;
   onChange: (patch: { input?: string; source?: string; finalValue?: string }) => void;
 }
 
@@ -26,10 +28,12 @@ export function SmartParameterField({
   hint,
   inputDraft,
   disabled = false,
+  baselineFrozen = false,
   onChange,
 }: SmartParameterFieldProps) {
   const spec: SmartParameterSpec | undefined = SMART_PARAMETER_SPECS[parameterId];
   const [customMode, setCustomMode] = useState(false);
+  const corridor = label.startsWith("INT-0626 · ") ? splitCorridorEvaluation(inputDraft.finalValue) : undefined;
 
   // Parse existing draft into smart presets if possible
   const matchingPreset = spec?.presets.find(
@@ -145,7 +149,7 @@ export function SmartParameterField({
       <div className="grid gap-2 md:grid-cols-3">
         <label className="grid gap-1 text-[10px] text-muted-foreground">
           <span className="flex items-center justify-between">
-            <span>Project / Client Input</span>
+            <span>Project / Client Input{baselineFrozen ? " · pre-lock intake" : ""}</span>
             {spec && <span className="font-mono text-[9px] text-primary">Smart Formatted</span>}
           </span>
           <textarea
@@ -156,10 +160,11 @@ export function SmartParameterField({
             value={inputDraft.input}
             onChange={(e) => onChange({ input: e.target.value })}
           />
+          {baselineFrozen && <span className="text-[9px] leading-snug">This is the original intake wording. The approved baseline value and review decision are shown separately below.</span>}
         </label>
 
         <label className="grid gap-1 text-[10px] text-muted-foreground">
-          <span>Source / Client Comment</span>
+          <span>Source / Client Comment{baselineFrozen ? " · pre-lock intake note" : ""}</span>
           <textarea
             rows={2}
             className="w-full rounded border border-input bg-background p-2 text-xs text-foreground focus:ring-1 focus:ring-primary"
@@ -168,12 +173,22 @@ export function SmartParameterField({
             value={inputDraft.source}
             onChange={(e) => onChange({ source: e.target.value })}
           />
+          {baselineFrozen && <span className="text-[9px] leading-snug">Historical source wording is retained for traceability. The approved value and completed review state are shown above; remaining technical validation does not reopen requirement reviews.</span>}
         </label>
 
+        {corridor && <label className="grid gap-1 text-[10px] text-muted-foreground">
+          <span>Corridor deviation evaluated by</span>
+          <select className="w-full rounded border border-input bg-background p-2 text-xs text-foreground"
+            disabled={disabled} value={corridor.scope ?? ""}
+            onChange={event=>onChange({finalValue:event.target.value ? `${event.target.value} | ${corridor.detail}` : corridor.detail})}>
+            <option value="">Choose where the alert is evaluated</option>
+            {corridorEvaluationOptions.map(scope=><option key={scope}>{scope}</option>)}
+          </select>
+        </label>}
         <label className="grid gap-1 text-[10px] text-muted-foreground">
           <span className="flex items-center justify-between">
             <span>Agreed Baseline Value</span>
-            {inputDraft.finalValue && (
+            {(corridor ? corridor.scope && corridor.detail.trim() : inputDraft.finalValue) && (
               <span className="font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-0.5 text-[9px]">
                 <Check className="size-2.5" /> Value entered
               </span>
@@ -184,8 +199,8 @@ export function SmartParameterField({
             className="w-full rounded border border-input bg-background p-2 text-xs font-semibold text-foreground focus:ring-1 focus:ring-primary"
             placeholder="Final technical baseline agreed by responsible department"
             disabled={disabled}
-            value={inputDraft.finalValue}
-            onChange={(e) => onChange({ finalValue: e.target.value })}
+            value={corridor?.detail ?? inputDraft.finalValue}
+            onChange={(e) => onChange({ finalValue: corridor?.scope ? `${corridor.scope} | ${e.target.value}` : e.target.value })}
           />
         </label>
       </div>

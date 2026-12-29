@@ -25,20 +25,23 @@ export function linkedVerificationCases(prs:Report|undefined,dvp:Report|undefine
       if(!id||!remaining.has(id)||remaining.get(id)!==value)return;
       remaining.delete(id);
     }
-    if(remaining.size)return;
+    if(!targets.size||remaining.size)return;
   }
   for(const section of dvp.sections){
     if(section.title==="Proposed checks / no results"){
       for(const [id,description] of section.rows){
         if(!id||!targets.has(id)||!description) return;
         const parts=description.split(" Target: ");
-        const [target,evidence]=parts[1]?.split(" | Retain: ")??[];
+        const [target,evidence,extra]=parts[1]?.split(" | Retain: ")??[];
+        if(extra!==undefined)return;
         if(!parts[0]?.trim()||parts.length!==2||target!==targets.get(id)||!evidence?.trim())return;
         matches.set(id,[...matches.get(id)??[],[id,`Method: ${parts[0]}\nTarget: ${target}\nEvidence: ${evidence}\nStatus: Proposed only`,`Rev ${a.revision} · v${a.version} · ${id}`]]);
       }
       continue;
     }
     if(!section.title.startsWith("Requirement-to-test planning matrix"))continue;
+    // A legacy ID-only matrix cannot establish coverage of locked target values.
+    if(targets.size)continue;
     for(const row of section.rows){
       const match=/^(?:[A-Z0-9]+(?:-[A-Z0-9]+)+\s+\u00b7\s+)?(INT-\d{4}|AIS140-[A-Z0-9-]+)(?=\s+\u00b7|$)/.exec(row[0]??"");
       if(!match?.[1])continue;
@@ -47,4 +50,15 @@ export function linkedVerificationCases(prs:Report|undefined,dvp:Report|undefine
     }
   }
   return matches;
+}
+
+export function verificationSummary(prs:Report|undefined,cases:Map<string,string[][]>){
+  const ledger=prs?.sections.find(s=>s.title==="Locked targets / AI off");
+  if(!ledger)return cases.size
+    ? `${cases.size} IDs linked · compare targets before review`
+    : "No matching DVP checks";
+  const ids=ledger.rows.map(row=>row[0]!.split(" - ")[0]!);
+  const missing=ids.filter(id=>!cases.get(id)?.length);
+  return `${ids.length-missing.length}/${ids.length} locked targets with proposed checks · no test results`+
+    (missing.length?` · Missing checks for ${missing.join(", ")}`:"");
 }

@@ -145,9 +145,7 @@ export type RoleAwareSidebarProps = {
   onOpenSmartSor?: (() => void) | undefined;
   onOpenCustomerRegister?: (() => void) | undefined;
   onOpenAi4tLifecycle?: (() => void) | undefined;
-  onOpenProjectAnalysis?: ((section?: "analysis" | "inputs" | "scenarios") => void) | undefined;
-  analysisSection?: "analysis" | "inputs" | "scenarios" | undefined;
-  showAnalysisScenarios?: boolean | undefined;
+  onOpenProjectAnalysis?: ((section?: "analysis" | "inputs") => void) | undefined;
   onOpenDrive?: (() => void) | undefined;
   onOpenDraftHub?: (() => void) | undefined;
   onOpenDirectory?: (() => void) | undefined;
@@ -216,8 +214,6 @@ export function RoleAwareSidebar({
   onOpenCustomerRegister,
   onOpenAi4tLifecycle,
   onOpenProjectAnalysis,
-  analysisSection,
-  showAnalysisScenarios,
   onOpenDrive,
   onOpenDraftHub,
   onOpenDirectory,
@@ -455,9 +451,7 @@ export function RoleAwareSidebar({
             isActive: activeArea === "rnd" && ["index","project"].includes(view),
             onClick: () => handleItemClick(() => onNavigate("rnd", "index")),
           },
-          {id:"adm-analysis",label:"Project Analysis",shortLabel:"Project Analysis",icon:Layers,isActive:view === "analysis" && (analysisSection ?? "analysis") === "analysis",onClick:()=>handleItemClick(()=>onOpenProjectAnalysis?.("analysis"))},
-          {id:"adm-requirements",label:"Requirements & Feasibility",shortLabel:"Requirements & Feasibility",icon:Layers,isActive:view === "analysis" && (analysisSection ?? "analysis") === "inputs",onClick:()=>handleItemClick(()=>onOpenProjectAnalysis?.("inputs"))},
-          ...(showAnalysisScenarios ? [{id:"adm-scenarios",label:"Lifecycle Scenarios",shortLabel:"Lifecycle Scenarios",icon:Layers,isActive:view === "analysis" && (analysisSection ?? "analysis") === "scenarios",onClick:()=>handleItemClick(()=>onOpenProjectAnalysis?.("scenarios"))}] : []),
+          {id:"adm-analysis",label:"Project Analysis",shortLabel:"Analysis",icon:Layers,isActive:view === "analysis",onClick:()=>handleItemClick(()=>onOpenProjectAnalysis?.("analysis"))},
           {
             id: "adm-lifecycle",
             label: "Knowledge Base",
@@ -818,8 +812,6 @@ export function RoleAwareSidebar({
     onOpenHistory,
     onOpenCustomerRegister,
     onOpenProjectAnalysis,
-    analysisSection,
-    showAnalysisScenarios,
     onOpenAi4tLifecycle,
     onSelectPurchasingSubView,
     onOpenAssetCatalog,
@@ -1233,13 +1225,11 @@ export function RoleAwareSidebar({
         id: "dept_projects",
         title: "Projects & Records",
         icon: Briefcase,
-        items: [{id:"dept-analysis",label:"Project Analysis",shortLabel:"Project Analysis",icon:Layers,isActive:view === "analysis" && (analysisSection ?? "analysis") === "analysis",onClick:()=>handleItemClick(()=>onOpenProjectAnalysis?.("analysis"))},
-          {id:"dept-requirements",label:"Requirements & Feasibility",shortLabel:"Requirements & Feasibility",icon:Layers,isActive:view === "analysis" && (analysisSection ?? "analysis") === "inputs",onClick:()=>handleItemClick(()=>onOpenProjectAnalysis?.("inputs"))},
-          ...(showAnalysisScenarios ? [{id:"dept-scenarios",label:"Lifecycle Scenarios",shortLabel:"Lifecycle Scenarios",icon:Layers,isActive:view === "analysis" && (analysisSection ?? "analysis") === "scenarios",onClick:()=>handleItemClick(()=>onOpenProjectAnalysis?.("scenarios"))}] : []),
+        items: [{id:"dept-analysis",label:"Project Analysis",shortLabel:"Analysis",icon:Layers,isActive:view === "analysis",onClick:()=>handleItemClick(()=>onOpenProjectAnalysis?.("analysis"))},
           {
             id: "dept-projects",
-            label: "Department Project Workspace",
-            shortLabel: "Projects",
+            label: "Department Work",
+            shortLabel: "Dept Work",
             icon: Briefcase,
             isActive: view === "project",
             onClick: () => handleItemClick(() => onNavigate(deptId as AreaId, "project")),
@@ -1366,8 +1356,6 @@ export function RoleAwareSidebar({
   onOpenCommunication,
     onOpenAlerts,
     onOpenProjectAnalysis,
-    analysisSection,
-    showAnalysisScenarios,
     onOpenAi4tLifecycle,
     onOpenDrive,
     onOpenDraftHub,

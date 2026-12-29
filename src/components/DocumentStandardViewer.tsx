@@ -1,5 +1,7 @@
 import {variantApplicabilityRows} from "@/lib/variant-applicability";
 import { lockedInputLabel } from '@/lib/locked-input-counts';
+import { prsTraceMatrix } from "@/lib/prs-trace-matrix";
+import {EvidenceActions} from "./EvidenceActions";
 import { documentPaperProfile } from "@/lib/document-paper-profile";
 import { parseDocumentLogo } from "@/lib/document-logo";
 import React, { useId, useState } from "react";
@@ -26,6 +28,9 @@ import { hardwareDraftParameterLabel, isHardwareRequirementDraft } from "@/lib/h
 import { documentOpenItemLabel, hardwareDraftSummary, hardwareReviewItem } from "@/lib/hardware-draft-summary";
 import { buildBringUpTestMatrix } from "@/lib/bring-up-test-matrix";
 import { dispatchRestorationColumns, dispatchRestorationSection, unitMeasurementColumns, unitMeasurementSection } from "@/lib/hardware-retest-evidence";
+import { architectureReferenceTable } from "@/lib/system-architecture-draft";
+import { DvpCaseList } from "./DvpCaseList";
+import { documentSectionTitle, numberedSectionTitle, isNarrative } from "@/lib/document-section-heading";
 
 function VaultSourceReference({ text }: { text: string }) {
   const links = new Set<string>();
@@ -86,7 +91,7 @@ export type PrintableDocumentProps = {
   date?: string;
   classification?: string;
   status?: string;
-  preparedBy?: { name: string; role: string; date: string; status: "Completed" | "Pending" };
+  preparedBy?: { name: string; role: string; date: string; status: "Completed" | "Pending" | "Rejected" };
   reviewedBy?: { name: string; role: string; date: string; status: "Completed" | "Pending" | "Rejected" };
   approvedBy?: { name: string; role: string; date: string; status: "Completed" | "Pending" | "Rejected" };
 };
@@ -103,6 +108,9 @@ export type TemplateSettingsProps = {
 };
 
 export function DocumentStandardViewer({
+  verification,
+  draftSwitcher,
+  reviewPanel,
   document,
   draft,
   source,
@@ -112,6 +120,9 @@ export function DocumentStandardViewer({
   settingsSourceNotice,
 }: {
   document: PrintableDocumentProps;
+  verification?: {control:React.ReactNode;cases:Map<string,string[][]>|undefined}|undefined;
+  draftSwitcher?: React.ReactNode;
+  reviewPanel?: React.ReactNode;
   draft: ReturnType<typeof buildDocumentDraft> & { snapshot: Pick<PersistedDocumentDraftSnapshot, "requirementBaseline"> };
   source?: DraftSource | undefined;
   settings: TemplateSettingsProps;
@@ -123,8 +134,15 @@ export function DocumentStandardViewer({
   const [expanded, setExpanded] = useState(false);
   const [wordExportError, setWordExportError] = useState(false);
   const sectionId = useId();
+  const techCenterLabel = settings.techCenter?.trim() || "Not configured";
+  const plantLocationLabel = settings.plantLocation?.trim() || "Not configured";
   const isArchitectureReport = draft.type === "ARCH";
+  const isAIS140Datasheet = draft.type === "DATASHEET";
+  const isRegister = draft.type === "PROJECT-AUDIT" || draft.type === "PROJECT-DEPENDENCIES";
+  const isRequirementOrVerificationPlan = draft.type === "TECH-PRS" || draft.type === "EHW-PRS" || draft.type === "PRS" || draft.type === "DVP-PLAN";
+  const isHardwareFeasibility = draft.type === "HW-FEAS";
   const isEolSop = draft.type === "EOL-SOP";
+  const isAIS140InstallationGuide = draft.type === "AIS140-INSTALL-GUIDE";
   const isUnitEvidence = draft.type === "UNIT-EVIDENCE";
   const previewColumns: Readonly<Record<string, readonly string[]>> | undefined = draft.type === "HSI" ? hsiPreviewColumns
     : draft.type === "BRINGUP-MATRIX" ? bringUpPreviewColumns
@@ -167,7 +185,7 @@ export function DocumentStandardViewer({
   const hardware = isHardwareRequirementDraft(draft.type ?? "");
   const summary = hardwareDraftSummary(draft.type, draft.sections, Boolean(baseline));
   const lockedParametersMapped = lockedInputLabel(draft.sections, Boolean(baseline));
-  const fieldLabel = (field = "") => hardware ? hardwareDraftParameterLabel(field) : field;
+  const fieldLabel = (field = "") => hardware || /^INT-\d{4} · /.test(field) ? hardwareDraftParameterLabel(field) : hardwareReviewItem(draft.type, field);
   const signers = [["Prepared By",document.preparedBy],["Reviewed By",document.reviewedBy],["Controlled By",document.approvedBy]] as const;
   const historicalDecisions = signers.filter(([,person]) => person && person.status !== "Pending");
   const baselineLabel = baseline ? `Frozen / Approved · Rev ${baseline.revision} · version ${baseline.version} · Sheet ${baseline.sheetId}` : undefined;
@@ -193,9 +211,9 @@ export function DocumentStandardViewer({
       ...(summary ? ["", `### ${summary.title}`, ...summary.lines, ""] : []),
       ...draft.sections.map((sec, idx) =>
         [
-          `### ${idx + 1}.0 ${sec.title}`,
-          "| Field | Available Information | Source Reference |",
-          "| :--- | :--- | :--- |",
+          `### ${numberedSectionTitle(sec.title, idx, draft.sections[0]?.title)}`,
+          ...(sec.paragraphs ?? []),
+          ...(sec.rows.length ? ["| Field | Available Information | Source Reference |", "| :--- | :--- | :--- |"] : []),
           ...sec.rows.map((row) => `| ${cell(fieldLabel(row[0]))} | ${cell(row[1])} | ${cell(row[2])} |`),
           "",
         ].join("\n")
@@ -240,21 +258,41 @@ export function DocumentStandardViewer({
         className={`surface-card w-full overflow-auto bg-popover ${expanded ? "h-dvh" : "max-h-[94vh] max-w-5xl rounded-xl border border-border shadow-2xl"}`}
       >
         {/* Modal Toolbar (hidden in print) */}
-        <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-border bg-popover/95 px-5 py-3 backdrop-blur no-print">
-          <div className="flex items-center gap-2 min-w-0">
+        <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-1.5 border-b border-border bg-popover/95 px-3 py-2 backdrop-blur no-print">
+          <div className="flex w-full items-center gap-2 min-w-0">
             <span className="grid size-7 place-items-center rounded bg-primary/10 text-primary font-bold text-xs">
               DOC
             </span>
             <div className="min-w-0">
-              <h2 className="text-sm font-bold text-foreground truncate">{document.title}</h2>
+              <h2 className="text-sm font-bold text-foreground truncate" title={document.title}>{document.title}</h2>
               {settingsSourceNotice && <p className="text-[10px] text-muted-foreground">{settingsSourceNotice}</p>}
               <p className="text-[10px] font-mono text-muted-foreground truncate">
                 {document.documentId} · {revisionLabel}
               </p>
             </div>
+            <div className="ml-auto flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              aria-label={expanded ? "Restore compact preview" : "Expand preview to full screen"}
+              title={expanded ? "Restore compact preview" : "Expand preview to full screen"}
+              onClick={() => setExpanded(!expanded)}
+              className="grid size-7 place-items-center rounded border border-border bg-card text-muted-foreground transition hover:bg-secondary hover:text-foreground"
+            >
+              {expanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+            </button>
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={onClose}
+              className="grid size-7 place-items-center rounded border border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground transition ml-1"
+            >
+              <X className="size-4" />
+            </button>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {draftSwitcher}
             <button
               type="button"
               onClick={copyMarkdown}
@@ -300,29 +338,13 @@ export function DocumentStandardViewer({
               title="Print document or save as PDF"
             >
               <Printer className="size-3.5" />
-              <span>🖨️ Print / Save PDF</span>
+              <span>Print / Save PDF</span>
             </button>
 
-            <button
-              type="button"
-              aria-label={expanded ? "Restore compact preview" : "Expand preview to full screen"}
-              title={expanded ? "Restore compact preview" : "Expand preview to full screen"}
-              onClick={() => setExpanded(!expanded)}
-              className="grid size-7 place-items-center rounded border border-border bg-card text-muted-foreground transition hover:bg-secondary hover:text-foreground"
-            >
-              {expanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
-            </button>
-            <button
-              type="button"
-              aria-label="Close"
-              onClick={onClose}
-              className="grid size-7 place-items-center rounded border border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground transition ml-1"
-            >
-              <X className="size-4" />
-            </button>
           </div>
         </header>
 
+        {reviewPanel}
         {/* Printable A4 Document Content */}
         <div className="p-4 sm:p-8 bg-muted/20">
           <article
@@ -402,11 +424,11 @@ export function DocumentStandardViewer({
             <section className="border-x-2 border-b-2 border-foreground/40 bg-panel px-4 py-2 text-[10px] flex flex-wrap justify-between gap-2 border-t-0">
               <p>
                 <span className="font-mono text-muted-foreground uppercase text-[9px]">Tech Center:</span>{" "}
-                <span className="font-semibold text-foreground">{settings.techCenter}</span>
+                <span className="font-semibold text-foreground">{techCenterLabel}</span>
               </p>
               <p>
                 <span className="font-mono text-muted-foreground uppercase text-[9px]">Manufacturing Plant:</span>{" "}
-                <span className="font-semibold text-foreground">{settings.plantLocation}</span>
+                <span className="font-semibold text-foreground">{plantLocationLabel}</span>
               </p>
             </section>
 
@@ -419,10 +441,10 @@ export function DocumentStandardViewer({
                 </p>
                 <p className="text-muted-foreground text-[11px] mt-0.5 leading-normal">
                   Template Type: <strong>{draft.type ?? "Generic / Fallback"}</strong> (v{draft.templateVersion}) ·{" "}
-                  {baselineLabel ? <><strong>{lockedParametersMapped}</strong> · {draft.missingFields.length} document evidence/details to complete</> : draft.type === "ARCH" ? <>Open engineering/document inputs: <strong>{draft.missingFields.length}</strong></> : <>Document fields sourced: <strong>{draft.completionPercentage}%</strong> ({draft.missingFields.length} document details to complete)</>}.
-                  Values below are compiled with strict provenance. Missing parameters strictly render as TBD.
+                  {baselineLabel ? <><strong>{lockedParametersMapped}</strong> · {draft.missingFields.length} document details/evidence to complete (not requirement reviews)</> : draft.type === "PROJECT-AUDIT" || draft.type === "PROJECT-DEPENDENCIES" ? <>{draft.sections.length} sections · <strong>{draft.missingFields.length} review item{draft.missingFields.length===1?"":"s"}</strong></> : draft.type === "ARCH" ? <>Open engineering/document inputs: <strong>{draft.missingFields.length}</strong></> : <>Document fields sourced: <strong>{draft.completionPercentage}%</strong> ({draft.missingFields.length} document details to complete)</>}.
+                  Values below are compiled with strict provenance. Unprovided fields stay explicit; the generator never infers values.
                 </p>
-                {baselineLabel && <p className="mt-1 text-muted-foreground text-[11px]">Requirements baseline: <strong className="text-foreground">{baselineLabel}</strong>. Open items below are document inputs and evidence; requirements approval is not pending.</p>}
+                {baselineLabel && <p className="mt-1 text-muted-foreground text-[11px]">Requirements baseline: <strong className="text-foreground">{baselineLabel}</strong>. Open items below are document inputs and evidence; the approved baseline remains unchanged.</p>}
               </div>
             </section>
 
@@ -436,9 +458,7 @@ export function DocumentStandardViewer({
               <section aria-label="Open document inputs and evidence" className="mt-5 rounded-lg border border-warning/40 p-3 text-xs">
                 <h3 className="font-semibold text-foreground">Open document inputs &amp; evidence</h3>
                 {baselineLabel && <p className="mt-1 text-muted-foreground">Requirements are approved and frozen. These are document details, technical inputs, and review evidence; none reopens or blocks the requirements baseline.</p>}
-                <ul className="mt-2 list-disc space-y-1 pl-4 text-muted-foreground">
-                  {draft.missingFields.map((field, index) => <li key={`${index}-${field}`} className="break-words">{hardwareReviewItem(draft.type, field)}</li>)}
-                </ul>
+                <EvidenceActions key={document.documentId} fields={draft.missingFields.map(field=>hardwareReviewItem(draft.type,field))}/>
               </section>
             )}
 
@@ -502,8 +522,18 @@ export function DocumentStandardViewer({
               {previewSections.length > 2 && (
                 <nav aria-label="Document sections" className="no-print flex flex-wrap gap-1.5 rounded-lg border p-2">
                   {previewSections.map((section, index) => (
-                    <a key={section.title} href={`#${sectionId}-section-${index}`} className="rounded border px-2 py-1 text-xs hover:bg-muted focus-visible:outline focus-visible:outline-primary">
-                      {section.title}
+                    <a key={section.title} href={`#${sectionId}-section-${index}`}
+                      onClick={event => {
+                        const viewer = event.currentTarget.closest<HTMLElement>('[role="dialog"]');
+                        const target = window.document.getElementById(`${sectionId}-section-${index}`);
+                        if (!viewer || !target) return;
+                        event.preventDefault();
+                        const toolbar = viewer.querySelector("header")?.getBoundingClientRect().bottom ?? viewer.getBoundingClientRect().top;
+                        viewer.scrollBy({top: target.getBoundingClientRect().top - toolbar - 16});
+                        target.focus({preventScroll:true});
+                      }}
+                      className="rounded border px-2 py-1 text-xs hover:bg-muted focus-visible:outline focus-visible:outline-primary">
+                    {section.outline?.length ? "AIS140 Rev A outline" : section.title}
                     </a>
                   ))}
                 </nav>
@@ -515,22 +545,85 @@ export function DocumentStandardViewer({
                   : previewColumns?.[section.title];
                 const structured = columns ? section.rows.filter(row => row.length === columns.length + 3) : [];
                 const testMatrix = section.title === "Test Parameters" && bringUpTestMatrix?.rows.length ? bringUpTestMatrix : undefined;
-                const summaryRows = section.rows.filter(row =>
+                const architectureOutline = isArchitectureReport && section.title === "AIS140 Rev A structure and project evidence" ? section.outline ?? [] : [];
+                const hasArchitectureOutline = architectureOutline.length > 0;
+                const SectionHeading = isAIS140Datasheet ? section.headingLevel === 1 ? "h2" : section.headingLevel === 3 ? "h5" : "h3" : "h3";
+                const pinReference=draft.type==="PINOUT-REFERENCE";
+                const changes=pinReference && section.title.startsWith("Changed rows");
+                const pins = section.title.endsWith("· pin map");
+                const componentLines = /tentative component lines/i.test(section.title);
+                const actionTable = (draft.type==="CLAIMS-REVIEW" && section.title==="Publication checks") || (draft.type === "ECN-REVIEW" && ["Reference changes and verification","Change review gates"].includes(section.title)) || (draft.type === "LESSONS-REVIEW" && section.title === "Lessons learned review") || (draft.type === "FW-HANDOFF" && section.title === "Firmware and jig handoff") || (draft.type === "PCB-REVIEW" && section.title === "Actions before design selection");
+                const handoffTable = draft.type === "PROJECT-DEPENDENCIES" && section.title === "Required deliverable handoffs";
+                const isDvpMatrix = draft.type === "DVP-PLAN" && section.title.startsWith("Requirement-to-test planning matrix");
+                const trace = prsTraceMatrix(draft.type,section,draft.sections);
+                const summaryRows = trace || hasArchitectureOutline || isDvpMatrix ? [] : section.rows.filter(row =>
                   !structured.includes(row) && section.title !== "System context flow" && (!testMatrix || !/^INT-\d{4} · /.test(row[0] ?? "")));
+                if(draft.type==="SPEC-DECK")return <section key={section.title} tabIndex={-1} id={sectionId+"-section-"+idx} className="scroll-mt-4 break-inside-avoid rounded-xl border border-border bg-card overflow-hidden text-foreground" style={{fontFamily:"Arial, sans-serif"}}>
+  <div className="flex items-center justify-between px-5 py-3 bg-slate-900 text-white text-xs font-semibold tracking-widest"><span>AIS140 · INTERNAL DRAFT</span><span>{idx+1} / {previewSections.length}</span></div>
+  <div className="p-5 space-y-4"><h3 className="font-bold text-xl">{section.title}</h3>
+    {section.rows.map(([label,description,source],i)=>{
+      const pending=label==="Evidence needed"||label==="Withheld";
+      return <div key={i} className={"border-l-4 pl-4 space-y-1 "+(pending?"border-amber-500":"border-teal-500")}>
+        <div className="text-xs font-bold uppercase tracking-wide">{label}</div>
+        <p className="text-sm leading-relaxed whitespace-pre-line">{description}</p>
+        <div className="text-xs text-muted-foreground break-words [overflow-wrap:anywhere]">{!pending && source && source.length>150 ? <><details className="print:hidden"><summary className="cursor-pointer py-1 font-semibold text-foreground">View sources · {source.split(" · ")[0]}</summary><VaultSourceReference text={source}/></details><span className="hidden print:block">{source}</span></> : <>{pending?"Owner / follow-up · ":"Source · "}{source}</>}</div>
+      </div>;
+    })}
+  </div>
+</section>;
                 const systemContextRows = isArchitectureReport && section.title === "System context flow" ? section.rows : [];
                 return (
-                <section key={section.title} id={`${sectionId}-section-${idx}`} className="scroll-mt-4 space-y-2">
-                  <div className="flex items-center justify-between border-b border-foreground/30 pb-1">
-                    <h3 className="text-xs font-bold text-foreground uppercase tracking-wide">
-                      {idx + 1}.0 {section.title}
-                    </h3>
-                    <span className="text-[10px] font-mono text-muted-foreground">
-                      {section.rows.length} {isArchitectureReport || isEolSop ? "entries" : "parameters"}
-                    </span>
-                  </div>
+                <section key={section.title} tabIndex={-1} id={`${sectionId}-section-${idx}`} className="scroll-mt-4 space-y-2">
+                  {!hasArchitectureOutline && <div className="flex items-center justify-between border-b border-foreground/30 pb-1">
+                    <SectionHeading className={`${isAIS140Datasheet && section.headingLevel === 1 ? "text-base" : isAIS140Datasheet && section.headingLevel === 3 ? "text-[11px]" : "text-xs"} font-bold text-foreground ${isAIS140Datasheet && section.headingLevel === 1 ? "" : "uppercase tracking-wide"}`}>
+                      {isAIS140Datasheet || isEolSop ? documentSectionTitle(section.title, idx) : numberedSectionTitle(section.title, idx, previewSections[0]?.title)}
+                    </SectionHeading>
+                    {!isAIS140Datasheet && !isNarrative(section.title) && <span className="text-[10px] font-mono text-muted-foreground">
+                      {section.rows.length + (section.tables?.reduce((total, table) => total + table.rows.length, 0) ?? 0)} {componentLines ? "component lines" : pins ? "positions" : changes ? "differences" : pinReference || isArchitectureReport || isEolSop || isAIS140InstallationGuide || isRequirementOrVerificationPlan || isRegister || actionTable ? "entries" : "parameters"}
+                    </span>}
+                  </div>}
+
+                  {section.paragraphs?.map((text, paragraphIndex) => <p key={`${section.title}-p-${paragraphIndex}`} className="whitespace-pre-line text-xs leading-relaxed text-foreground"><VaultSourceReference text={text} /></p>)}
+
+                  {section.tables?.map((table, tableIndex) => <div key={`${section.title}-table-${tableIndex}`} className="space-y-1.5">
+                    {table.title && <h5 className={`${table.level === 2 ? "text-sm font-semibold" : "text-xs font-semibold"} text-foreground`}>{table.title}</h5>}
+                    <div className="overflow-x-auto rounded-lg border" role="region" aria-label={table.title || section.title} tabIndex={0}>
+                      <table className="w-full min-w-[680px] text-left text-xs">
+                        <thead className="bg-panel text-muted-foreground"><tr>{table.columns.map(column => <th key={column} scope="col" className="px-2.5 py-2">{column}</th>)}</tr></thead>
+                        <tbody>{table.rows.map((row, rowIndex) => <tr key={rowIndex} className="border-t align-top">{row.map((value, colIndex) => <td key={colIndex} className="px-2.5 py-2"><VaultSourceReference text={value || "Not recorded"} /></td>)}</tr>)}</tbody>
+                      </table>
+                    </div>
+                    {table.source && <p className="text-[10px] leading-relaxed text-muted-foreground"><strong>Reference:</strong> <VaultSourceReference text={table.source} /></p>}
+                  </div>)}
+
+                  {hasArchitectureOutline && <div className="space-y-4">
+                    {architectureOutline.map((entry, outlineIndex) => {
+                      const sourceRow = entry.rowIndex === undefined ? undefined : section.rows[entry.rowIndex];
+                      const nativeTable = sourceRow && entry.rowIndex !== undefined ? architectureReferenceTable(entry.rowIndex, sourceRow) : undefined;
+                      const headingClass = entry.level === 1
+                        ? "border-b border-foreground/30 pb-1 text-base font-bold text-foreground"
+                        : entry.level === 2 ? "pt-2 text-sm font-semibold text-foreground" : "pt-1 text-xs font-semibold text-foreground";
+                      return <section key={`${entry.title}-${outlineIndex}`} id={`${sectionId}-outline-${outlineIndex}`} className="scroll-mt-40 space-y-2">
+                        <h4 className={headingClass}>{entry.title}</h4>
+                        {entry.title === "Table of Contents" ? <ol className="grid gap-x-5 gap-y-1 sm:grid-cols-2">
+                          {architectureOutline.map((item, itemIndex) => item.title === "Table of Contents" ? null : <li key={itemIndex} style={{ marginLeft: `${(item.level - 1) * 12}px` }} className="text-xs text-muted-foreground">
+                            <a className="hover:text-primary hover:underline" href={`#${sectionId}-outline-${itemIndex}`}>{item.title}</a>
+                          </li>)}
+                        </ol> : nativeTable ? <>
+                          <div className="overflow-x-auto rounded-lg border" role="region" aria-label={entry.title} tabIndex={0}>
+                            <table className="w-full min-w-[560px] text-left text-xs">
+                              <thead className="bg-panel text-muted-foreground"><tr>{nativeTable.columns.map((column,columnIndex) => <th key={columnIndex} scope="col" className="px-2.5 py-2">{column}</th>)}</tr></thead>
+                              <tbody>{nativeTable.rows.map((row, rowIndex) => <tr key={rowIndex} className="border-t align-top">{row.map((value, colIndex) => <td key={colIndex} className="px-2.5 py-2">{value || "Not recorded"}</td>)}</tr>)}</tbody>
+                            </table>
+                          </div>
+                          <p className="text-[10px] leading-relaxed text-muted-foreground"><strong>Source / evidence:</strong> <VaultSourceReference text={nativeTable.source} /></p>
+                        </> : <p className="text-xs text-muted-foreground">No project-specific design evidence is linked for this section.</p>}
+                      </section>;
+                    })}
+                  </div>}
 
                   {systemContextRows.length > 0 && (() => {
-                    const [inputs, tcu, authority, fleetApp] = systemContextRows;
+                    const [inputs, hardware, firmware, authority, fleetApp] = systemContextRows;
                     const node = (row: string[] | undefined, tone: string) => row && (
                       <div className={`min-w-0 flex-1 rounded-lg border p-3 ${tone}`}>
                         <p className="text-[10px] font-mono font-bold uppercase tracking-wide">{row[0]}</p>
@@ -539,11 +632,13 @@ export function DocumentStandardViewer({
                       </div>
                     );
                     return (
-                      <div className="space-y-2 rounded-lg border bg-muted/20 p-3" role="img" aria-label="System context: vehicle and sensors flow into the TCU; the TCU connects only to a simulated TEST server adapter; Fleet App is optional and disconnected until its interface is approved.">
+                      <div className="space-y-2 rounded-lg border bg-muted/20 p-3" role="img" aria-label="System context: vehicle and sensors flow through separate TCU hardware and firmware blocks to a simulated TEST server adapter; Fleet App is optional and disconnected until its interface is approved.">
                         <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
                           {node(inputs, "border-sky-500/30 bg-sky-500/5")}
                           <span aria-hidden="true" className="self-center text-lg font-bold text-muted-foreground sm:px-1"><span className="sm:hidden">↓</span><span className="hidden sm:inline">→</span></span>
-                          {node(tcu, "border-primary/40 bg-primary/5")}
+                          {node(hardware, "border-primary/40 bg-primary/5")}
+                          <span aria-hidden="true" className="self-center text-lg font-bold text-muted-foreground sm:px-1"><span className="sm:hidden">↓</span><span className="hidden sm:inline">→</span></span>
+                          {node(firmware, "border-indigo-500/40 bg-indigo-500/5")}
                           <span aria-hidden="true" className="self-center text-lg font-bold text-muted-foreground sm:px-1"><span className="sm:hidden">↓</span><span className="hidden sm:inline">→</span></span>
                           {node(authority, "border-amber-500/40 bg-amber-500/5")}
                         </div>
@@ -586,27 +681,60 @@ export function DocumentStandardViewer({
                       </table>
                     </div>
                   )}
+                  {trace && verification?.control}
+                  {trace && <div className="overflow-auto rounded-lg border" role="region" aria-label="PRS traceability matrix" tabIndex={0}>
+                    <table className="w-full min-w-[660px] table-fixed text-left text-xs print:min-w-0">
+                      <colgroup>{["14%","44%","13%","8%","21%"].map(width=><col key={width} style={{width}}/>)}</colgroup>
+                      <thead className="bg-muted"><tr>{trace.columns.map(label=><th className="p-2" scope="col" key={label}>{label}</th>)}</tr></thead>
+                      <tbody>{trace.rows.map((cells,i)=>{
+                        const cases=verification?.cases?.get(cells[0]!);
+                        return <React.Fragment key={i}><tr className="border-t align-top">
+                        {cells.map((cell,j)=><td key={j} className="whitespace-pre-line break-words p-2 leading-relaxed">
+                          {j===4?<>{verification?.cases&&!cases&&<div className="text-amber-700 print:hidden">No matching DVP row</div>}<strong className={cases?"hidden print:block":""}>{cell.split("\n")[0]}</strong>
+                            <details className="mt-1 print:hidden">
+                              <summary className="cursor-pointer text-primary">Source</summary>
+                              <div className="mt-1 [overflow-wrap:anywhere]"><VaultSourceReference text={cell.slice(cell.indexOf("\n")+1)}/></div>
+                            </details>
+                            <span className="hidden print:block [overflow-wrap:anywhere]">{cell.slice(cell.indexOf("\n")+1)}</span>
+                          </>:j===1?<><strong>{cell.split("\n")[0]}</strong><div>{cell.slice(cell.indexOf("\n")+1)}</div></>:cell}
+                        </td>)}
+                      </tr>
+                      {cases && <tr className="print:hidden"><td colSpan={5}>
+                        <details className="border-t border-dashed bg-muted/30 px-2 py-1.5">
+                          <summary className="cursor-pointer font-medium text-primary">{cells[0]} · DVP entries ({cases.length})</summary>
+                          <div className="py-2"><DvpCaseList rows={cases} renderSource={text=><VaultSourceReference text={text}/>}/></div>
+                        </details>
+                      </td></tr>}
+                      </React.Fragment>})}</tbody>
+                    </table>
+                  </div>}
+                  {isDvpMatrix && <DvpCaseList rows={section.rows} renderSource={text=><VaultSourceReference text={text} />} />}
                   {summaryRows.length > 0 && <div className="overflow-x-auto border border-border rounded-lg">
-                    <table className="w-full min-w-[580px] text-left text-xs">
+                    <table className={isHardwareFeasibility ? "w-full min-w-[640px] table-fixed text-left text-xs [overflow-wrap:anywhere]" : "w-full min-w-[440px] table-fixed text-left text-xs [overflow-wrap:anywhere]"}>
                       <thead className="bg-panel font-mono text-[10px] uppercase text-muted-foreground">
                         <tr>
-                          <th className="p-2.5 w-[35%] font-semibold">{isArchitectureReport ? "Architecture item" : isUnitEvidence ? "Evidence or decision" : "Specification Parameter"}</th>
-                          <th className="p-2.5 w-[40%] font-semibold">{isArchitectureReport ? "Recorded design basis or open decision" : isUnitEvidence ? "Recorded result or disposition" : "Recorded / Verified Information"}</th>
-                          <th className="p-2.5 w-[25%] font-semibold">{isArchitectureReport ? "Source or evidence needed" : "Provenance Reference"}</th>
+                          <th className={`p-2.5 font-semibold ${isHardwareFeasibility ? "w-[24%]" : "w-[25%]"}`}>{changes ? "Pin / source row" : pins ? "A → B" : componentLines ? "MPN / part" : actionTable ? "Owner" : handoffTable ? "Deliverable" : isRegister ? "Record" : isArchitectureReport ? "Architecture item" : isUnitEvidence ? "Evidence or decision" : isHardwareFeasibility ? "Feasibility input" : isAIS140InstallationGuide ? "Manual section / topic" : "Specification Parameter"}</th>
+                          <th className={`p-2.5 font-semibold ${isHardwareFeasibility ? "w-[36%]" : "w-[40%]"}`}>{changes ? "First 50 units" : pins ? "Function / wire / I/O" : componentLines ? "Quantity / designators" : pinReference ? "Reference information" : actionTable ? "Review action" : handoffTable ? "Required inputs" : isRegister ? "Recorded information" : isArchitectureReport ? "Recorded design basis or open decision" : isUnitEvidence ? "Recorded result or disposition" : isAIS140InstallationGuide ? "Project-specific content / hold point" : "Recorded / Verified Information"}</th>
+                          <th className={`p-2.5 font-semibold ${isHardwareFeasibility ? "w-[40%]" : "w-[35%]"}`}>{changes ? "New PCB" : pins ? "Source / label / notes" : componentLines ? "Source / checks" : actionTable ? "Evidence needed" : handoffTable ? "Team and handoff" : isRegister ? "Source or next action" : isArchitectureReport ? "Source or evidence needed" : isAIS140InstallationGuide ? "Source / disposition" : "Provenance Reference"}</th>
                         </tr>
                       </thead>
                       <tbody>
                         {summaryRows.map((row, rIdx) => {
                           const isTbd = Boolean(row[1]?.startsWith("TBD"));
+                          const citations = baseline && !row[2] ? [...new Set(
+                            row.slice(0, 2).join(" ").match(/\b(?:INT-\d{4}|AIS140-A3-TRAILER-ID)\b/g) ?? []
+                          )] : [];
+                          const sourceText = row[2] || (baseline && citations.length
+                            ? `Req Rev ${baseline.revision} · v${baseline.version} · ${citations.join(", ")}` : "");
                           return (
                             <tr
                               key={`${row[0] ?? ""}-${rIdx}`}
                               className="border-t border-border hover:bg-muted/10 transition-colors"
                             >
-                              <td className="p-2.5 font-medium text-foreground align-top font-mono text-[11px]">
+                              <td className={`p-2.5 font-medium text-foreground align-top font-mono text-[11px] ${isHardwareFeasibility ? "break-words [overflow-wrap:anywhere]" : ""}`}>
                                 {fieldLabel(row[0])}
                               </td>
-                              <td className="p-2.5 align-top">
+                              <td className={`p-2.5 align-top ${isHardwareFeasibility ? "break-words [overflow-wrap:anywhere]" : ""}`}>
                                 {isTbd || (isUnitEvidence && row[1]?.startsWith("BLOCKED")) ? (
                                   <span className="rounded bg-warning/10 px-1.5 py-0.5 text-[10px] font-mono font-bold text-warning border border-warning/20">
                                     {row[1] ?? ""}
@@ -615,8 +743,8 @@ export function DocumentStandardViewer({
                                   <span className="text-foreground font-semibold">{row[1] ?? ""}</span>
                                 )}
                               </td>
-                              <td className="p-2.5 align-top font-mono text-[10px] text-muted-foreground">
-                                <VaultSourceReference text={row[2] ?? ""} />
+                              <td className={`p-2.5 align-top font-mono text-[10px] text-muted-foreground ${isHardwareFeasibility ? "break-words [overflow-wrap:anywhere]" : ""}`}>
+                                <VaultSourceReference text={sourceText} />
                               </td>
                             </tr>
                           );
@@ -647,7 +775,7 @@ export function DocumentStandardViewer({
               </div>
 
               <div className="overflow-x-auto border border-border rounded-lg">
-                <table className="w-full min-w-[580px] text-left text-xs">
+                <table className="w-full min-w-[440px] table-fixed text-left text-xs [overflow-wrap:anywhere]">
                   <thead className="bg-panel font-mono text-[10px] uppercase text-muted-foreground">
                     <tr>
                       <th className="p-2.5 font-semibold">Authority Role</th>
@@ -736,7 +864,7 @@ export function DocumentStandardViewer({
                   onClick={handlePrint}
                   className="rounded bg-primary px-4 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 transition shadow"
                 >
-                  🖨️ Print / Save PDF
+                  Print / Save PDF
                 </button>
               </div>
             </footer>

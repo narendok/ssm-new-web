@@ -4,6 +4,54 @@ import { normalizeFrozenRequirementSourceNote } from "./hardware-requirement-tra
 export type AIS140PrsSection = { title: string; rows: string[][] };
 export type AIS140PrsDraft = { sections: AIS140PrsSection[]; missingFields: string[] };
 
+/** Normalize legacy saved PRS snapshots at read time. Older drafts copied the
+ * guided-wizard prompt into the parameter column; current drafts keep prompts
+ * in help and show only the parameter name in the specification matrix. */
+export function normalizeAIS140PrsSnapshotSections<T extends { title: string; rows: string[][] }>(sections: readonly T[]): T[] {
+  return sections.map(section => ({
+    ...section,
+    rows: section.rows.map(row => {
+      if (!row.length) return [...row];
+      const labelValue = row[0] ?? "";
+      const match = /^((?:INT-\d{4}|AIS140-[A-Z0-9-]+) · )(.+)$/i.exec(labelValue);
+      const masterPrefix = match?.[1] ?? "";
+      const rawLabel = match?.[2] ?? labelValue;
+      const parsed = requirementDisplayLabel(rawLabel);
+      const next = [...row];
+      const labelHasQuestion = parsed.isRequiredQuestion || /^(?:what\s+(?:is|are)\s+)/i.test(rawLabel.trim());
+      if (labelHasQuestion) next[0] = `${masterPrefix}${parsed.label}`;
+      if (next[1]) {
+        let value = next[1];
+        if (labelHasQuestion) {
+          const applicability = /^(Applicable\s*·\s*)(Yes|No|True|False)\b[.\s·-]*(.*)$/i.exec(value);
+          if (applicability) {
+            const affirmative = /^(?:Yes|True)$/i.test(applicability[2] ?? "");
+            const rest = (applicability[3] ?? "").replace(/^Agreed source note:\s*/i, "").replace(/^(?:Required|Not required) for [^.]+\.?\s*/i, "").trim();
+            value = `${applicability[1]}${parsed.label} is ${affirmative ? "required" : "not required"}.${rest ? ` ${rest}` : ""}`;
+          }
+        }
+        const embeddedQuestion = /^(?:What\s+(?:is|are)\s+.+?|Is\s+.+?\s+required)\s*[?？]\s*[:：]\s*/i.exec(value);
+        if (embeddedQuestion) {
+          const prompt = embeddedQuestion[0].replace(/\s*[?？]\s*[:：]\s*$/, "").trim();
+          const answer = value.slice(embeddedQuestion[0].length).trim();
+          const promptLabel = requirementDisplayLabel(prompt);
+          const requiredPrompt = /^is\s+(.+?)\s+required$/i.exec(prompt.replace(/[?？]+$/, "").trim());
+          const yes = /^(?:Applicable\s*·\s*)?(?:Yes|True)\b[.\s·-]*/i.exec(answer);
+          const no = /^(?:Applicable\s*·\s*)?(?:No|False)\b[.\s·-]*/i.exec(answer);
+          const cleanRemainder = (text: string) => text.replace(/^Agreed source note:\s*/i, "").replace(/^(?:Required|Not required) for [^.]+\.?\s*/i, "").trim();
+          if (requiredPrompt && yes) value = `${promptLabel.label} is required.${cleanRemainder(answer.slice(yes[0].length)) ? ` ${cleanRemainder(answer.slice(yes[0].length))}` : ""}`;
+          else if (requiredPrompt && no) value = `${promptLabel.label} is not required.${cleanRemainder(answer.slice(no[0].length)) ? ` ${cleanRemainder(answer.slice(no[0].length))}` : ""}`;
+          else value = `${promptLabel.label}: ${answer}`;
+        }
+        value = value.replace(/\bAgreed source note:\s*/gi, "Recorded context (not a baseline value): ");
+        next[1] = value;
+      }
+      if (!labelHasQuestion && next[0] === labelValue && next[1] === row[1]) return [...row];
+      return next;
+    }),
+  }));
+}
+
 const sectionTitles = [
   "1 Purpose and Scope",
   "2 Applicable Documents and Standards",
@@ -46,17 +94,38 @@ function requirementDisplayLabel(rawLabel: string) {
   return { label: label.replace(/^./, first => first.toUpperCase()), isRequiredQuestion: Boolean(isRequired) };
 }
 
-function requirementStatement(row: { label: string; value: string; note: string; status: string; isRequiredQuestion: boolean }) {
-  if (row.status !== "Applicable") return `${row.label}: ${row.status.toLowerCase()} — ${row.value}.`;
+function requirementStatement(row: { id: string; label: string; value: string; note: string; status: string; isRequiredQuestion: boolean }) {
+  const projectContext = "this project";
+  const requirementName = row.label.replace(/\s+requirement$/i, "").trim();
+  if (row.status !== "Applicable") return `${requirementName} is outside the approved scope for ${projectContext} because ${row.value}.`;
   const value = row.value.replace(/[.!?]+$/u, "");
   const note = row.note.replace(/[.!?]+$/u, "");
   const booleanAnswer = /^(?:yes|true)$/i.test(value) ? true : /^(?:no|false)$/i.test(value) ? false : undefined;
-  const main = row.isRequiredQuestion && booleanAnswer !== undefined
-    ? `${row.label} is ${booleanAnswer ? "required" : "not required"} for this synthetic tracker scope`
-    : `${row.label}: ${value}`;
-  return `${main}${note ? `. Agreed source note: ${note}` : ""}.`;
+  const proseValue = value.length > 120 || /[.!?].+\S/u.test(value);
+  const isApplicabilityRequirement = row.isRequiredQuestion || /\s+requirement$/i.test(row.label);
+  const main = isApplicabilityRequirement && booleanAnswer !== undefined
+    ? `${requirementName} is ${booleanAnswer ? "required" : "not required"} for ${projectContext}`
+    : row.id === "INT-0047"
+      ? `The approved nominal vehicle supply for ${projectContext} is ${value}`
+      : proseValue
+        ? `For ${projectContext}, the approved ${row.label.toLowerCase()} is recorded as: “${value}”`
+        : `The approved ${row.label.toLowerCase()} for ${projectContext} is ${value}`;
+  return `${main}${note ? `. Recorded context (not a baseline value): ${note}` : ""}.`;
 }
 
+function prsSectionForRequirement(id: string, label: string, hint: string): number {
+  const text = `${id} ${label} ${hint}`.toLowerCase();
+  if (/customer|project|product variant|application|vehicle profile|firmware (?:required|scope)|software (?:required|scope)|cloud|country|region|operating scenario|use case/.test(text)) return 2;
+  if (/power|voltage|current|battery|supply|charging|wake|input|output|electrical|energy/.test(text)) return 4;
+  if (/cellular|wireless|radio|network|gnss|gps|rfid|sim|antenna|protocol|can|obd|monitor|sensor|panic|sos|signal|communication|telematic/.test(text)) return 5;
+  if (/temperature|environment|humidity|vibration|shock|ingress|ip\d|reliability|thermal/.test(text)) return 8;
+  if (/emc|emi|esd|immunity|transient|surge|robustness|interference/.test(text)) return 9;
+  if (/mechanical|enclosure|mount|dimension|connector|harness|cable|material/.test(text)) return 10;
+  if (/component|part number|\bmpn\b|bom|supplier|qualification|obsolescence/.test(text)) return 11;
+  if (/test|verification|validation|acceptance|criteria|sample|dvp|evidence/.test(text)) return 12;
+  if (/label|marking|serial|traceability|production|manufacturing|eol|calibration/.test(text)) return 13;
+  return 2;
+}
 /** Build an AIS140 hardware PRS from the approved selected catalogue scope only.
  * This intentionally does not copy the source PRS's TCU-03 product claims.
  */
@@ -78,7 +147,7 @@ export function buildAIS140PrsDraft(sheet: InputSheet | undefined): AIS140PrsDra
     const value = saved.required
       ? saved.finalValue?.trim() || "TBD — no agreed final value recorded in this approved revision"
       : saved.exclusionReason?.trim() || "TBD — exclusion rationale not recorded";
-    return [{ id, label, status, value, note, source, isRequiredQuestion }];
+    return [{ id, label, status, value, note, source, hint: parameter.hint ?? "", isRequiredQuestion }];
   });
   if (!selected.some(row => row.id === requirementIds.trailerId)) return undefined;
 
@@ -87,6 +156,10 @@ export function buildAIS140PrsDraft(sheet: InputSheet | undefined): AIS140PrsDra
     const row = byId.get(id);
     if (!row) return [use, "Not selected in the approved requirements baseline.", `Approved Rev ${sheet.revision} v${sheet.version}`];
     return [use, requirementStatement(row), `${row.id} · Approved Rev ${sheet.revision} v${sheet.version} · ${row.source}`];
+  };
+  const applies = (id:string) => {
+    const row = byId.get(id);
+    return row?.status === "Applicable" && !/^(no|false|n\/a|not required|tbd\b.*)$/i.test(row.value);
   };
   const allNotSelected = (ids: readonly string[]) => ids.every(id => !byId.has(id));
   const sections: AIS140PrsSection[] = [
@@ -99,7 +172,7 @@ export function buildAIS140PrsDraft(sheet: InputSheet | undefined): AIS140PrsDra
       ["Product reference files", "Reference-only candidates, not the selected project configuration: TCU-03 PRS HLPL-PRS-EHW-002 Rev A; System Architecture Rev A; HSI HLPL-HSI-EHW-009 Rev 0.4 for TCU-EG-03 with BOT V3.3.5 / TOP V3.0.5; BOT BOM V3.3.5 (CAN/FW TBD); Bring-Up/EOL spec Rev 0.1; OTA guide AIS-01-09102026-1. Their board, components, test limits and historical approval do not transfer to this project.", "Exact filenames, revisions and SHA-256 manifest: docs/AIS140_REFERENCE_PACK_INVENTORY.md · EHW must confirm the project board, firmware and BOM revisions"],
     ] },
     { title: sectionTitles[2], rows: [
-      ["Selected functionality", [byId.has(requirementIds.gnss) ? "GNSS/location" : "", byId.has(requirementIds.monitoring) ? "vehicle/asset monitoring" : "", byId.has(requirementIds.trailerId) ? "trailer RFID identification" : ""].filter(Boolean).join("; ") || "No applicable functions recorded", `Approved Rev ${sheet.revision} v${sheet.version}`],
+      ["Selected functionality", [applies(requirementIds.gnss) ? "GNSS/location" : "", applies(requirementIds.monitoring) ? "vehicle/asset monitoring" : "", applies(requirementIds.trailerId) ? "trailer RFID identification" : ""].filter(Boolean).join("; ") || "No applicable functions recorded", `Approved Rev ${sheet.revision} v${sheet.version}`],
       ["Variant and reuse boundary", "Standard AIS140 tracker scenario only. CAN/OBD, RPM-over-CAN, reusable TCU-03 board selection and Fleet App integration require separate approved decisions and evidence.", "Vehicle profile · feasibility decision · approved reuse/interface records"],
     ] },
     { title: sectionTitles[3], rows: [
@@ -107,7 +180,7 @@ export function buildAIS140PrsDraft(sheet: InputSheet | undefined): AIS140PrsDra
     ] },
     { title: sectionTitles[4], rows: [
       rowFor(requirementIds.voltage, "5.1 Vehicle power supply · nominal profile"),
-      ["Operating limits and power management", "The Amendment 3 source permits 12 V DC and/or 24 V DC or the vehicle battery. The synthetic 12 V nominal profile does not establish minimum/maximum operating limits, transients, current draw, backup power or state-specific energy budgets.", "Exact board/BOM · approved limits · power analysis and verification evidence required"],
+      ["Operating limits and power management", "The Amendment 3 source permits 12 V DC and/or 24 V DC or the vehicle battery. A nominal supply rating does not establish minimum/maximum operating limits, transients, current draw, backup power or state-specific energy budgets.", "Exact board/BOM · approved limits · power analysis and verification evidence required"],
       ["I/O and emergency interface", "Connector mapping, discrete/analogue I/O, emergency-button circuitry and safe-state behavior are not selected by the current approved requirement scope.", "Selected vehicle profile · approved connector/pinout and interface records required"],
     ] },
     { title: sectionTitles[5], rows: [
@@ -128,6 +201,15 @@ export function buildAIS140PrsDraft(sheet: InputSheet | undefined): AIS140PrsDra
     // mapped-Master-ID counter can read the same rows people review.
     { title: sectionTitles[14], rows: selected.map(row => [`${row.id} · ${row.label}`, `${row.status} · ${row.value}${row.note ? ` · ${row.note}` : ""}`, `Approved Rev ${sheet.revision} v${sheet.version} · ${row.source}`]) },
   ];
+
+  // Put each extra approved selection in a readable PRS topic section;
+  // the traceability matrix remains the one-row-per-selection audit.
+  const bodyRequirementIds = new Set<string>([requirementIds.gnss, requirementIds.monitoring, requirementIds.voltage, requirementIds.trailerId]);
+  for (const row of selected) {
+    if (bodyRequirementIds.has(row.id)) continue;
+    const section = sections[prsSectionForRequirement(row.id, row.label, row.hint)];
+    section?.rows.push([`${row.id} · ${row.label}`, requirementStatement(row), `${row.id} · Approved Rev ${sheet.revision} v${sheet.version} · ${row.source}`]);
+  }
 
   const missingFields = [
     ...(selected.some(row => row.status === "Applicable" && row.value.startsWith("TBD")) ? ["Final values for applicable selected requirements"] : []),

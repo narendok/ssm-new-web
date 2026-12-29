@@ -27,6 +27,12 @@ test("trial links proposed cases by exact baseline, target and ID",()=>{
  const p={...prs,sections:[ledger,spec]},d={...dvp,sections:[ledger,checks]};
  assert.equal(prsTraceMatrix(p.templateType,spec,p.sections).rows.length,2);
  assert.equal(link(p,d).size,2);
+ const {verificationSummary}=require("../src/lib/linked-verification-cases.ts");
+ assert.match(verificationSummary(p,link(p,d)),/^2\/2 locked targets with proposed checks · no test results$/);
+ const partial=link(p,{...d,sections:[ledger,{...checks,rows:checks.rows.slice(0,1)},...dvp.sections]});
+ assert.match(verificationSummary(p,partial),/^1\/2 .*Missing checks for INT-0047$/);
+ assert.equal(verificationSummary(prs,new Map()),"No matching DVP checks");
+ assert.equal(link(p,{...d,sections:[ledger,{...checks,rows:[["INT-0047","Review Target: 12 V | Retain: trace | Retain: extra"]]}]}),undefined);
  assert.match(link(p,d).get("INT-0047")[0][1],/supply diagram/);
  assert.equal(link(p,{...d,sections:[ledger,{...checks,rows:[["INT-0047","Review Target: 24 V | Retain: trace"]]}]}),undefined);
  assert.equal(link(p,{...d,sections:[{...ledger,rows:ledger.rows.slice(1)},checks]}),undefined);

@@ -49,3 +49,6 @@ temp/
 # Local browser/build scratch and Supabase CLI cache
 /.tmp/
 /supabase/.temp/
+
+# Local-only controlled OTA workbook extract
+/src/lib/ais140-ota-command-guide-source.ts

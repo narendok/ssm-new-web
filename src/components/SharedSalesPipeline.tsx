@@ -14,8 +14,9 @@ import { CANONICAL_TRACK_METADATA, type CanonicalProjectTrack } from "@/lib/cano
 import { mutateSharedTestWorkspace } from "@/lib/shared-test.functions";
 import type { SharedTestSnapshot } from "@/lib/shared-test.schema";
 
-export function SharedSalesPipeline({snapshot,onRefresh,onOpenInputs}:{
-  snapshot: SharedTestSnapshot; onRefresh:()=>Promise<unknown>; onOpenInputs?:((sourceId?:string)=>void) | undefined;
+export function SharedSalesPipeline({snapshot,onRefresh,onOpenInputs,onOpenAnalysis}:{
+  snapshot: SharedTestSnapshot; onRefresh:()=>Promise<unknown>; onOpenInputs?:((sourceId?:string,mode?:"guided"|"sor")=>void) | undefined;
+  onOpenAnalysis?: ((projectId: string) => void) | undefined;
 }) {
   const startProject=useServerFn(startLifecycleProject);
   const loadLifecycle=useServerFn(getLifecycleWorkspace);
@@ -89,7 +90,12 @@ export function SharedSalesPipeline({snapshot,onRefresh,onOpenInputs}:{
       feasibilityRaci={feasibilityRaci}
       onOpenNewEnquiry={()=>setNotice("Use Add Enquiry to create a shared Sales intake.")}
       onOpenCustomerRegister={()=>setCustomersOpen(true)}
-      onOpenFeasibilityGate={id=>onOpenInputs?.(id)} onOpenSourceInputs={id=>onOpenInputs?.(id)}
+      onOpenFeasibilityGate={id=>onOpenInputs?.(id,"guided")} onOpenSourceInputs={onOpenInputs ? (id,mode)=>onOpenInputs(id,mode ?? "guided") : undefined}
+      onOpenLinkedProject={onOpenAnalysis ? reference => {
+        const project = snapshot.records.find(record => record.record_type === "Project" && (record.id === reference || record.reference === reference));
+        if (project) onOpenAnalysis(project.id);
+        else setError("This linked project is unavailable to your Sales account.");
+      } : undefined}
       onSendForFeasibility={startDispatch} onDecideTrack={startTrackDecision} onStartProject={source=>setProjectStart({source,reference:`HLPL-PRJ-${createUuid().slice(0,8).toUpperCase()}`,title:source.title,requestId:createUuid()})} onCreateCustomer={createCustomer}
       onSubmitIntake={async data=>{
         const {enquiryIdToConvert,expectedUpdatedAt,customerId,...rest}=data;
@@ -112,7 +118,7 @@ export function SharedSalesPipeline({snapshot,onRefresh,onOpenInputs}:{
         {error&&<p role="alert" className="text-xs text-destructive">{error}</p>}<div className="flex justify-end gap-2"><Button type="button" variant="outline" disabled={busy} onClick={()=>setDispatch(null)}>Cancel</Button><Button disabled={busy||!dispatch?.departments.length}>{busy?"Saving…":"Send for feasibility"}</Button></div>
       </form></DialogContent></Dialog>
     <Dialog open={customersOpen} onOpenChange={setCustomersOpen}><DialogContent><DialogHeader><DialogTitle>Customers</DialogTitle><DialogDescription>Canonical customer records within your account access.</DialogDescription></DialogHeader><div className="max-h-80 space-y-2 overflow-y-auto">{customers.map(c=><div key={c.id} className="rounded border p-2 text-xs"><strong>{c.name}</strong><p>{c.code}</p></div>)}{!customers.length&&<p className="text-xs">No customers registered yet.</p>}</div><Button onClick={()=>setAddCustomer(true)}>Add customer</Button></DialogContent></Dialog>
-    <Dialog open={!!projectStart} onOpenChange={open=>{if(!open&&!busy)setProjectStart(null);}}><DialogContent><DialogHeader><DialogTitle>Start project from feasibility</DialogTitle><DialogDescription>The server rechecks department reviews and the recorded engineering track. Starting creates draft work, not a release.</DialogDescription></DialogHeader><form className="space-y-3" onSubmit={async e=>{e.preventDefault();if(!projectStart||busy)return;setBusy(true);setError('');try{const result=await startProject({data:{opportunityId:projectStart.source.id,expectedUpdatedAt:projectStart.source.updatedAt,reference:projectStart.reference,title:projectStart.title,requestId:projectStart.requestId}});setProjectStart(null);await refresh();setNotice(`${result.reference} created with the current pinned lifecycle defaults.`);}catch(error){setError(error instanceof Error?error.message:'Project start failed.');}finally{setBusy(false);}}}><label className="block text-xs">Project code<input className="w-full rounded border bg-background p-2" required value={projectStart?.reference||''} onChange={e=>setProjectStart(p=>p?{...p,reference:e.target.value.toUpperCase()}:p)}/></label><label className="block text-xs">Project title<input className="w-full rounded border bg-background p-2" required value={projectStart?.title||''} onChange={e=>setProjectStart(p=>p?{...p,title:e.target.value}:p)}/></label><p className="text-xs">Recorded scope: {projectStart?.source.projectTrack}</p>{error&&<p role="alert" className="text-xs text-destructive">{error}</p>}<Button disabled={busy}>Start project</Button></form></DialogContent></Dialog>
+    <Dialog open={!!projectStart} onOpenChange={open=>{if(!open&&!busy)setProjectStart(null);}}><DialogContent><DialogHeader><DialogTitle>Start project from feasibility</DialogTitle><DialogDescription>The server rechecks department reviews and the recorded engineering track. Starting creates draft work, not a release.</DialogDescription></DialogHeader><form className="space-y-3" onSubmit={async e=>{e.preventDefault();if(!projectStart||busy)return;setBusy(true);setError('');try{const result=await startProject({data:{opportunityId:projectStart.source.id,expectedUpdatedAt:projectStart.source.updatedAt,reference:projectStart.reference,title:projectStart.title,requestId:projectStart.requestId}});setProjectStart(null);setNotice(result.linkPending ? `${result.reference} created. Check the approved sheet in Requirements and link this project.` : `${result.reference} created with the current pinned lifecycle defaults. Approved requirements linked.`);await refresh().catch(()=>setNotice(`${result.reference} created. Reload to check the project and requirement link.`));}catch(error){setError(error instanceof Error?error.message:'Project start failed.');}finally{setBusy(false);}}}><label className="block text-xs">Project code<input className="w-full rounded border bg-background p-2" required value={projectStart?.reference||''} onChange={e=>setProjectStart(p=>p?{...p,reference:e.target.value.toUpperCase()}:p)}/></label><label className="block text-xs">Project title<input className="w-full rounded border bg-background p-2" required value={projectStart?.title||''} onChange={e=>setProjectStart(p=>p?{...p,title:e.target.value}:p)}/></label><p className="text-xs">Recorded scope: {projectStart?.source.projectTrack}</p>{error&&<p role="alert" className="text-xs text-destructive">{error}</p>}<Button disabled={busy}>Start project</Button></form></DialogContent></Dialog>
     {addCustomer&&<InlineCustomerModal onClose={()=>setAddCustomer(false)} onSave={async values=>{await createCustomer(values);setAddCustomer(false);}}/>}
   </>;
 }

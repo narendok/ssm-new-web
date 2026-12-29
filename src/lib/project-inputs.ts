@@ -1,6 +1,18 @@
 import template from "./project-input-template.json";
+import { masterRequirementDisplayLabel } from "./hardware-requirement-trace";
 export const PROJECT_INPUT_PARAMETERS = template;
 export type InputParameter = (typeof PROJECT_INPUT_PARAMETERS)[number];
+
+/** Department leads can assess any assigned primary or review responsibility. */
+export function canAssessInputDepartment(
+  parameter: Pick<InputParameter, "lead" | "reviewers">,
+  department: string,
+  role: string,
+  editable: boolean,
+): boolean {
+  return editable && role === "department_lead" &&
+    (parameter.lead === department || parameter.reviewers.includes(department));
+}
 
 /**
  * Catalogue rows replace the legacy template only after the database advertises
@@ -9,8 +21,45 @@ export type InputParameter = (typeof PROJECT_INPUT_PARAMETERS)[number];
  */
 export function inputParametersForSheet(customParameters: InputParameter[] = [], catalogueScopeEnabled = false): InputParameter[] {
   const catalogueScoped = catalogueScopeEnabled && customParameters.some((parameter) => /^INT-\d{4} · /.test(parameter.label));
-  return catalogueScoped ? customParameters : [...PROJECT_INPUT_PARAMETERS, ...customParameters];
+  const parameterRows = customParameters.map((parameter) => {
+    const match = /^(INT-\d{4}) · (.+)$/.exec(parameter.label.trim());
+    if (!match) return parameter;
+
+    const masterId = match[1]!;
+    const sourceQuestion = match[2]!;
+    const label = masterRequirementDisplayLabel(masterId, sourceQuestion);
+    if (label === parameter.label) return parameter;
+
+    // Old saved rows used the entire prompt as their specification title. Keep
+    // that prompt available as guidance while showing only the parameter name.
+    const existingHint = parameter.hint?.trim() ?? "";
+    const normalizedQuestion = sourceQuestion.replace(/[?？]+$/, "").trim().toLocaleLowerCase();
+    const hint = existingHint.toLocaleLowerCase().includes(normalizedQuestion)
+      ? existingHint
+      : [sourceQuestion.trim(), existingHint].filter(Boolean).join("\n");
+    return { ...parameter, label, hint };
+  });
+  return catalogueScoped ? parameterRows : [...PROJECT_INPUT_PARAMETERS, ...parameterRows];
 }
+
+/** Explain the difference between selected master-catalogue parameters and all rows receiving review. */
+export function requirementScopeLabel(selectedCatalogueCount: number, totalSheetCount: number): string {
+  const selected = Math.max(0, selectedCatalogueCount);
+  const total = Math.max(0, totalSheetCount);
+  const additional = Math.max(0, total - selected);
+  if (selected === 0) return String(total) + " sheet requirements";
+  if (additional === 0) return String(selected) + " catalogue requirements";
+  return String(selected) + " catalogue + " + String(additional) + " other sheet requirement" + (additional === 1 ? "" : "s");
+}
+/** Catalogue rollout warnings apply only while an editable baseline can still be approved. */
+export function shouldShowCatalogueScopeWarning(
+  selectedCount: number,
+  catalogueScopeEnabled: boolean,
+  baselineLocked: boolean,
+): boolean {
+  return selectedCount > 0 && !catalogueScopeEnabled && !baselineLocked;
+}
+
 export type FeasibilityState =
   | "Pending"
   | "Feasible"
@@ -60,6 +109,19 @@ export type InputSheet = {
   department_estimates?: Record<string, DepartmentFeasibilityEstimate>;
   updated_at: string;
 };
+
+/** Catch source notes or ranges entered as an agreed nominal voltage. */
+export function inputFinalValueIssue(parameter: Pick<InputParameter, "id" | "label">, finalValue: string | undefined): string | undefined {
+  const masterId = parameter.label.match(/^(INT-\d{4}) · /)?.[1] ?? parameter.id;
+  if (masterId !== "INT-0047" && masterId !== "system_voltage") return undefined;
+  const value = finalValue?.trim();
+  if (!value) return undefined;
+  const match = value.match(/^(\d+(?:\.\d+)?)\s*(mV|V|kV)(?:\s*(?:DC|AC))?$/i);
+  if (!match || Number(match[1]) <= 0) {
+    return "Enter one selected nominal voltage with units (for example, 12 V). Keep source citations and open conditions in Source / Client Comment.";
+  }
+  return undefined;
+}
 export type InputRecordSummary = {
   id: string;
   reference: string;
@@ -138,9 +200,10 @@ export function inputReadiness(
     ready = 0;
   for (const p of parameters) {
     const row = values[p.id];
+    const finalValueIssue = inputFinalValueIssue(p, row?.finalValue);
     if (!row || row.required !== false || (row.exclusionReason || "").trim().length < 5) {
       if (!row?.input?.trim()) missing++;
-      else if (!row?.finalValue?.trim()) awaitingAgreement++;
+      else if (!row?.finalValue?.trim() || finalValueIssue) awaitingAgreement++;
       const responses = [p.lead, ...p.reviewers].map((d) => row?.responses?.[d]);
       if (
         responses.some(
@@ -157,7 +220,7 @@ export function inputReadiness(
         )
       )
         pending++;
-      else if (row?.input?.trim() && row.finalValue?.trim()) ready++;
+      else if (row?.input?.trim() && row.finalValue?.trim() && !finalValueIssue) ready++;
     }
   }
   return { missing, awaitingAgreement, blocked, pending, ready, total: parameters.length };

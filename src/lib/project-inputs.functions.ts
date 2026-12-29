@@ -12,14 +12,18 @@ export type InputEvent = {
   created_at: string;
   details: Record<string, Json>;
 };
-export type InputSnapshot = { sheets: InputSheet[]; events: InputEvent[] };
+export type InputSnapshot = { sheets: InputSheet[]; events: InputEvent[]; approvedBaselines?: InputEvent[] };
 export const getProjectInputs = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<InputSnapshot> => {
     const rpc = context.supabase as unknown as {
-      rpc(name: string): Promise<{ data: Json; error: { message: string } | null }>;
+      rpc(name: string): Promise<{ data: Json; error: { message: string; code?: string } | null }>;
     };
-    const { data, error } = await rpc.rpc("get_project_input_sheets");
+    let result = await rpc.rpc("get_project_input_sheets");
+    if (result.error?.code === "57014" && /statement timeout/i.test(result.error.message)) {
+      result = await rpc.rpc("get_project_input_sheets");
+    }
+    const { data, error } = result;
     if (error) throw new Error(error.message);
     return data as unknown as InputSnapshot;
   });
