@@ -100,12 +100,12 @@ export const getSharedVaultRegistration = createServerFn({ method: "GET" })
     return { at: created_at, by: author.data?.display_name || null };
   });
 export const getSharedVaultDocuments=createServerFn({method:"GET"}).middleware([requireSupabaseAuth]).handler(async({context}):Promise<VaultDocument[]>=>{
-  const result=await context.supabase.from("documents").select("id,department_id,record_id,title,document_type,project:metadata->>projectId,scope:metadata->>scope,reference:metadata->>reference,revision:metadata->>revision,draft_type:metadata->draftSnapshot->>templateType,first_section:metadata->draftSnapshot->sections->0->>title,draft_release:metadata->draftSnapshot->>releaseStatus,requirements_revision:metadata->draftSnapshot->requirementBaseline->>revision,prior_id:metadata->draftSnapshot->priorDraft->>documentId,prior_ref:metadata->draftSnapshot->priorDraft->>reference,saved_requirement_baseline:metadata->draftSnapshot->requirementBaseline,updated_at").order("updated_at",{ascending:false});
+  const result=await context.supabase.from("documents").select("id,department_id,record_id,title,document_type,project:metadata->>projectId,scope:metadata->>scope,reference:metadata->>reference,revision:metadata->>revision,draft_stage:metadata->draftSnapshot->>projectStage,draft_type:metadata->draftSnapshot->>templateType,first_section:metadata->draftSnapshot->sections->0->>title,draft_release:metadata->draftSnapshot->>releaseStatus,requirements_revision:metadata->draftSnapshot->requirementBaseline->>revision,prior_id:metadata->draftSnapshot->priorDraft->>documentId,prior_ref:metadata->draftSnapshot->priorDraft->>reference,saved_requirement_baseline:metadata->draftSnapshot->requirementBaseline,updated_at").order("updated_at",{ascending:false});
   if(result.error)throw new Error(result.error.message);
   const rows = result.data ?? [];
   return rows.map(row => document.parse({
       ...row,
-      metadata: { projectId: row.project, scope: row.scope, reference: row.reference, revision: row.revision, draftType: row.draft_type, firstSection: row.first_section, draftReleaseStatus: row.draft_release, requirementRevision: row.requirements_revision == null ? null : Number(row.requirements_revision), ...(row.prior_id ? {priorId:row.prior_id,priorRef:row.prior_ref} : {}), savedRequirementBaseline: row.saved_requirement_baseline },
+      metadata: { projectId: row.project, scope: row.scope, reference: row.reference, revision: row.revision, draftType: row.draft_type, draftStage: row.draft_stage, firstSection: row.first_section, draftReleaseStatus: row.draft_release, requirementRevision: row.requirements_revision == null ? null : Number(row.requirements_revision), ...(row.prior_id ? {priorId:row.prior_id,priorRef:row.prior_ref} : {}), savedRequirementBaseline: row.saved_requirement_baseline },
   }));
 });
 

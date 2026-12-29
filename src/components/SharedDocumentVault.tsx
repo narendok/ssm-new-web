@@ -430,11 +430,13 @@ export function SharedDocumentVault({
   const projectStageCode=stageCode(currentProject?.fields["currentStage"]||currentProject?.fields["lifecycleStage"]||currentProject?.fields["stage"]);
   const revisionStages=readLifecycleBaseline(currentProject?.fields['lifecycleBaseline'])?.stages ?? CANONICAL_STAGE_TEMPLATES.map(stage=>({code:stage.stageCode,prerequisites:stage.prerequisites}));
   const draftTitle=current?.title.toLowerCase()||"";
-  const draftTemplateType=current?.autoDraftSnapshot?.templateType||savedDraft?.templateType||lifecycleIntakeOptions.find(option=>draftTitle.includes(option.label.toLowerCase())||draftTitle.includes(option.shortLabel.toLowerCase()))?.type;
+  const summaryType = current && vaultMeta.get(current.id)?.["draftType"];
+  const summaryStage = current && vaultMeta.get(current.id)?.["draftStage"];
+  const draftTemplateType=current?.autoDraftSnapshot?.templateType||savedDraft?.templateType||(typeof summaryType==="string" && summaryType)||lifecycleIntakeOptions.find(option=>draftTitle.includes(option.label.toLowerCase())||draftTitle.includes(option.shortLabel.toLowerCase()))?.type;
   const inferredDraftStage=draftTemplateType?lifecycleStagesForDraft(draftTemplateType).find(code=>stageUploadAllowed(revisionStages,projectStageCode||'',code,documentContext.data?.taskStageCodes||[])):undefined;
   const recordStageCode=[
     currentRecord?.fields["recordStage"],currentRecord?.fields["stageCode"],currentRecord?.fields["lifecycleStage"],
-    currentRecord?.fields["stage"],current?.autoDraftSnapshot?.projectStage,savedDraft?.projectStage,
+    currentRecord?.fields["stage"],current?.autoDraftSnapshot?.projectStage,savedDraft?.projectStage,typeof summaryStage==="string" ? summaryStage : undefined,
   ].map(value=>stageCode(value??undefined)).find((code):code is string=>Boolean(code))||inferredDraftStage||hardwareAttachmentForRecordType(currentRecord?.type||"")?.stageCode;
   const stageAllowsRevision=!currentProject||stageUploadAllowed(revisionStages,projectStageCode||'',recordStageCode||'',documentContext.data?.taskStageCodes||[]);
   const canUpload=!!current&&availableDepartments.some(d=>d.id===current.departmentId)&&(membership.role==="admin"||current.departmentId===department?.id);

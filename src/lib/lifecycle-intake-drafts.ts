@@ -15,6 +15,7 @@ export type LifecycleIntakeDraft = typeof lifecycleIntakeOptions[number]["type"]
 export const lifecycleIntakeTemplates = new Map<string, string>(lifecycleIntakeOptions.map(({type, label}) => [type, label]));
 
 const draftStages: Readonly<Record<string, readonly string[]>> = {
+  "PROJECT-CHARTER": ["G0_01"],
   "TECH-CRS": ["G0_00", "HW_01"],
   "TECH-CLR": ["G0_00", "G0_01", "G0_02", "G0_03", "G0_04", "G0_05", "G0_06"],
   "TECH-PRS": ["HW_01", "HW_02"],
