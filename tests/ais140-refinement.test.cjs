@@ -73,3 +73,10 @@ test("functional drafts minimize input without resurrecting removed functions",(
   assert.deepEqual(applicableDraftFacts("DVP-PLAN",rows),rows);
   assert.throws(()=>checkProposal([{heading:"Event",text:"Record the SOS panic button burst.",ids:["INT-0238"]}],[{id:"INT-0238",label:"Interval",value:"Yes"}]),/outside/);
 });
+test("reject reversed passive trailer tag direction but allow tracker reads",()=>{
+ const id="AIS140-A3-TRAILER-ID";
+ const validate=text=>checkProposal([{heading:"Trailer identification",text,ids:[id]}],[{id,label:"Trailer identification",value:"Passive trailer tag"}],"HSI");
+ assert.throws(()=>validate("The passive trailer tag that reads and stores data."),/tracker reads/);
+ assert.throws(()=>validate("The tag shall read the identifier."),/tracker reads/);
+ validate("The tracker shall read the passive trailer tag and store the identifier.");
+});

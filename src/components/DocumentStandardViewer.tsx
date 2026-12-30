@@ -30,7 +30,7 @@ import { buildBringUpTestMatrix } from "@/lib/bring-up-test-matrix";
 import { dispatchRestorationColumns, dispatchRestorationSection, unitMeasurementColumns, unitMeasurementSection } from "@/lib/hardware-retest-evidence";
 import { architectureReferenceTable } from "@/lib/system-architecture-draft";
 import { DvpCaseList } from "./DvpCaseList";
-import { documentSectionTitle, numberedSectionTitle, isNarrative } from "@/lib/document-section-heading";
+import { currentDraftSections, documentSectionTitle, numberedSectionTitle, isNarrative } from "@/lib/document-section-heading";
 
 function VaultSourceReference({ text }: { text: string }) {
   const links = new Set<string>();
@@ -152,14 +152,15 @@ export function DocumentStandardViewer({
   const variantRows = draft.type === "BRINGUP-MATRIX"
     ? variantApplicabilityRows(draft.sections)
     : [];
+  const currentSections=currentDraftSections(draft.sections);
   const previewSections = draft.type === "BRINGUP-MATRIX" && !draft.sections.some(section => section.title === "Variant Applicability")
     ? [{
         title: "Variant Applicability",
         rows: variantRows.length ? variantRows : [["Product variant", "TBD · Variant not recorded", "Confirm against the project baseline before testing."]],
-      }, ...draft.sections.map(section => section.title === "EOL Setup"
+      }, ...currentSections.map(section => section.title === "EOL Setup"
         ? { ...section, rows: section.rows.filter(row => !variantRows.includes(row)) }
         : section)]
-    : draft.sections;
+    : currentSections;
 
   const exportWord = async () => {
     setWordExportError(false);
@@ -209,7 +210,7 @@ export function DocumentStandardViewer({
       ...(baselineLabel ? [`**Approved requirements baseline:** ${baselineLabel}`] : []),
       source?.notes ? `> Notes: ${source.notes}\n` : "",
       ...(summary ? ["", `### ${summary.title}`, ...summary.lines, ""] : []),
-      ...draft.sections.map((sec, idx) =>
+      ...currentSections.map((sec, idx) =>
         [
           `### ${numberedSectionTitle(sec.title, idx, draft.sections[0]?.title)}`,
           ...(sec.paragraphs ?? []),

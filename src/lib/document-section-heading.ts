@@ -21,6 +21,12 @@ export function hasAiDraftLabel(title: unknown): boolean {
 export const manualTitle="Engineering narrative · manual draft";
 export function isNarrative(title:string|undefined){return title===narrativeTitle||title===manualTitle}
 
+export function currentDraftSections<T extends {title:string;paragraphs?:readonly string[]|undefined}>(sections:readonly T[]){
+  if(!isNarrative(sections[0]?.title)||!sections[0]?.paragraphs?.some(p=>p.trim())||
+    !sections[1]?.title.endsWith(" / AI-assisted TEST")) return sections;
+  return sections.filter((_,index)=>index!==1);
+}
+
 export function numberedSectionTitle(title: string, index: number, firstTitle?: string) {
   if (isNarrative(title)) return title;
   // A numbered reference can contain subsections that shift later array indices.

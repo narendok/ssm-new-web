@@ -30,3 +30,14 @@ test('preview heading preserves nested or mismatched numbering', () => {
   assert.equal(documentSectionTitle('4 Later chapter', 1), '4 Later chapter');
   assert.equal(documentSectionTitle(' Unnumbered section ', 0), 'Unnumbered section');
 });
+test('revised drafts show the latest prose once and retain controlled tables',()=>{
+ const {currentDraftSections,narrativeTitle,manualTitle}=require('../src/lib/document-section-heading.ts');
+ const old={title:'HSI / AI-assisted TEST'},ledger={title:'Locked targets / AI off'};
+ for(const title of [narrativeTitle,manualTitle]){
+  const prose={title,paragraphs:['Current text']},all=[prose,old,ledger];
+  assert.deepEqual(currentDraftSections(all),[prose,ledger]);
+  assert.equal(all.length,3);
+  assert.deepEqual(currentDraftSections([{title},old,ledger]),[{title},old,ledger]);
+ }
+ assert.deepEqual(currentDraftSections([old,ledger]),[old,ledger]);
+});

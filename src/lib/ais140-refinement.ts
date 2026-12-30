@@ -17,7 +17,7 @@ export const guidance = {
   "TECH-CRS": {source:"Customer scope and clarifications",task:"Write customer requirements using shall for requested behaviour. Never present targets as observed results or imply customer approval. Group related inputs into short sections for scope and exclusions, reporting and events, and electrical and environmental targets where applicable. Preserve simulator and prototype boundaries. Tie each quantity to its subject. Keep nominal supply separate from SIM format and operating limits. Retain open timing and evidence questions without inventing a verification method.",sections:[] as string[]},
   "KEY-PARTS": {source:"Key part analysis",task:"Compare alternatives by architecture block against the cited constraints. Separate hardware margins, firmware compatibility and Purchasing review. Identify missing datasheet revisions and calculation inputs, including units, assumptions and acceptance criteria. For backup power identify missing duty cycle, losses, temperature and ageing inputs where relevant. Do not select or qualify parts.",sections:[] as string[]},
   BOM: {source:"Tentative bill of materials",task:"Write a sourcing review of open needs grouped by block. Only explicitly selected major parts belong in the tentative BOM. These requirement inputs contain no selection record. Do not turn a requirement, inventory match or supplier lead into a selected line. Identify missing KPA decisions, SAR revision, variant, cost basis, quote date, currency, volume, lead time and Purchasing review. Keep quantities, cost and availability unconfirmed.",sections:[] as string[]},
-  HSI: {source:"Hardware and firmware interfaces",task:"Describe proposed events, direction, error cases and open interface decisions. Do not assume pin numbers, protocol, registers or rails.",sections:[] as string[]},
+  HSI: {source:"Hardware and firmware interfaces",task:"Describe proposed events, direction, error cases and open interface decisions. Do not assume pin numbers, protocol, registers or rails. Keep tracker supply separate from signal levels. When passive trailer identification is specified, the tracker reads the tag, stores the identifier and forwards it. Keep capture and reporting intervals separate.",sections:[] as string[]},
   "BRINGUP-MATRIX": {source:"Bring-up and EOL test specification",task:"Separate bench checks from station checks. State stop conditions, required fixtures and evidence. No energizing before safety review. Leave results blank.",sections:[] as string[]},
   "TECH-PRS": {
     source: "TCU-03 PRS Rev A · §§1, 3, 5–6, 13, 15",
@@ -112,6 +112,9 @@ export function checkProposal(raw: unknown, facts: {id:string;value:string;label
     if (sources.length !== section.ids.length) throw Error("Unknown or duplicate requirement reference.");
     const original = sources.map(f => f.value + " " + f.label).join(" ");
     const output = section.heading + " " + section.text;
+    if (sources.some(f=>f.id==="AIS140-A3-TRAILER-ID" && /\bpassive\b/i.test(f.value)) &&
+        /\btag(?:,?\s+(?:that|which))?\s+(?:reads\b|(?:shall|must|will|can)\s+read\b)/i.test(section.text))
+      throw Error("Check trailer identification. The tracker reads the passive tag. Correct the reader before saving.");
     assertPartSelectionClaims(type,output);
     if (/^Stimulus —/.test(section.text)) {
       if (/credentials?|passwords?|tokens?|private keys?|secrets?/i.test(section.text.split("Evidence —").at(-1) ?? ""))
