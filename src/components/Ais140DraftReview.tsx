@@ -27,24 +27,34 @@ export function Ais140DraftReview({ draft, documentId, onSave, sources=[] }: {
   const [busy, setBusy] = useState(false);
   const [manual,setManual]=useState(false);
   const [editing, setEditing] = useState(false);
+  const [differencesOnly,setDifferencesOnly]=useState(false);
   const [error, setError] = useState("");
   const input = refinementInput(draft);
   if (!input) return null;
   const first=draft.sections[0];
-  const summary=first && !isNarrative(first.title) && hasAiDraftLabel(first.title)
+  const narrative=isNarrative(first?.title);
+  const savedLabel=narrative ? first?.title===narrativeTitle ? "AI-assisted text" : "manual text" : "AI summary";
+  let parseError="";
+  function savedRows(){
+    try {return editableNarrative(first,input!.facts,input!.type);}
+    catch {parseError="Comparison unavailable. The saved text has incomplete citations.";return [];}
+  }
+  const summary=narrative ? savedRows() : first && hasAiDraftLabel(first.title)
     ? (first.rows ?? []).map(([,line])=>{
         const m=/^([\s\S]+?)\s+\[([^\]]+)\]$/.exec(line ?? "");
         return {text:m?.[1] ?? "", ids:m?.[2]?.split(",").map(id=>id.trim()) ?? []};
       }) : [];
   const comparison=summary.length ? input.facts.map(f=>{
     const text=summary.filter(row=>row.ids.includes(f.id)).map(row=>row.text).join(" ");
-    let issue=text ? "" : "Not cited in summary";
+    let issue=text ? "" : "Not cited in saved text";
     if(text) {
       try {assertLockedTargets(f.value,text);}
       catch {issue="Check missing target";}
     }
     return {id:f.id,value:f.value,text,issue,manual:editableNarrative(undefined,[f],input.type)[0]?.text};
   }) : [];
+
+  const differences=comparison.filter(row=>row.issue || row.text.trim()!==row.manual?.trim());
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -58,7 +68,7 @@ export function Ais140DraftReview({ draft, documentId, onSave, sources=[] }: {
     <div className="mx-auto max-w-5xl space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="font-semibold">{input.guide.source}</p>
+          <p className="font-semibold">Drafting reference · {input.guide.source}</p>
           <p className="text-xs text-muted-foreground">Optional AI · {input.facts.length}{input.controlledLedger ? ` of ${input.ledger.length}` : ""} TEST inputs · Locked Rev {input.baseline.revision} v{input.baseline.version}</p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -90,13 +100,19 @@ export function Ais140DraftReview({ draft, documentId, onSave, sources=[] }: {
             {s.revisions?.map(id=><option key={id} value={id}>Cite #{id.slice(0,8)}</option>)}
           </select></label>)}
       </fieldset>}
+      {parseError && <p role="status">{parseError}</p>}
       {!!comparison.length && !proposal && <details>
-        <summary className="cursor-pointer font-medium">Compare AI summary with AI off · {comparison.filter(r=>r.text).length}/{comparison.length} inputs cited</summary>
-        <p className="my-2 text-xs text-muted-foreground">Summary only. Check the detailed tables separately. AI off uses the locked inputs without a model call.</p>
-        {comparison.map(r=><div key={r.id} className="grid gap-2 border-t py-3 text-xs sm:grid-cols-2">
+        <summary className="cursor-pointer font-medium">Compare {savedLabel} with AI off · {comparison.filter(r=>r.text).length}/{comparison.length} inputs cited</summary>
+        <p className="my-2 text-xs text-muted-foreground">AI off uses locked inputs without a model call. Citations show coverage only. Check detailed tables separately.</p>
+        <label className="inline-flex items-center gap-2 pb-2 text-xs">
+          <input type="checkbox" checked={differencesOnly} onChange={e=>setDifferencesOnly(e.target.checked)}/>
+          Differences or warnings only ({differences.length})
+        </label>
+        {differencesOnly && !differences.length && <p>No differences or warnings.</p>}
+        {(differencesOnly?differences:comparison).map(r=><div key={r.id} className="grid gap-2 border-t py-3 text-xs sm:grid-cols-2">
           <strong className="sm:col-span-2">{r.id} · {r.value}</strong>
           <div className="whitespace-pre-line"><b>AI off</b><br/>{r.manual}</div>
-          <div><b>Saved AI summary</b><br/>{r.issue && <p className="font-medium text-amber-700 dark:text-amber-300">{r.issue}</p>}{r.text}</div>
+          <div className="whitespace-pre-line"><b>Saved {savedLabel}</b><br/>{r.issue && <p className="font-medium text-amber-700 dark:text-amber-300">{r.issue}</p>}{r.text}</div>
         </div>)}
       </details>}
       {proposal && <>
