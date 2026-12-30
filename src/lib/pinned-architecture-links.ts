@@ -60,10 +60,30 @@ export function pinnedSourceLinks(
   return [...result.values()].map(link=>{
     const source = documents.find(d=>d.id===link.id);
     if (!source || parent!=="ARCH") return link;
-    const revisions = documents.filter(d=>d.id!==source.id && d.department_id===source.department_id &&
-      typeof source.metadata["reference"]==="string" && source.metadata["reference"] &&
-      d.metadata["priorId"]===source.id && d.metadata["priorRef"]===source.metadata["reference"] &&
-      matches(d,String(source.metadata["draftType"]))).map(d=>d.id);
-    return revisions.length ? {...link,revisions} : link;
+    const children=new Map<string,SourceDoc[]>();
+    for(const d of documents){
+      const prior=d.metadata["priorId"];
+      if(typeof prior!=="string" || d.department_id!==source.department_id ||
+        !matches(d,String(source.metadata["draftType"]))) continue;
+      const group=children.get(prior)??[];
+      group.push(d);
+      children.set(prior,group);
+    }
+    // Only direct successors are eligible for a citation change.
+    const revisions:string[]=[], previewOnly:string[]=[];
+    const queue=[source], seen=new Set([source.id]);
+    for(const item of queue){
+      const ref=item.metadata["reference"];
+      if(typeof ref!=="string" || !ref) continue;
+      const next=(children.get(item.id)??[]).filter(d=>d.metadata["priorRef"]===ref);
+      if(!next.length && item!==source && item.metadata["priorId"]!==source.id) previewOnly.push(item.id);
+      for(const d of next){
+        if(seen.has(d.id)) continue;
+        seen.add(d.id);
+        queue.push(d);
+        if(item===source) revisions.push(d.id);
+      }
+    }
+    return revisions.length ? {...link,revisions,...(previewOnly.length?{previewOnly}:{})} : link;
   });
 }

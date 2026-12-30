@@ -55,3 +55,13 @@ test("snapshot references open the cited BOM and flag only exact same-baseline r
  assert.deepEqual(links([sar,bom],[["BOM","wrong / bom / unissued snapshot"],["BOM","bom / bom / unissued snapshot / extra"]]),[]);
  assert.deepEqual(links([sar,doc("bom","BOM",{scope:"client"})],[row]),[]);
 });
+test("SAR previews later branch tips without allowing skipped citations or crossing hidden revisions",()=>{
+ const bom=doc("a","BOM");
+ const rev=(id,p)=>doc(id,"BOM",{priorId:p,priorRef:p});
+ const b=rev("b","a"),c=rev("c","b"),d=rev("d","c"),e=rev("e","b");
+ const resolve=(...rest)=>pinnedArchitectureLinks([sar,bom,...rest],"sar",frozen,[["BOM","a / a / unissued snapshot"]])[0];
+ assert.deepEqual(resolve(d,c,b,e),{id:"a",label:"Tentative BOM",revisions:["b"],previewOnly:["e","d"]});
+ assert.equal(resolve(b,d).previewOnly,undefined);
+ assert.equal(resolve(b,{...c,department_id:"other"},d).previewOnly,undefined);
+ assert.equal(resolve(b,{...c,metadata:{...c.metadata,priorRef:"wrong"}},d).previewOnly,undefined);
+});
