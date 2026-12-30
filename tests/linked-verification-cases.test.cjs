@@ -38,3 +38,11 @@ test("trial links proposed cases by exact baseline, target and ID",()=>{
  assert.equal(link(p,{...d,sections:[{...ledger,rows:ledger.rows.slice(1)},checks]}),undefined);
  assert.equal(prsTraceMatrix(p.templateType,{...spec,rows:[spec.rows[0],spec.rows[0]]},p.sections),undefined);
 });
+test("linked checks include only the selected revision's exact per-ID proposal",()=>{
+ const ledger={title:"Locked targets / AI off",rows:[["INT-0238 - Reporting","60 s"]]};
+ const checks={title:"Proposed checks / no results",rows:[["INT-0238","Measure Target: 60 s | Retain: log"]]};
+ const resolve=(...paragraphs)=>link({...prs,sections:[ledger]},{...dvp,sections:[{title:"AI-assisted engineering narrative",paragraphs},ledger,checks]});
+ const line="Reporting — QA tolerance open for 60 s [INT-0238]";
+ assert.match(resolve(line).get("INT-0238")[0][1],/Proposed only.*Saved DVP proposal.*QA tolerance open/s);
+ for(const bad of [[line,line],[],["Broken"],[line.replace("0238","0239")],[line.replace("0238","0238, INT-0239")]])assert.equal(resolve(...bad),undefined);
+});

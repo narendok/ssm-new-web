@@ -1,3 +1,6 @@
+import {isNarrative} from "./document-section-heading";
+import {editableNarrative} from "./editable-narrative";
+
 type Baseline={sheetId:string;projectRecordId:string;sourceRecordId:string;scope:string;revision:number;version:number};
 type Report={templateType?:string|null;projectRecordId:string|null;requirementBaseline?:Baseline|undefined;sections:readonly {title:string;rows:string[][]}[]};
 
@@ -47,6 +50,22 @@ export function linkedVerificationCases(prs:Report|undefined,dvp:Report|undefine
       if(!match?.[1])continue;
       const id=match[1];
       matches.set(id,[...matches.get(id)??[],row]);
+    }
+  }
+  const first=dvp.sections[0];
+  if(targets.size && first && isNarrative(first.title)){
+    const proposals=new Map<string,string>();
+    try {
+      for(const item of editableNarrative(first,[],"DVP-PLAN")){
+        const id=item.ids[0];
+        if(!id || item.ids.length!==1 || !targets.has(id) || proposals.has(id)) return;
+        proposals.set(id,item.text);
+      }
+    } catch {return;}
+    if(proposals.size!==targets.size)return;
+    for(const [id,rows] of matches){
+      const text=proposals.get(id)!.replace(/^(Stimulus|Expected|Evidence) — /gm,"$1: ");
+      for(const row of rows)row[1]+="\nSaved DVP proposal: "+text.replace(/^Stimulus: /,"");
     }
   }
   return matches;
