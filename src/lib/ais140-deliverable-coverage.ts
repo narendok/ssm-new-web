@@ -117,10 +117,14 @@ export function ais140DeliverableCoverage(documents: readonly AIS140CoverageDocu
 /** Shared requirements identity only. A matching baseline does not establish a citation. */
 export function baselineDraftGroups(documents: readonly AIS140CoverageDocument[]) {
   const stages = [
+    {name:"CRS", types:["TECH-CRS"], need:"Customer scope"},
     {name:"PRS", types:["TECH-PRS","EHW-PRS"], need:"Locked parameters"},
     {name:"DVP", types:["DVP-PLAN"], need:"Test criteria"},
-    {name:"KPA", types:["KEY-PARTS"], need:"Tentative BOM"},
+    {name:"KPA", types:["KEY-PARTS"], need:"Part selection"},
+    {name:"Tentative BOM", types:["BOM"], need:"Candidate parts"},
     {name:"SAR", types:["ARCH"], need:"Architecture decision"},
+    {name:"HSI", types:["HSI"], need:"Interfaces"},
+    {name:"Bring-Up & EOL", types:["BRINGUP-MATRIX"], need:"Bench and station"},
   ];
   const groups = new Map<string,{label:string; steps:{name:string; need:string; drafts:AIS140CoverageDocument[]}[]}>();
   for(const doc of documents){

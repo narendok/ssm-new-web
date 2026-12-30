@@ -51,7 +51,7 @@ test('Vault coverage panel renders compact source status and opens only saved pr
     onOpenDocument: () => {},
   }));
   assert.match(html, /AIS140 reference deliverables/);
-  assert.match(html, /18 source families matched to saved drafts/);
+  assert.match(html, /18 reference families matched in this view/);
   assert.match(html, /Open matched draft/);
   assert.match(html, /Draft · Unissued · Doc Rev 02 · Requirements Rev 1/);
   assert.match(html, /OTA command guide/);
@@ -167,8 +167,22 @@ test('coverage lists review actions separately from unmatched source families',a
  const {AIS140DeliverableCoveragePanel}=await import('../src/components/AIS140DeliverableCoveragePanel.tsx');
  const documents=['PCB-REVIEW','ECN-REVIEW','CLAIMS-REVIEW'].map(type=>({id:type,title:type,draftType:type}));
  const html=renderToStaticMarkup(React.createElement(AIS140DeliverableCoveragePanel,{project:{reference:'AIS140',title:'Tracker'},documents,onOpenDocument:()=>{}}));
- assert.match(html,/0\/18 source families/);
+ assert.match(html,/0\/18 reference families/);
  assert.equal((html.match(/Open PCB source review/g)||[]).length,3);
  assert.equal((html.match(/Open ECN applicability review/g)||[]).length,1);
  assert.equal((html.match(/Open Technical claims review/g)||[]).length,2);
+});
+
+test('visible BOM shortcut precedes collapsed references and excludes inaccessible families', async () => {
+  const React=require('react');
+  const {renderToStaticMarkup}=require('react-dom/server');
+  const {AIS140DeliverableCoveragePanel}=await import('../src/components/AIS140DeliverableCoveragePanel.tsx');
+  const html=renderToStaticMarkup(React.createElement(AIS140DeliverableCoveragePanel,{
+    project:{reference:'AIS140',title:'AIS140 tracker'},
+    documents:[{id:'bom-1',title:'Tentative BOM',projectId:'p',draftType:'BOM',savedRequirementBaseline:{projectRecordId:'p',sheetId:'s',revision:1,version:215,scope:'Client'}}],
+    onOpenDocument:()=>{}
+  }));
+  const quick=html.split('<details')[0];
+  assert.match(quick,/Preview Tentative BOM/);
+  assert.doesNotMatch(quick,/Preview KPA|Preview CRS/);
 });

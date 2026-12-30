@@ -86,23 +86,16 @@ export function AIS140DeliverableCoveragePanel({
   }
 
   return (
-    <details open={view.open} onToggle={e=>{if(view.open!==e.currentTarget.open)update({open:e.currentTarget.open});}} className="rounded-lg border bg-card px-3 py-2 text-xs">
-      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 font-semibold">
-        <FileText className="size-4 text-primary" aria-hidden="true" />
-        AIS140 reference deliverables
-        <span className="font-normal text-muted-foreground">
-          {linked}/{rows.length} source families matched to saved drafts · {draftReady} families have partial portal draft support
-        </span>
-      </summary>
+    <>
       {baselineDraftGroups(documents).map(group=><section key={group.key} className="mt-2 rounded-lg border bg-muted/20 p-2" aria-label={"Drafts on "+group.label}>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
           <strong>{group.label}</strong>
-          <span className="text-muted-foreground">Same requirements · verify citations in preview</span>
+          <span className="text-muted-foreground">Saved drafts visible to you</span>
         </div>
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-          {group.steps.map(({name,need,drafts})=><div key={name} className="min-w-0 rounded border bg-card p-2">
+        <div className="flex flex-wrap gap-2">
+          {group.steps.filter(step=>step.drafts.length).map(({name,need,drafts})=><div key={name} className="min-w-0 max-w-full flex-auto basis-44 rounded border bg-card p-2">
             <div className="flex flex-wrap justify-between gap-1"><strong>{name}</strong><span className="text-muted-foreground">{need}</span></div>
-            {drafts.length===0?<span className="text-muted-foreground">No visible draft</span>:drafts.length===1?
+            {drafts.length===1?
               <button type="button" className="text-primary underline" title={savedDraftContext(drafts[0]!)} onClick={()=>onOpenDocument(drafts[0]!)}>Preview {name} · #{drafts[0]!.id.slice(0,8)}</button>:
               <select className="mt-1 w-full rounded border bg-card p-1" aria-label={"Preview "+name+" on "+group.label} value="" onChange={e=>{
                 const draft=drafts.find(d=>d.id===e.target.value);
@@ -114,6 +107,14 @@ export function AIS140DeliverableCoveragePanel({
           </div>)}
         </div>
       </section>)}
+    <details open={view.open} onToggle={e=>{if(view.open!==e.currentTarget.open)update({open:e.currentTarget.open});}} className="rounded-lg border bg-card px-3 py-2 text-xs">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 font-semibold">
+        <FileText className="size-4 text-primary" aria-hidden="true" />
+        AIS140 reference deliverables
+        <span className="font-normal text-muted-foreground">
+          {linked}/{rows.length} reference families matched in this view · {draftReady} families have partial portal draft support
+        </span>
+      </summary>
       <details className="mt-2 text-muted-foreground">
         <summary className="cursor-pointer">How coverage works</summary>
         Coverage is scoped to this project and your role. Requirement approval is tracked separately: a frozen baseline stays approved while each document collects its own evidence, review and release.
@@ -220,5 +221,6 @@ export function AIS140DeliverableCoveragePanel({
         The Amendment 3 PDF, synthetic SOR, variant BOMs and six-tab bring-up workbook remain separate controlled sources; this list does not imply their technical values are approved.
       </p>
     </details>
+    </>
   );
 }
