@@ -245,12 +245,28 @@ export function SharedDocumentVault({
   });
   const savedDraft = parseVaultDraftSnapshot(draftQuery.data);
   const sourceType = savedDraft?.templateType;
-  const [comparison,setComparison]=useState({prs:"",dvp:""});
+  const [comparison,setComparison]=useState({key:"",dvp:""});
   const plansForPrs=draftPreviewOpen && !membership.isClient && current?.uploadScope==="internal" &&
     ["TECH-PRS","EHW-PRS","PRS"].includes(sourceType??"")
     ? draftSiblings(projectDraftList(current.projectId).filter(d=>d.uploadScope==="internal"),selected)
         .find(group=>group.label==="DVP")?.matches : undefined;
-  const comparedPlan=plansForPrs?.find(d=>comparison.prs===selected&&d.id===comparison.dvp);
+  const comparisonKey=plansForPrs?.length
+    ? JSON.stringify(["vault-dvp",membership.organizationId,membership.membershipId,current?.projectId,selected])
+    : "";
+  useEffect(()=>{
+    if(!comparisonKey)return;
+    try {
+      setComparison({key:comparisonKey,dvp:sessionStorage.getItem(comparisonKey)??""});
+    } catch { /* Storage is optional in private browsing. */ }
+  },[comparisonKey]);
+  function chooseComparison(dvp:string){
+    setComparison({key:comparisonKey,dvp});
+    try {
+      if(dvp)sessionStorage.setItem(comparisonKey,dvp);
+      else sessionStorage.removeItem(comparisonKey);
+    } catch { /* Keep the current selection in memory. */ }
+  }
+  const comparedPlan=plansForPrs?.find(d=>comparison.key===comparisonKey&&d.id===comparison.dvp);
   const comparisonQuery=useQuery({
     queryKey:["shared-vault-draft",membership.organizationId,membership.membershipId,comparedPlan?.id,comparedPlan?.updatedAt],
     enabled:Boolean(comparedPlan),
@@ -1193,7 +1209,7 @@ export function SharedDocumentVault({
       key={selected}
       verification={plansForPrs?.length ? {cases:comparedCases,control:<div className="flex flex-wrap items-center gap-2 text-xs print:hidden">
         <label className="flex flex-wrap items-center gap-2 font-medium">Compare DVP
-          <select className="max-w-full rounded border bg-card p-1.5" value={comparedPlan?.id??""} onChange={e=>setComparison({prs:selected,dvp:e.target.value})}>
+          <select className="max-w-full rounded border bg-card p-1.5" value={comparedPlan?.id??""} onChange={e=>chooseComparison(e.target.value)}>
             <option value="">Select a plan on this baseline</option>
             {plansForPrs.map(d=><option key={d.id} value={d.id}>{d.aiAssisted?"AI-assisted":d.manual?"Manual":"Standard"} · {d.updatedAt?.slice(0,10)} · #{d.id.slice(0,8)}</option>)}
           </select>
