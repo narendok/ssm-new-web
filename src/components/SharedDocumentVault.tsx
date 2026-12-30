@@ -1182,9 +1182,10 @@ export function SharedDocumentVault({
     </div>
     {draftPreviewOpen && current && hasDraft && !printableDraft && <Dialog open onOpenChange={setDraftPreviewOpen}>
       <DialogContent><DialogHeader><DialogTitle>Draft preview</DialogTitle></DialogHeader>
-        {draftQuery.isPending ? <p role="status">Loading draft…</p> : <div role="alert">
+        <p className="break-words text-sm">{current.title}</p>
+        {draftQuery.isFetching ? <p role="status">Loading draft…</p> : <div role="alert">
           <p>{draftQuery.isError ? "The draft could not be loaded." : "No readable draft is available."}</p>
-          <Button onClick={() => void draftQuery.refetch()}>Retry</Button>
+          <Button onClick={() => void draftQuery.refetch({cancelRefetch:false})}>Retry</Button>
         </div>}
       </DialogContent>
     </Dialog>}
