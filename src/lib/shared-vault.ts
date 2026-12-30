@@ -171,7 +171,8 @@ const savedRequirementBaselineSchema = z.object({
   version: z.number().int().positive(),
   scope: z.enum(["Client", "Internal"]),
 });
-export type VaultDisplayDocument={id:string;title:string;type:string;url:string;cloudDocumentId:string;departmentId?:string|undefined;projectId?:string|undefined;linkedRecordRefs:string[];part:string;revision?:string|undefined;updatedAt?:string|undefined;requirementRevision?:number|undefined;draftReleaseStatus?:string|undefined;lifecycle:"Draft";classification:string;uploadScope:"common"|"internal"|"client"|"department";savedRequirementBaseline?:PersistedDocumentDraftSnapshot["requirementBaseline"]|undefined;autoDraftSnapshot?:VaultDraftSnapshot|undefined};
+type DraftSummaryLink = { template:string; baseline:string; reference:string; priorId:string; priorRef:string };
+export type VaultDisplayDocument={draftSummaryLink?:DraftSummaryLink|undefined;id:string;title:string;type:string;url:string;cloudDocumentId:string;departmentId?:string|undefined;projectId?:string|undefined;linkedRecordRefs:string[];part:string;revision?:string|undefined;updatedAt?:string|undefined;requirementRevision?:number|undefined;draftReleaseStatus?:string|undefined;lifecycle:"Draft";classification:string;uploadScope:"common"|"internal"|"client"|"department";savedRequirementBaseline?:PersistedDocumentDraftSnapshot["requirementBaseline"]|undefined;autoDraftSnapshot?:VaultDraftSnapshot|undefined};
 /** Give architecture follow-up drafts a unique, readable title without inventing a controlled document revision. */
 export function nextArchitectureFollowUpTitle(projectReference:string,existingTitles:readonly string[]):string{
   const nextNumber=existingTitles.reduce((highest,title)=>{
@@ -267,7 +268,11 @@ export function vaultDisplayDocuments(documents:VaultDocument[],records:Analysis
     const savedRequirementBaseline=savedRequirementBaselineSchema.safeParse(doc.metadata["savedRequirementBaseline"]).data;
     const requirementRevision=typeof doc.metadata["requirementRevision"]==="number"?doc.metadata["requirementRevision"]:undefined;
     const draftReleaseStatus=text(doc.metadata["draftReleaseStatus"])||undefined;
-    return {id:doc.id,title:doc.title,type:doc.document_type,url:"",cloudDocumentId:doc.id,departmentId:doc.department_id||undefined,projectId,autoDraftSnapshot,savedRequirementBaseline,requirementRevision,draftReleaseStatus,
+    const draftSummaryLink = savedRequirementBaseline && savedRequirementBaseline.projectRecordId===projectId && draftReleaseStatus==="Unissued" && scope==="internal" ? {
+      template:text(doc.metadata["draftType"]), baseline:JSON.stringify(savedRequirementBaseline),
+      reference:text(doc.metadata["reference"]), priorId:text(doc.metadata["priorId"]), priorRef:text(doc.metadata["priorRef"]),
+    } : undefined;
+    return {draftSummaryLink,id:doc.id,title:doc.title,type:doc.document_type,url:"",cloudDocumentId:doc.id,departmentId:doc.department_id||undefined,projectId,autoDraftSnapshot,savedRequirementBaseline,requirementRevision,draftReleaseStatus,
       linkedRecordRefs:[doc.record_id,projectId].filter((id):id is string=>!!id),part:text(doc.metadata["reference"]),revision:text(doc.metadata["revision"])||undefined,
       lifecycle:"Draft",classification:"Internal",updatedAt:doc.updated_at,uploadScope:(["common","internal","client","department"].includes(scope)?scope:"department") as VaultDisplayDocument["uploadScope"]};
   });
@@ -277,6 +282,7 @@ export function vaultDisplayDocuments(documents:VaultDocument[],records:Analysis
  * The All revisions view still receives the original list, so no history is discarded.
  */
 type VaultDraftRevisionEntry={
+  draftSummaryLink?:DraftSummaryLink|undefined;
   id:string;title:string;type:string;projectId?:string|undefined;departmentId?:string|undefined;
   uploadScope?:VaultDisplayDocument["uploadScope"]|undefined;updatedAt?:string|undefined;
   autoDraftSnapshot?:VaultDraftSnapshot|undefined;
@@ -284,6 +290,16 @@ type VaultDraftRevisionEntry={
 export function latestVaultDraftRevisions<T extends VaultDraftRevisionEntry>(documents:readonly T[]):T[]{
   const superseded=new Set<string>();
   for(const child of documents){
+    // The list omits draft bodies. Only collapse an explicit, verified parent on the same frozen baseline.
+    const link=child.draftSummaryLink;
+    if(link?.priorId && link.priorRef && link.template && child.projectId && child.departmentId){
+      const parent=documents.find(d=>d.id===link.priorId);
+      const previous=parent?.draftSummaryLink;
+      if(parent && parent.id!==child.id && previous && previous.priorId!==child.id &&
+        parent.departmentId===child.departmentId && parent.projectId===child.projectId &&
+        previous.template===link.template && previous.baseline===link.baseline && previous.reference===link.priorRef)
+        superseded.add(parent.id);
+    }
     const prior=child.autoDraftSnapshot?.priorDraft;
     if(!prior||!child.projectId||!child.autoDraftSnapshot?.templateType)continue;
     const parent=documents.find(document=>document.id===prior.documentId);
