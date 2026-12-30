@@ -1,5 +1,36 @@
 /** Add proposed observations only. Never infer tolerances or executed results. */
 export function proposedObservation(id:string, target:string) {
+  const value=target.trim();
+  if(id==="INT-0013" && /\bsynthetic\b/i.test(value) && /\btractor\b/i.test(value) && /\btrailer\b/i.test(value)) return {
+    action:"Load the tractor and trailer profiles in an isolated model. Replay a paired trip and inspect both identifiers.",
+    expected:"The configured variant matches "+value+". Each reported identifier maps to its corresponding input profile.",
+    evidence:"Variant configuration, paired input identifiers and correlated output trace.",
+  };
+  if(id==="INT-0020" && /^yes, simulated receiver only[.] no new fleet app$/i.test(value)) return {
+    action:"Route a synthetic tracker message to the isolated receiver. Compare the message identifier at both ends and inspect the destination list.",
+    expected:value+". The simulated receiver records the same identifier without a new application or external delivery.",
+    evidence:"Route configuration and paired send and receive records.",
+  };
+  if(id==="INT-0139" && /^cellular packet data$/i.test(value)) return {
+    action:"Send a tagged test message through the simulated cellular data path and inspect the receiver log.",
+    expected:value+" carries the tagged message. Compare its payload with the receiver copy.",
+    evidence:"Transport configuration, tagged payload and corresponding receiver entry.",
+  };
+  if(id==="INT-0140" && /^LTE, no fallback in simulator$/i.test(value)) return {
+    action:"Establish the simulated LTE connection, then disable that bearer and inspect transport selection.",
+    expected:value+". No alternative transport is selected during loss of service.",
+    evidence:"Simulator bearer settings and timestamped transport selection log before and during loss.",
+  };
+  if(id==="INT-0141" && /^India$/i.test(value)) return {
+    action:"Load the proposed regional profile in the simulator and read back the active region.",
+    expected:"The active profile identifies India. This check does not establish regulatory conformity.",
+    evidence:"Profile revision and active region readback.",
+  };
+  if(id==="INT-0144" && /^removable SIM for bench prototype$/i.test(value)) return {
+    action:"Inspect the prototype slot with power disconnected. Check fit and removal using a test SIM under the bench procedure.",
+    expected:value+". The test SIM can be fitted and removed without rework.",
+    evidence:"Prototype revision, slot inspection and fit check record with subscriber identifiers omitted.",
+  };
   const scope:Record<string,string>={
     "INT-0017":"electrical and electronic functions",
     "INT-0018":"mechanical and enclosure design",
