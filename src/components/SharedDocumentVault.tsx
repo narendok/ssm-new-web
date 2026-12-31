@@ -610,12 +610,15 @@ export function SharedDocumentVault({
   const readsEngineering = internalHardwareDraft || Boolean(
     (architectureTemplate || eolSopDraft) && selectedDraftProject && scope === "internal",
   );
-  const draftEngineering = useQuery({
-    queryKey:["vault-engineering-sources",membership.organizationId,membership.membershipId,projectId],
-    queryFn:async()=>({records:people.data!.records,approvals:people.data!.approvals,projectRecords:projectsQuery.data!.records}),
-    enabled:editingDraft&&readsEngineering&&people.isSuccess&&projectsQuery.isSuccess,
-    staleTime:Infinity,
-  });
+  // Derive from the actor-scoped queries so an approval refresh cannot leave a stale copy.
+  const draftEngineering = {
+    data: editingDraft && readsEngineering && people.isSuccess && projectsQuery.isSuccess
+      ? {records:people.data.records,approvals:people.data.approvals,projectRecords:projectsQuery.data.records}
+      : undefined,
+    isPending:people.isPending||projectsQuery.isPending,
+    isFetching:people.isFetching||projectsQuery.isFetching,
+    isError:people.isError||projectsQuery.isError,
+  };
   const explicitSource = selectedDraftSource && !hardwareTemplate && !intakeTemplate && !eolSopDraft
     ? {reference:selectedDraftSource.reference,fields:stringFields(selectedDraftSource.fields)} : undefined;
   const draft = buildDocumentDraft(title,selectedDraftSource?.reference||kind,explicitSource,selectedDraftProject?{reference:selectedDraftProject.reference,fields:stringFields(selectedDraftProject.fields)}:undefined,activeDraftType);
@@ -648,7 +651,7 @@ export function SharedDocumentVault({
     : usesStationFixture ? scopeFixtureRecords(variantScope.records, recordId) : variantScope.records;
   const retestHistory = hardwareTemplate === "UNIT-EVIDENCE" ? buildHardwareRetestHistory(relatedEngineeringRecords,baseline,recordId) : undefined;
   const originalRecordIds = [...new Set([
-    ...engineeringOriginalRecordIds(scopedEngineeringRecords, hardwareTemplate === "BRINGUP-MATRIX" || hardwareTemplate === "UNIT-EVIDENCE", hardwareTemplate === "HSI"),
+    ...engineeringOriginalRecordIds(scopedEngineeringRecords, hardwareTemplate === "HSI" || hardwareTemplate === "BRINGUP-MATRIX" || hardwareTemplate === "UNIT-EVIDENCE", hardwareTemplate === "HSI"),
     ...(retestHistory?.evidenceRuns.map(run => run.id) ?? []),
   ])].sort();
   const readEngineeringOriginals = useServerFn(listEngineeringOriginals);

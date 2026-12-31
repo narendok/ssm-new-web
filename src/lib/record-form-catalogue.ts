@@ -482,6 +482,9 @@ function fieldsForRecordType(spec: RecordFormSpec, type: string): RecordField[] 
   ];
   if (type === "Schematic") return [
     ...fields,
+    {key:"hardwareRevision",label:"PCB revision covered by this schematic"},
+    {key:"oscillatorSource",label:"Clock source · crystal reference or internal oscillator, frequency and tolerance"},
+    {key:"clockEvidence",label:"Clock circuit · schematic sheet, net and MCU datasheet reference"},
     {key:"mcuPartNumber",label:"Microcontroller part number"},
     {key:"mcuPackage",label:"Microcontroller package"},
     {key:"mcuCoreSupply",label:"Microcontroller core or logic supply and source rail"},
@@ -504,6 +507,7 @@ function fieldsForRecordType(spec: RecordFormSpec, type: string): RecordField[] 
     {key:"firmwareRevision",label:"Firmware build or binary identity"},
     {key:"firmwareBuildDate",label:"Firmware build date",kind:"date"},
     {key:"firmwareChecksum",label:"Declared SHA-256"},
+    {key:"firmwareClockSetup",label:"Clock initialization · source, PLL, dividers, startup and fallback"},
     {key:"supportedPcbRevision",label:"Supported PCB revision"},
     {key:"programmingInstructions",label:"Programming instructions"},
     {key:"commandProtocol",label:"Command protocol"},

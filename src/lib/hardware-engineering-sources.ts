@@ -165,7 +165,7 @@ export function reviewTestExecutionPlan(records: readonly AnalysisRecord[], base
 
 const fieldRules: Record<string, readonly string[]> = {
   schematic: [
-    "mcuPartNumber", "mcuPackage", "mcuCoreSupply", "mcuOperatingClock", "externalMemoryConfiguration", "removableStorageInterface",
+    "mcuPartNumber", "mcuPackage", "mcuCoreSupply", "mcuOperatingClock", "oscillatorSource", "clockEvidence", "externalMemoryConfiguration", "removableStorageInterface",
     "hardwareRevision", "pinMap", "signalLevels", "powerDomains", "startupSequence", "faultHandling",
     "railEnablePins", "powerGoodTiming", "resetReleaseTiming", "watchdogWindow", "watchdogServiceInterval", "shutdownSequence",
     "activeCurrentBudget", "standbyCurrentBudget", "sleepCurrentBudget", "deepSleepCurrentBudget", "wakeSources",
@@ -176,7 +176,7 @@ const fieldRules: Record<string, readonly string[]> = {
   pinout: ["hardwareRevision", "pinMap", "signalLevels", "digitalInputSignals", "fixtureWiring", "loadMap", "harnessCircuitMap", "harnessWireSpecification", "signalDirections", "ncDnpCircuits", "pogoPinMap", "programmingDebugConstraints"],
   bom: ["hardwareRevision", "partsList", "approvedSubstitutions", "instrumentList", "loadMap", "mcuPartNumber", "mcuPackage"],
   fixture: ["stationRevision", "jigRevision", "fixtureWiring", "pogoPinMap", "harnessCircuitMap", "harnessWireSpecification", "signalDirections", "ncDnpCircuits", "relayMatrix", "loadMap", "instrumentList", "benchSupplyRating", "currentLimitSetting", "protectionLimits", "esdControls", "emergencyStop", "reversePolarityProtection", "currentFoldback"],
-  firmware: ["firmwareRevision", "firmwareBuildDate", "supportedPcbRevision", "programmingInstructions", "commandProtocol", "testModeEntry", "testModeExit", "expectedResponses", "serialLoggingContract", "startupSequence", "resetReleaseTiming", "watchdogWindow", "watchdogServiceInterval", "shutdownSequence", "wakeSources"],
+  firmware: ["firmwareClockSetup", "firmwareRevision", "firmwareBuildDate", "supportedPcbRevision", "programmingInstructions", "commandProtocol", "testModeEntry", "testModeExit", "expectedResponses", "serialLoggingContract", "startupSequence", "resetReleaseTiming", "watchdogWindow", "watchdogServiceInterval", "shutdownSequence", "wakeSources"],
   calibration: ["calibrationEvidence"],
   qualification: [],
   dfmea: ["failSafeDefaults", "faultHandling"],
@@ -964,6 +964,24 @@ export function mergeApprovedEngineeringSources<T extends {
         missing.delete(field);
         return [field, field === "firmwareOriginal" ? original!.name : declared!, `${firmwareEvidence} · SHA-256 ${declared} · Verified original`];
       }
+      if (["oscillatorSource","clockEvidence","firmwareClockSetup"].includes(field)) {
+        const drawings=usableSources.filter(s=>s.kind==="schematic");
+        const drawing=drawings.length===1?drawings[0]:undefined;
+        const pcb=drawing?.record.fields["hardwareRevision"]?.trim();
+        const pins=usableSources.filter(s=>s.kind==="pinout");
+        const conflict=pins.some(s=>s.record.fields["hardwareRevision"]?.trim()!==pcb);
+        const fw=field==="firmwareClockSetup";
+        const originalsForDrawing=(linkedOriginals??[]).filter(file=>file.recordId===drawing?.record.id&&file.revision===drawing?.revision&&file.documentType==="Schematic PDF");
+        const issue=!pcb?"Identify one approved schematic and its PCB revision"
+          :originalsForDrawing.length!==1||!originalsForDrawing[0]?.verified?"Verify one schematic PDF at the approved drawing revision"
+          :conflict?"Reconcile pinout and schematic PCB revisions"
+          :fw&&release?.record.fields["supportedPcbRevision"]?.trim()!==pcb?"Match one approved firmware release to PCB "+pcb
+          :fw&&firmwareProblem?firmwareProblem:"";
+        if(issue){
+          missing.add(field);
+          return [field,"BLOCKED — "+issue,[...drawings,...pins,...(fw?firmware:[])].map(describe).join(" | ")];
+        }
+      }
       const found = usableSources.flatMap(source => {
         const value = fieldRules[source.kind]?.includes(field) ? source.record.fields[field]?.trim() : undefined;
         if (!value) return [];
@@ -1066,7 +1084,7 @@ const verificationOwners: Readonly<Record<string, string>> = {
   shutdownSequence: "EHW / FW", activeCurrentBudget: "EHW / FW", standbyCurrentBudget: "EHW / FW",
   sleepCurrentBudget: "EHW / FW", deepSleepCurrentBudget: "EHW / FW", wakeSources: "EHW / FW", maximumWakeLatency: "EHW / FW",
   firmwareRevision: "FW", protocolDefinitions: "FW", commandProtocol: "FW", timingConstraints: "FW / EHW", programmingDebugConstraints: "EHW / FW",
-  mcuPartNumber: "EHW", mcuPackage: "EHW", mcuCoreSupply: "EHW", mcuOperatingClock: "EHW / FW",
+  oscillatorSource: "EHW", clockEvidence: "EHW", firmwareClockSetup: "FW", mcuPartNumber: "EHW", mcuPackage: "EHW", mcuCoreSupply: "EHW", mcuOperatingClock: "EHW / FW",
   externalMemoryConfiguration: "EHW / FW", removableStorageInterface: "EHW / FW",
   firmwareBuildDate: "FW", firmwareOriginal: "FW", firmwareChecksum: "FW", supportedPcbRevision: "FW / EHW", programmingInstructions: "FW",
   testModeEntry: "FW / QA", testModeExit: "FW / QA", expectedResponses: "FW", serialLoggingContract: "FW / QA",
