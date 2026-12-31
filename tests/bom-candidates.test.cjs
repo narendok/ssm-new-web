@@ -29,3 +29,11 @@ test('Smart BOM masters remain selectable without stock and pending parts stay e
  assert.deepEqual(rows.map(r=>[r.id,r.available]),[[id,4],['approved',0]])
  assert.deepEqual(inventoryMasters([], [item]),[])
 })
+test('candidate analysis follows both inventory and manual leads without committing stock',()=>{
+ for(const source of [pick,{requirement:pick.requirement,mpn:'SIM1',supplier:'Supplier'}]){
+ const line=addCandidate(sections,{...source,reason:'Evaluate GNSS fit',alternative:'External receiver',manufacturer:'Example',quantity:2},[item]).at(-1).rows[0];
+ for(const v of ['Evaluate GNSS fit','External receiver','Example','Qty per unit: 2','Purchasing review required','Tentative only'])assert.ok(line[1].includes(v));
+ assert.match(line[2],/INT-0022/);
+ }
+ for(const quantity of [0,-2,1.2])assert.throws(()=>addCandidate(sections,{...pick,reason:'Evaluate GNSS fit',quantity},[item]));
+});

@@ -741,7 +741,7 @@ export function DocumentStandardViewer({
                                     {row[1] ?? ""}
                                   </span>
                                 ) : (
-                                  <span className="text-foreground font-semibold">{row[1] ?? ""}</span>
+                                  <span className="whitespace-pre-line break-words text-foreground font-semibold">{row[1] ?? ""}</span>
                                 )}
                               </td>
                               <td className={`p-2.5 align-top font-mono text-[10px] text-muted-foreground ${isHardwareFeasibility ? "break-words [overflow-wrap:anywhere]" : ""}`}>

@@ -5,7 +5,7 @@ import {sharedTestSnapshotSchema} from "./shared-test.schema";
 import {candidateInput,addCandidate,inventoryMasters} from "./bom-candidates";
 import type {Json} from "@/integrations/supabase/types";
 
-const input=z.object({documentId:z.string().uuid(),requestId:z.string().uuid(),pick:candidateInput});
+const input=z.object({documentId:z.string().uuid(),requestId:z.string().uuid(),pick:candidateInput.refine(p=>!!p.reason,"Add a selection reason.")});
 export const saveBomCandidate=createServerFn({method:"POST"}).middleware([requireSupabaseAuth]).inputValidator(input).handler(async({data,context})=>{
  const db=context.supabase;
  if(import.meta.env.MODE!=="staging"||import.meta.env["VITE_SUPABASE_PROJECT_ID"]!=="nbmsfpdwpbfawxnfcdlo")throw Error("Shared TEST only.");

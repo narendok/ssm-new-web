@@ -1,5 +1,9 @@
 import {z} from "zod";
 export const candidateInput=z.object({
+  reason:z.string().trim().min(5).max(350).optional(),
+  alternative:z.string().trim().min(1).max(120).optional(),
+  quantity:z.number().int().positive().safe().optional(),
+  manufacturer:z.string().trim().min(1).max(80).optional(),
   requirement:z.string().trim().min(1).max(100),
   inventoryId:z.string().uuid().optional(),
   mpn:z.string().trim().regex(/^[a-z0-9][a-z0-9._/+()# -]{0,89}$/i).optional(),
@@ -41,6 +45,13 @@ export function addCandidate(sections:{title:string;rows:string[][]}[],pick:Pick
  const prior=sections.find(s=>s.title===candidateTitle)?.rows??[];
  if(prior.some(row=>row[0]?.toUpperCase()===code.toUpperCase()))throw Error("Part already listed in this draft.");
  const source=item?"Inventory · "+item.reference+" · "+item.title:"Supplier lead · "+choice.supplier+" · unverified";
- const row=[code,source+" · Tentative only",field.join(" · ")+(sar?" · SAR "+sar:"")];
+ const analysis=choice.reason?[
+   "Selection reason: "+choice.reason,
+   "Alternative: "+(choice.alternative||"Review required"),
+   "Manufacturer: "+(choice.manufacturer||"Unconfirmed"),
+   "Qty per unit: "+(choice.quantity??"Undecided"),
+   "Engineering and Purchasing review required"
+ ].join("\n"):"";
+ const row=[code,source+" · Tentative only"+(analysis?"\n"+analysis:""),field.join(" · ")+(sar?" · SAR "+sar:"")];
  return [...sections.filter(s=>s.title!==candidateTitle),{title:candidateTitle,rows:[...prior,row]}];
 }
