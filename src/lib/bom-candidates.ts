@@ -25,16 +25,22 @@ export function inventoryMasters(masters:readonly Master[],stock:readonly Item[]
      available:row?.available??0,isDemo:row?.isDemo??false};
  });
 }
-export function rankedInventory(items:Item[],query:string,context:string){
+export function rankedInventory(items:Item[],query:string,context:string,terms:readonly string[]=[]){
  const tokens=(s:string)=>s.toLowerCase().match(/[a-z0-9]+/g)??[];
  const keys=new Set(tokens(context).filter(w=>w.length>=3&&!/^(the|and|with|for|from|input|yes|only|requirement|function|shall|test|review|data)$/.test(w)));
  if(keys.has("gnss"))keys.add("gps");
  if(keys.has("lte"))keys.add("4g");
  if(keys.has("voltage"))keys.add("regulator");
+ const focus=new Set(tokens(terms.join(" ")).filter(w=>w.length>=3&&!/^(module|chip|sensor|receiver|location|tracking|device|board|component|unit|circuit|interface|part|power|for|and|with)$/.test(w)));
+ if(focus.has("gnss")||focus.has("gps")){focus.add("gnss");focus.add("gps")}
+ if(focus.has("lte"))focus.add("4g")
  return items.filter(p=>!p.isDemo&&!/obsolete|inactive|rejected|retired|blocked/i.test(p.status)).flatMap(item=>{
    const text=[item.title,item.mpn,item.reference,item.category,item.subcategory].join(" ").toLowerCase();
    if(!query.trim().toLowerCase().split(/\s+/).every(t=>text.includes(t)))return [];
-   const reasons=[...new Set(tokens(text).filter(t=>keys.has(t)))];
+   const words=[...new Set(tokens(text))];
+   const hits=words.filter(t=>focus.has(t));
+   if(terms.length&&!hits.length)return [];
+   const reasons=[...hits,...words.filter(t=>keys.has(t)&&!focus.has(t))];
    return [{item,reasons}];
  }).sort((a,b)=>b.reasons.length-a.reasons.length||Number(b.item.available>0)-Number(a.item.available>0)||a.item.title.localeCompare(b.item.title));
 }

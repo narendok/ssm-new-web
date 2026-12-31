@@ -35,7 +35,8 @@ export function BomPartPicker({draft,id,scope,architectures,onSaved}:{
  const architecture=arch.data?.sections.filter(s=>!s.title.startsWith("Locked targets")).flatMap(s=>[...(s.paragraphs??[]),...s.rows.map(row=>row.slice(0,2).join(" "))]).join(" ")??"";
  const stockItems=inventory.data?.items??[];
  const availability=new Map(stockItems.map(item=>[item.id,item]));
- const matches=rankedInventory(inventoryMasters(masters.data?.partOptions??[],stockItems),"",context+" "+architecture+" "+terms.join(" ")).filter(p=>!stock||(inventory.data?.stockLedgerAvailable&&p.item.available>0));
+ const eligible=rankedInventory(inventoryMasters(masters.data?.partOptions??[],stockItems),"",context+" "+architecture).filter(p=>!stock||(inventory.data?.stockLedgerAvailable&&p.item.available>0));
+ const matches=terms.length?rankedInventory(eligible.map(p=>p.item),"",context+" "+architecture,terms):eligible;
  const options=matches.map(({item,reasons})=>{
    const row=availability.get(item.id);
    return {value:item.id,label:[item.reference,item.title,item.mpn,row&&inventory.data?.stockLedgerAvailable?"available "+row.available+" "+row.unit:"Stock unknown",reasons.length?"Match "+reasons.slice(0,3).join(", "):""].filter(Boolean).join(" · ")};
@@ -61,7 +62,7 @@ export function BomPartPicker({draft,id,scope,architectures,onSaved}:{
  </div>
  {sar&&arch.isError&&<p role="alert">Could not load the architecture. Select another source.</p>}
  <div className="flex flex-wrap items-center gap-2">
- <label><input type="checkbox" checked={stock} onChange={e=>setStock(e.target.checked)}/> In stock</label>
+ <label><input type="checkbox" checked={stock} onChange={e=>{setStock(e.target.checked);setPartId("")}}/> In stock</label>
  {input?.controlledLedger&&input.facts.some(f=>f.id===req)&&<Button size="sm" variant="outline" onClick={()=>run(async()=>{
    const result=await suggest({data:{documentId:id,version:input.baseline.version,inventoryTermsFor:req}});
    setTerms(result.map(t=>t.text));setPartId("");
@@ -83,7 +84,7 @@ export function BomPartPicker({draft,id,scope,architectures,onSaved}:{
  <InventoryPartAdd label="Inventory part" value={partId} options={options} onChange={setPartId}
    disabled={!req||!!sar&&!arch.data||busy} onAdd={()=>void add({inventoryId:partId})}/>
  </div>
- {masters.isPending?<p>Loading approved parts…</p>:masters.error?<Button variant="outline" onClick={()=>void masters.refetch()}>Retry inventory</Button>:!matches.length?<p role="status" className="text-muted-foreground">{stock?"No confirmed stock. Clear In stock to see all approved parts.":"No approved or released inventory parts available."}</p>:<small>Choose a requirement and part. Add Part saves a new tentative draft.</small>}
+ {masters.isPending?<p>Loading approved parts…</p>:masters.error?<Button variant="outline" onClick={()=>void masters.refetch()}>Retry inventory</Button>:!matches.length?<p role="status" className="text-muted-foreground">{eligible.length?"No matching parts. Clear AI terms to search all eligible parts.":stock?"No confirmed stock. Clear In stock to see all approved parts.":"No approved or released inventory parts available."}</p>:<small>{terms.length?matches.length+" keyword matches · verify fit before adding.":"Choose a requirement and part. Add Part saves a new tentative draft."}</small>}
  {inventory.error&&<button type="button" onClick={()=>void inventory.refetch()}>Stock unavailable · Retry</button>}
  {manual&&<div className="flex flex-wrap gap-2 rounded-md bg-muted p-3">
  <input className={field+" w-full sm:w-32"} aria-label="Supplier" value={supplier} onChange={e=>{setSupplier(e.target.value);setMessage("")}}/>

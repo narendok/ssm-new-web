@@ -44,3 +44,11 @@ test('margin claims stay tentative with explicit evidence gaps',()=>{
  assert.match(line({evidence:'DS rev B'}),/Proposed margin: Review required\nEvidence reference \(unverified\): DS rev B/)
  assert.throws(()=>line({margin:'x'.repeat(201)}))
 })
+
+test('AI terms narrow inventory even when unrelated blocks appear in SAR',()=>{
+ const parts=[item,{...item,title:'LTE module'},{...item,title:'Temperature sensor'}]
+ const matches=rankedInventory(parts,'','LTE module temperature sensor',['GNSS receiver module','navigation sensor'])
+ assert.deepEqual(matches.map(x=>x.item.title),['GPS module'])
+ assert.deepEqual(rankedInventory(parts,'','LTE',['module']),[])
+ assert.equal(rankedInventory(parts,'','LTE',[]).length,3)
+})
