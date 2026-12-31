@@ -6,7 +6,8 @@ export function selectArchitectureLinks(eligible:readonly ArchitectureChoice[],p
   const sources:ArchitectureChoice[]=[];
   const invalid:string[]=[];
   const groups=architectureInputs.map(([type,label])=>{
-    const options=eligible.filter(row=>row.type===type).sort((a,b)=>
+    const options=eligible.filter(row=>row.type===type||(type==="KEY-PARTS"&&row.type==="BOM")).sort((a,b)=>
+      Number(b.type==="BOM")-Number(a.type==="BOM")||
       (Date.parse(b.updatedAt)||0)-(Date.parse(a.updatedAt)||0)||a.id.localeCompare(b.id));
     const choice=pins[type]?options.find(row=>row.id===pins[type]):options[0];
     if(choice)sources.push(choice);

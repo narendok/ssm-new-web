@@ -13,7 +13,7 @@ export function ArchitectureChoices({selection,kind,onPick,disabled}:{
            disabled={!options.length}
            title={choice ? choice.reference+" · "+choice.updatedAt.slice(0,10) : undefined} onChange={event=>onPick(type,event.target.value)}>
            {!choice&&<option value="" disabled>{selection.invalid.includes(label)?"Re-select source":"No matching draft"}</option>}
-           {options.map(option=><option key={option.id} value={option.id}>#{option.id.slice(0,8)} · {kind(option.id)}</option>)}
+           {options.map(option=><option key={option.id} value={option.id}>{option.type==="BOM"?"BOM · ":option.type==="KEY-PARTS"?"KPA · ":""}#{option.id.slice(0,8)} · {kind(option.id)}</option>)}
          </select>
        </label>)}
    </div>

@@ -155,15 +155,15 @@ export function buildSystemArchitectureDraft(
   ];
   const bomRecords = projectEvidence.filter((record) => /\bbom\b/i.test(`${record.type} ${record.title} ${record.reference}`));
   const architectureRecords = projectEvidence.filter((record) => /architecture|kpa|design decision/i.test(`${record.type} ${record.title} ${record.reference}`));
-  const keyParts = linkedDrafts.find(source=>source.type==="KEY-PARTS");
-  const candidates = kpa?.templateType === "KEY-PARTS" && kpa.projectRecordId === sheet.project_record_id &&
+  const keyParts = linkedDrafts.find(source=>source.type==="BOM"||source.type==="KEY-PARTS");
+  const candidates = kpa && kpa.templateType===keyParts?.type && kpa.releaseStatus==="Unissued" && kpa.projectRecordId === sheet.project_record_id &&
     kpa.requirementBaseline?.sheetId === sheet.id && kpa.requirementBaseline.version === sheet.version &&
-    kpa.requirementBaseline.revision === sheet.revision && kpa.requirementBaseline.sourceRecordId === sheet.source_record_id
-    ? kpa.sections.find(section => section.title === "Tentative BOM · reference candidates only")?.rows : undefined;
+    kpa.requirementBaseline.revision === sheet.revision && kpa.requirementBaseline.sourceRecordId === sheet.source_record_id && kpa.requirementBaseline.scope===sheet.scope
+    ? kpa.sections.find(section => section.title === (kpa.templateType==="BOM"?"Tentative parts for engineering review":"Tentative BOM · reference candidates only"))?.rows : undefined;
   const evidenceRows: ArchitectureDraftRow[] = [
     ...linkedDrafts.map(source=>[source.type, source.reference + " · Unissued · same frozen baseline", "Vault document " + source.id]),
-    ...(keyParts && candidates ? candidates.map(([label,value])=>[
-      label ?? "Component", "Tentative BOM evidence · " + (value ?? "").replace(/^Tentative · /, ""), "Vault document " + keyParts.id,
+    ...(keyParts && candidates ? candidates.map(([label,value,trace])=>[
+      label ?? "Component", (keyParts.type==="BOM"?"Candidate only · Engineering review open · ":"Tentative BOM evidence · ") + (value ?? "").replace(/^Tentative · /, ""), "Vault document " + keyParts.id + (keyParts.type==="BOM"&&trace?" · "+trace:""),
     ]) : []),
     ...architectureRecords.map((record) => [
       "Architecture / KPA source",

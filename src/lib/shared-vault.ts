@@ -248,7 +248,7 @@ export function architectureSources(documents: readonly VaultDocument[], sheet: 
     const baseline = savedRequirementBaselineSchema.safeParse(meta["savedRequirementBaseline"]).data;
     const type = text(meta["draftType"]);
     const reference = text(meta["reference"]);
-    if (!baseline || !reference || !["TECH-PRS","DVP-PLAN","KEY-PARTS"].includes(type) ||
+    if (!baseline || !reference || !["TECH-PRS","DVP-PLAN","KEY-PARTS","BOM"].includes(type) ||
         meta["scope"] !== "internal" || meta["draftReleaseStatus"] !== "Unissued" ||
         meta["projectId"] !== sheet.project_record_id || baseline.projectRecordId !== sheet.project_record_id ||
         baseline.sheetId !== sheet.id || baseline.sourceRecordId !== sheet.source_record_id ||

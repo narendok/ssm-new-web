@@ -746,7 +746,7 @@ export function SharedDocumentVault({
   const sarSelection=selectArchitectureLinks(eligibleSar,sarPins);
   const sarSources=sarSelection.sources;
   const invalidSar=architectureTemplate && sarSelection.invalid.length>0;
-  const kpaSource = sarSources.find(source => source.type === "KEY-PARTS");
+  const kpaSource = sarSources.find(source => source.type === "KEY-PARTS" || source.type === "BOM");
   const kpaQuery = useQuery({
     queryKey: ["shared-vault-draft", membership.organizationId, membership.membershipId, kpaSource?.id, kpaSource?.updatedAt],
     queryFn: () => loadDraft({data:{documentId:kpaSource!.id}}),
