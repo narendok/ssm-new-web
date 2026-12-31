@@ -85,3 +85,22 @@ export function purchasingFields(lead:ReturnType<typeof supplierLeads>[number],s
  if(lead.trace!==target&&!lead.trace.startsWith(target+" · SAR "))throw Error("Candidate differs from the locked requirement.");
  return {customerRequirementParameterId:param.id,customerRequirementLabel:param.label,customerRequirementValue:value.finalValue};
 }
+
+type ReviewData=Pick<import("./shared-test.schema").SharedTestSnapshot,"records"|"approvals"|"departments">;
+export function purchasingStatus(data:ReviewData,documentId:string,baseline:{sheetId:string;version:number;projectRecordId:string},lead:ReturnType<typeof supplierLeads>[number]){
+ const samePart=data.records.filter(({record_type,fields:f})=>record_type==="Part"&&
+   f["projectId"]===baseline.projectRecordId&&f["mpn"]===lead.mpn&&
+   f["customerRequirementSheetId"]===baseline.sheetId&&f["customerRequirementVersion"]===baseline.version&&
+   f["supplierLead"]===lead.supplier&&String(f["customerRequirementLabel"]).startsWith(lead.master+" · "));
+ const exact=samePart.filter(r=>r.fields["bomDraftId"]===documentId);
+ if(!exact.length)return samePart.length?"Other BOM revision · review separately":undefined;
+ if(exact.length>1)return "Multiple part requests · reconcile with Purchasing";
+ const record=exact[0]!;
+ const pur=data.departments.find(d=>d.code==="PUR")?.id;
+ const reviews=data.approvals.filter(a=>pur&&a.record_id===record.id&&a.reviewer_department_id===pur)
+   .sort((a,b)=>Date.parse(b.updated_at)-Date.parse(a.updated_at));
+ const latest=reviews[0];
+ const status=latest&&!reviews.some(r=>r.updated_at===latest.updated_at&&r.outcome!==latest.outcome)
+   ?latest.outcome:"review not confirmed";
+ return record.reference+" · Purchasing "+status;
+}

@@ -10,7 +10,7 @@ import {getSharedInventoryPartCatalog} from "@/lib/shared-inventory.functions";
 import {getSharedVaultDraft} from "@/lib/shared-vault.functions";
 import {parseVaultDraftSnapshot,type VaultDraftSnapshot} from "@/lib/shared-vault";
 import {saveBomCandidate,searchMouserCandidate} from "@/lib/bom-candidates.functions";
-import {supplierLeads,inventoryMasters,rankedInventory,candidateInput,type PickPart} from "@/lib/bom-candidates";
+import {purchasingStatus,supplierLeads,inventoryMasters,rankedInventory,candidateInput,type PickPart} from "@/lib/bom-candidates";
 
 export function BomPartPicker({draft,id,scope,architectures,onSaved}:{
  draft:VaultDraftSnapshot;id:string;scope:string[];architectures:{id:string;ref:string}[];
@@ -59,13 +59,13 @@ export function BomPartPicker({draft,id,scope,architectures,onSaved}:{
  <strong>Key Part Selection + Tentative BOM</strong>
  {masters.data&&!masters.error&&supplierLeads(draft.sections).map(lead=>{
    const data=masters.data!;
-   const record=data.records.find(r=>r.record_type==="Part"&&r.fields["projectId"]===draft.projectRecordId&&r.fields["mpn"]===lead.mpn&&r.fields["customerRequirementSheetId"]===draft.requirementBaseline?.sheetId&&r.fields["customerRequirementVersion"]===draft.requirementBaseline?.version);
-   const review=record&&data.approvals.find(a=>a.record_id===record.id&&a.reviewer_department_id===data.departments.find(d=>d.code==="PUR")?.id);
+   const status=draft.requirementBaseline&&purchasingStatus(data,id,draft.requirementBaseline,lead);
    const member=data.membership;
    const allowed=!member.is_client&&(member.role==="admin"||member.role==="department_lead"&&member.department_code==="EHW");
    return <div key={lead.mpn} className="flex flex-wrap items-center gap-2 text-xs">
      <strong>{lead.mpn}</strong> {lead.supplier} · {lead.master}
-     {record?<span>{record.reference} · Purchasing {review?.outcome??"review not confirmed"}</span>:allowed&&
+     {status&&<span>{status}</span>}
+     {(!status||status.startsWith("Other BOM revision"))&&allowed&&
       <Button size="sm" variant="outline" onClick={()=>run(async()=>{
         const requestId=requests.get(lead.mpn)??crypto.randomUUID();
         requests.set(lead.mpn,requestId);

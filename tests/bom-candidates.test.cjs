@@ -62,3 +62,18 @@ test('Purchasing requests require a saved supplier lead and exact selected param
  assert.throws(()=>purchasingFields(lead,{...sheet,parameter_values:{local:{finalValue:'No'}}}))
  assert.throws(()=>purchasingFields(lead,{...sheet,parameter_values:{local:{finalValue:'Yes',required:false}}}))
 })
+
+test('Purchasing status is scoped to the exact draft, supplier and locked requirement',()=>{
+ const {purchasingStatus}=require('../src/lib/bom-candidates.ts')
+ const baseline={sheetId:'sheet',version:201,projectRecordId:'project'}
+ const lead={master:'INT-0144',mpn:'socket',supplier:'supplier'}
+ const fields={projectId:'project',customerRequirementSheetId:'sheet',customerRequirementVersion:201,mpn:'socket',supplierLead:'supplier',customerRequirementLabel:'INT-0144 · SIM',bomDraftId:'draft'}
+ const record={id:'part',record_type:'Part',reference:'R1',fields}
+ const approval={record_id:'part',reviewer_department_id:'pur',outcome:'approved',updated_at:'2026-01-01'}
+ const data={departments:[{code:'PUR',id:'pur'}],records:[record],approvals:[approval,{...approval,outcome:'pending',updated_at:'2026-02-01'}]}
+ assert.equal(purchasingStatus(data,'draft',baseline,lead),'R1 · Purchasing pending')
+ assert.match(purchasingStatus(data,'new',baseline,lead),/Other BOM revision/)
+ for(const change of [{master:'INT-0022'},{supplier:'other'}])assert.equal(purchasingStatus(data,'draft',baseline,{...lead,...change}),undefined)
+ assert.equal(purchasingStatus(data,'draft',{...baseline,version:202},lead),undefined)
+ assert.match(purchasingStatus({...data,records:[record,record]},'draft',baseline,lead),/Multiple/)
+})
