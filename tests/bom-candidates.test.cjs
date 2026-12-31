@@ -37,3 +37,10 @@ test('candidate analysis follows both inventory and manual leads without committ
  }
  for(const quantity of [0,-2,1.2])assert.throws(()=>addCandidate(sections,{...pick,reason:'Evaluate GNSS fit',quantity},[item]));
 });
+
+test('margin claims stay tentative with explicit evidence gaps',()=>{
+ const line=extra=>addCandidate(sections,{...pick,reason:'Evaluate GNSS fit',variant:'Bench',...extra},[item]).at(-1).rows[0][1]
+ assert.match(line({margin:'Check supply range'}),/Variant: Bench\nProposed margin: Check supply range\nEvidence reference \(unverified\): Missing/)
+ assert.match(line({evidence:'DS rev B'}),/Proposed margin: Review required\nEvidence reference \(unverified\): DS rev B/)
+ assert.throws(()=>line({margin:'x'.repeat(201)}))
+})

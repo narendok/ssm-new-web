@@ -1,5 +1,8 @@
 import {z} from "zod";
 export const candidateInput=z.object({
+  variant:z.string().trim().min(1).max(80).optional(),
+  margin:z.string().trim().min(1).max(200).optional(),
+  evidence:z.string().trim().min(1).max(200).optional(),
   reason:z.string().trim().min(5).max(350).optional(),
   alternative:z.string().trim().min(1).max(120).optional(),
   quantity:z.number().int().positive().safe().optional(),
@@ -48,6 +51,8 @@ export function addCandidate(sections:{title:string;rows:string[][]}[],pick:Pick
  const analysis=choice.reason?[
    "Selection reason: "+choice.reason,
    "Alternative: "+(choice.alternative||"Review required"),
+   ...(choice.variant?["Variant: "+choice.variant]:[]),
+   ...(choice.margin||choice.evidence?["Proposed margin: "+(choice.margin||"Review required"),"Evidence reference (unverified): "+(choice.evidence||"Missing")]:[]),
    "Manufacturer: "+(choice.manufacturer||"Unconfirmed"),
    "Qty per unit: "+(choice.quantity??"Undecided"),
    "Engineering and Purchasing review required"

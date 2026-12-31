@@ -19,6 +19,7 @@ export function BomPartPicker({draft,id,scope,architectures,onSaved}:{
  const [open,setOpen]=useState(false),[partId,setPartId]=useState(""),[supplier,setSupplier]=useState("Mouser"),[mpn,setMpn]=useState("");
  const [manual,setManual]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
  const [terms,setTerms]=useState<string[]>([]);
+ const [variant,setVariant]=useState(""),[margin,setMargin]=useState(""),[evidence,setEvidence]=useState("");
  const [reason,setReason]=useState(""),[alternative,setAlternative]=useState(""),[manufacturer,setManufacturer]=useState(""),[qty,setQty]=useState("");
  const suggest=useServerFn(refineAis140);
  const input=refinementInput(draft);
@@ -43,7 +44,7 @@ export function BomPartPicker({draft,id,scope,architectures,onSaved}:{
  const add=(part:Partial<PickPart>)=>run(async()=>{
    if(reason.trim().length<5)throw Error("Explain why this candidate fits the requirement.");
    if(qty&&(!Number.isSafeInteger(Number(qty))||Number(qty)<1))throw Error("Enter a positive whole quantity or leave it blank.");
-   const pick=candidateInput.safeParse({requirement:req,...part,reason,alternative:alternative.trim()||undefined,manufacturer:manufacturer.trim()||undefined,quantity:qty?Number(qty):undefined,...(sar?{architectureId:sar}:{})});
+   const pick=candidateInput.safeParse({requirement:req,...part,reason,variant:variant.trim()||undefined,margin:margin.trim()||undefined,evidence:evidence.trim()||undefined,alternative:alternative.trim()||undefined,manufacturer:manufacturer.trim()||undefined,quantity:qty?Number(qty):undefined,...(sar?{architectureId:sar}:{})});
    if(!pick.success)throw Error("Choose a requirement and enter a valid supplier and part number.");
    await onSaved(await save({data:{documentId:id,pick:pick.data,requestId:crypto.randomUUID()}}));
  });
@@ -55,7 +56,7 @@ export function BomPartPicker({draft,id,scope,architectures,onSaved}:{
  {open&&<fieldset disabled={busy} className="mt-3 grid gap-3">
  <strong>Key Part Selection + Tentative BOM</strong>
  <div className="grid gap-2 sm:grid-cols-2">
- <select className={field} aria-label="Link requirement" value={req} onChange={e=>{setReq(e.target.value);setPartId("");setTerms([]);setMessage("");setReason("");setAlternative("");setManufacturer("");setQty("")}}><option value="">Choose a locked requirement</option>{rows.map(([k,v])=><option key={k} value={k?.split(" - ")[0]}>{k} · {v}</option>)}</select>
+ <select className={field} aria-label="Link requirement" value={req} onChange={e=>{setReq(e.target.value);setPartId("");setTerms([]);setMessage("");setVariant("");setMargin("");setEvidence("");setReason("");setAlternative("");setManufacturer("");setQty("")}}><option value="">Choose a locked requirement</option>{rows.map(([k,v])=><option key={k} value={k?.split(" - ")[0]}>{k} · {v}</option>)}</select>
  <select className={field} aria-label="Architecture context" value={sar} onChange={e=>setSar(e.target.value)}><option value="">Requirements only</option>{architectures.map(a=><option key={a.id} value={a.id}>SAR · {a.ref}</option>)}</select>
  </div>
  {sar&&arch.isError&&<p role="alert">Could not load the architecture. Select another source.</p>}
@@ -65,13 +66,16 @@ export function BomPartPicker({draft,id,scope,architectures,onSaved}:{
    const result=await suggest({data:{documentId:id,version:input.baseline.version,inventoryTermsFor:req}});
    setTerms(result.map(t=>t.text));setPartId("");
  })}>AI shortlist</Button>}
- <Button size="sm" variant="outline" onClick={()=>{setManual(!manual);setMessage("")}}>Supplier / Mouser</Button></div>
+ <Button size="sm" variant="outline" onClick={()=>{setManual(!manual);setMargin("");setEvidence("");setManufacturer("");setReason("");setAlternative("");setQty("");setMessage("")}}>Supplier / Mouser</Button></div>
  {!!terms.length&&<div className="flex flex-wrap items-center gap-2 text-xs">AI search terms
  {terms.map(t=><button type="button" key={t} className="rounded-full border px-2 py-1" onClick={()=>{setTerms([t]);setPartId("")}}>{t}</button>)}
  <button type="button" className="underline" onClick={()=>{setTerms([]);setPartId("")}}>Clear</button></div>}
  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
  <div className="col-span-full grid gap-2 sm:grid-cols-2">
  <textarea className={field+" sm:col-span-2"} rows={2} maxLength={350} aria-label="Selection reason" placeholder="Why this part fits the requirement and what still needs verification" value={reason} onChange={e=>setReason(e.target.value)}/>
+ <input className={field} maxLength={80} aria-label="Applicable variant" placeholder="Applicable variant" value={variant} onChange={e=>setVariant(e.target.value)}/>
+ <input className={field} maxLength={200} aria-label="Design margin" placeholder="Margin · rating vs target, units and conditions" value={margin} onChange={e=>setMargin(e.target.value)}/>
+ <input className={field} maxLength={200} aria-label="Evidence reference" placeholder="Datasheet revision, page or calculation reference" value={evidence} onChange={e=>setEvidence(e.target.value)}/>
  <input className={field} maxLength={120} aria-label="Alternative" placeholder="Alternative or trade-off" value={alternative} onChange={e=>setAlternative(e.target.value)}/>
  <div className="flex gap-2"><input className={field+" flex-1"} maxLength={80} aria-label="Manufacturer" placeholder="Manufacturer" value={manufacturer} onChange={e=>setManufacturer(e.target.value)}/>
  <input className={field+" w-28"} type="number" min="1" step="1" aria-label="Quantity per unit" placeholder="Qty/unit" value={qty} onChange={e=>setQty(e.target.value)}/></div>
