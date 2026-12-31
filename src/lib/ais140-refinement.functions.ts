@@ -25,6 +25,7 @@ export const refineAis140 = createServerFn({ method: "POST" })
       if (!department) throw Error("Only the owning department lead can refine this draft.");
     }
     const input = refinementInput(parseVaultDraftSnapshot(doc.snapshot));
+    if(input?.type==="HSI")throw Error("HSI requires board-specific evidence. Requirement-only drafting is unavailable.");
     if (!input || input.baseline.version !== data.version) throw Error("Reopen the locked AIS140 draft.");
     if (input.controlledLedger) {
       // A document can be edited independently of the sheet. Only the exact

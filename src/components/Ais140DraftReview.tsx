@@ -31,6 +31,16 @@ export function Ais140DraftReview({ draft, documentId, onSave, sources=[] }: {
   const [error, setError] = useState("");
   const input = refinementInput(draft);
   if (!input) return null;
+  if(input.type==="HSI")return <aside className="no-print border-b p-4 text-sm" aria-label="PCB evidence required">
+    <strong>Historical requirements draft · PCB mapping unavailable</strong>
+    <p className="mt-1 text-xs">This draft cannot guide wiring or firmware. Hardware and Firmware must link the applicable board revision and verify these sources.</p>
+    <ul className="mt-2 list-disc pl-5 text-xs space-y-1">
+      <li>Schematic and netlist — connector power, ground, signal direction and voltage levels</li>
+      <li>MCU pinout and datasheet — pins, peripherals, watchdog and clock configuration</li>
+      <li>Firmware interface definition — initialization, timing, diagnostics and fault handling</li>
+    </ul>
+    <p className="mt-2 text-xs text-muted-foreground">The saved text below records earlier assumptions only.</p>
+  </aside>;
   const first=draft.sections[0];
   const narrative=isNarrative(first?.title);
   const savedLabel=narrative ? first?.title===narrativeTitle ? "AI-assisted text" : "manual text" : "AI summary";
