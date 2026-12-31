@@ -58,7 +58,7 @@ function frozenBaselineFollowUp(value: string, baseline: Pick<InputSheet, "revis
   const approvedRevision = `approved Rev ${baseline.revision} v${baseline.version}`;
   return value
     .replace(/\bpending criteria review\b/gi, "require documented acceptance criteria")
-    .replace(/\b([^.;]+?)\s+pending\s+(.+?)\s+review\b/gi, (_match, subject: string, reviewer: string) =>
+    .replace(/\b([^.;]+?)\s+pending\s+([^.;!?\r\n]+?)\s+review\b/gi, (_match, subject: string, reviewer: string) =>
       `${subject}${/\band\b/i.test(subject) ? " remain" : " remains"} open for ${reviewer} technical review`)
     .replace(/\btechnical review is pending\b/gi, "technical follow-up remains open")
     .replace(/\b(.+?) review of (.+?) is pending\b/gi, "$1 technical follow-up on $2 remains open")

@@ -338,7 +338,7 @@ export function normalizeFrozenRequirementSourceNote(
       `${subject} remains an open technical follow-up; criteria require definition`)
     // A locked applicability decision can still have technical follow-ups.
     // Use wording that does not read like the requirements approval is pending.
-    .replace(/\b([^.;]+?)\s+pending\s+(.+?)\s+review\b/gi, (_match, subject: string, reviewers: string) =>
+    .replace(/\b([^.;]+?)\s+pending\s+([^.;!?\r\n]+?)\s+review\b/gi, (_match, subject: string, reviewers: string) =>
       `${subject}${/\b(and|or)\b/i.test(subject) ? " remain" : " remains"} open for ${reviewers} technical review`)
     .replace(/confirm precise applicability and criteria with QA\.?/gi,
       `Applicability is frozen in approved Rev ${baseline.revision} v${baseline.version}; confirm test acceptance criteria with QA.`)
