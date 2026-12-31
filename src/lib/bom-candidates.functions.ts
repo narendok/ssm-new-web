@@ -2,10 +2,11 @@ import {createServerFn} from "@tanstack/react-start";
 import {z} from "zod";
 import {requireSupabaseAuth} from "@/integrations/supabase/auth-middleware";
 import {sharedTestSnapshotSchema} from "./shared-test.schema";
-import {candidateInput,addCandidate,inventoryMasters} from "./bom-candidates";
+import {supplierLeads,purchasingFields,candidateInput,addCandidate,inventoryMasters} from "./bom-candidates";
 import type {Json} from "@/integrations/supabase/types";
 
-const input=z.object({documentId:z.string().uuid(),requestId:z.string().uuid(),pick:candidateInput.refine(p=>!!p.reason,"Add a selection reason.")});
+const base=z.object({documentId:z.string().uuid(),requestId:z.string().uuid()});
+const input=z.union([base.extend({reviewMpn:z.string().min(1).max(90)}).strict(),base.extend({pick:candidateInput.refine(p=>!!p.reason,"Add a selection reason.")}).strict()]);
 export const saveBomCandidate=createServerFn({method:"POST"}).middleware([requireSupabaseAuth]).inputValidator(input).handler(async({data,context})=>{
  const db=context.supabase;
  if(import.meta.env.MODE!=="staging"||import.meta.env["VITE_SUPABASE_PROJECT_ID"]!=="nbmsfpdwpbfawxnfcdlo")throw Error("Shared TEST only.");
@@ -24,8 +25,29 @@ export const saveBomCandidate=createServerFn({method:"POST"}).middleware([requir
  const doc=await read(data.documentId,"BOM"),original=doc.meta.draftSnapshot,b=original.requirementBaseline;
  if(m.role!=="admin"&&!(await db.from("departments").select("id").eq("organization_id",m.organization_id).eq("id",doc.department_id!).eq("lead_member_id",m.membership_id).eq("active",true).maybeSingle()).data)throw Error("Only the owning lead may add parts.");
  const rpc=db as unknown as {rpc:(name:string,args?:Record<string,Json>)=>Promise<{data:unknown,error:{message:string}|null}>};
- const sheets=z.object({sheets:z.array(z.object({id:z.string(),status:z.string(),project_record_id:z.string().nullable(),version:z.number(),revision:z.number()}))}).parse((await rpc.rpc("get_project_input_sheets")).data);
+ const snapshotData=(await rpc.rpc("get_project_input_sheets")).data;
+ const sheets=z.object({sheets:z.array(z.object({id:z.string(),status:z.string(),project_record_id:z.string().nullable(),version:z.number(),revision:z.number()}))}).parse(snapshotData);
  if(!sheets.sheets.some(s=>s.id===b.sheetId&&s.status==="Approved"&&s.project_record_id===original.projectRecordId&&s.project_record_id===b.projectRecordId&&s.version===b.version&&s.revision===b.revision))throw Error("Reopen the current locked baseline.");
+ if("reviewMpn" in data){
+   const lead=supplierLeads(original.sections).find(l=>l.mpn===data.reviewMpn);
+   if(!lead)throw Error("Select a saved supplier candidate with rationale.");
+   const sheet=z.object({source_record_id:z.string().uuid(),scope:z.enum(["Client","Internal"]),
+     custom_parameters:z.array(z.object({id:z.string(),label:z.string()})),
+     parameter_values:z.record(z.object({finalValue:z.string().optional(),required:z.boolean().optional()}))
+   }).parse(z.object({sheets:z.array(z.object({id:z.string()}).passthrough())}).parse(snapshotData).sheets.find(s=>s.id===b.sheetId));
+   const link=purchasingFields(lead,sheet);
+   const payload={record_type:"Part",title:lead.mpn+" · "+link.customerRequirementLabel,project_id:b.projectRecordId,
+     reference:"HLPL-PART-"+data.requestId.replaceAll("-","").toUpperCase(),department_id:doc.department_id,
+     notes:lead.notes+"\n"+lead.trace+"\nDraft "+doc.meta.reference,fields:{
+       revision:"01",mpn:lead.mpn,category:"Electronic component",unit:"pcs",release_status:"Engineering_Only",
+       procurementReviewStatus:"pending",costingStatus:"pending",projectId:b.projectRecordId,
+       bomDraftId:data.documentId,bomDraftReference:doc.meta.reference,supplierLead:lead.supplier,
+       customerRequirementSheetId:b.sheetId,customerRequirementRevision:b.revision,customerRequirementVersion:b.version,
+       customerRequirementSourceRecordId:sheet.source_record_id,customerRequirementScope:sheet.scope,...link}};
+   const result=await rpc.rpc("create_project_part_request",{p_payload:payload,p_request_id:data.requestId});
+   if(result.error)throw Error(result.error.message);
+   return z.object({id:z.string().uuid(),reference:z.string(),status:z.literal("pending_purchasing_review")}).parse(result.data);
+ }
  let sar:string|undefined;
  if(data.pick.architectureId){
    const other=await read(data.pick.architectureId,"ARCH"),base=other.meta.draftSnapshot.requirementBaseline;

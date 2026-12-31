@@ -66,3 +66,22 @@ export function addCandidate(sections:{title:string;rows:string[][]}[],pick:Pick
  const row=[code,source+" · Tentative only"+(analysis?"\n"+analysis:""),field.join(" · ")+(sar?" · SAR "+sar:"")];
  return [...sections.filter(s=>s.title!==candidateTitle),{title:candidateTitle,rows:[...prior,row]}];
 }
+
+export function supplierLeads(sections:readonly {title:string;rows:string[][]}[]){
+ return (sections.find(s=>s.title===candidateTitle)?.rows??[]).flatMap(([mpn,notes,trace])=>{
+   const supplier=notes?.match(/^Supplier lead · (.+?) · unverified · Tentative only\nSelection reason: .+/)?.[1];
+   const master=trace?.match(/^(INT-\d{4}) - /)?.[1];
+   return mpn&&supplier&&master?[{mpn,supplier,master,notes,trace}]:[];
+ });
+}
+
+export function purchasingFields(lead:ReturnType<typeof supplierLeads>[number],sheet:{
+ custom_parameters:{id:string;label:string}[];parameter_values:Record<string,{finalValue?:string|undefined;required?:boolean|undefined}>
+}){
+ const params=sheet.custom_parameters.filter(p=>p.label.startsWith(lead.master+" · "));
+ const param=params[0],value=param&&sheet.parameter_values[param.id];
+ if(!param||params.length!==1||!value?.finalValue?.trim()||value.required===false)throw Error("Missing or ambiguous locked requirement.");
+ const target=param.label.replace(" · "," - ")+" · "+value.finalValue;
+ if(lead.trace!==target&&!lead.trace.startsWith(target+" · SAR "))throw Error("Candidate differs from the locked requirement.");
+ return {customerRequirementParameterId:param.id,customerRequirementLabel:param.label,customerRequirementValue:value.finalValue};
+}

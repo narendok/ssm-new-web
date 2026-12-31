@@ -52,3 +52,13 @@ test('AI terms narrow inventory even when unrelated blocks appear in SAR',()=>{
  assert.deepEqual(rankedInventory(parts,'','LTE',['module']),[])
  assert.equal(rankedInventory(parts,'','LTE',[]).length,3)
 })
+
+test('Purchasing requests require a saved supplier lead and exact selected parameter',()=>{
+ const {supplierLeads,purchasingFields}=require('../src/lib/bom-candidates.ts')
+ const sheet={custom_parameters:[{id:'local',label:'INT-0022 · GNSS'}],parameter_values:{local:{finalValue:'Yes'}}}
+ const [lead]=supplierLeads(addCandidate(sections,{requirement:pick.requirement,mpn:'SIM1',supplier:'Supplier',reason:'Compare receivers'},[],'SAR-A'))
+ assert.equal(purchasingFields(lead,sheet).customerRequirementParameterId,'local')
+ assert.deepEqual(supplierLeads(addCandidate(sections,pick,[item])),[])
+ assert.throws(()=>purchasingFields(lead,{...sheet,parameter_values:{local:{finalValue:'No'}}}))
+ assert.throws(()=>purchasingFields(lead,{...sheet,parameter_values:{local:{finalValue:'Yes',required:false}}}))
+})

@@ -10,12 +10,13 @@ import {getSharedInventoryPartCatalog} from "@/lib/shared-inventory.functions";
 import {getSharedVaultDraft} from "@/lib/shared-vault.functions";
 import {parseVaultDraftSnapshot,type VaultDraftSnapshot} from "@/lib/shared-vault";
 import {saveBomCandidate,searchMouserCandidate} from "@/lib/bom-candidates.functions";
-import {inventoryMasters,rankedInventory,candidateInput,type PickPart} from "@/lib/bom-candidates";
+import {supplierLeads,inventoryMasters,rankedInventory,candidateInput,type PickPart} from "@/lib/bom-candidates";
 
 export function BomPartPicker({draft,id,scope,architectures,onSaved}:{
  draft:VaultDraftSnapshot;id:string;scope:string[];architectures:{id:string;ref:string}[];
  onSaved:(result:{id:string;reference:string})=>Promise<void>;
 }){
+ const [requests]=useState(()=>new Map<string,string>());
  const [open,setOpen]=useState(false),[partId,setPartId]=useState(""),[supplier,setSupplier]=useState("Mouser"),[mpn,setMpn]=useState("");
  const [manual,setManual]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
  const [terms,setTerms]=useState<string[]>([]);
@@ -56,6 +57,25 @@ export function BomPartPicker({draft,id,scope,architectures,onSaved}:{
  <span className="text-xs text-muted-foreground">Tentative only · No stock reservation</span></div>
  {open&&<fieldset disabled={busy} className="mt-3 grid gap-3">
  <strong>Key Part Selection + Tentative BOM</strong>
+ {masters.data&&!masters.error&&supplierLeads(draft.sections).map(lead=>{
+   const data=masters.data!;
+   const record=data.records.find(r=>r.record_type==="Part"&&r.fields["projectId"]===draft.projectRecordId&&r.fields["mpn"]===lead.mpn&&r.fields["customerRequirementSheetId"]===draft.requirementBaseline?.sheetId&&r.fields["customerRequirementVersion"]===draft.requirementBaseline?.version);
+   const review=record&&data.approvals.find(a=>a.record_id===record.id&&a.reviewer_department_id===data.departments.find(d=>d.code==="PUR")?.id);
+   const member=data.membership;
+   const allowed=!member.is_client&&(member.role==="admin"||member.role==="department_lead"&&member.department_code==="EHW");
+   return <div key={lead.mpn} className="flex flex-wrap items-center gap-2 text-xs">
+     <strong>{lead.mpn}</strong> {lead.supplier} · {lead.master}
+     {record?<span>{record.reference} · Purchasing {review?.outcome??"review not confirmed"}</span>:allowed&&
+      <Button size="sm" variant="outline" onClick={()=>run(async()=>{
+        const requestId=requests.get(lead.mpn)??crypto.randomUUID();
+        requests.set(lead.mpn,requestId);
+        const result=await save({data:{documentId:id,requestId,reviewMpn:lead.mpn}});
+        setMessage(result.reference+" · Purchasing review requested. No order placed.");
+        await masters.refetch();
+      })}>Request Purchasing review</Button>}
+   </div>;
+ })}
+
  <div className="grid gap-2 sm:grid-cols-2">
  <select className={field} aria-label="Link requirement" value={req} onChange={e=>{setReq(e.target.value);setPartId("");setTerms([]);setMessage("");setVariant("");setMargin("");setEvidence("");setReason("");setAlternative("");setManufacturer("");setQty("")}}><option value="">Choose a locked requirement</option>{rows.map(([k,v])=><option key={k} value={k?.split(" - ")[0]}>{k} · {v}</option>)}</select>
  <select className={field} aria-label="Architecture context" value={sar} onChange={e=>setSar(e.target.value)}><option value="">Requirements only</option>{architectures.map(a=><option key={a.id} value={a.id}>SAR · {a.ref}</option>)}</select>
