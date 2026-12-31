@@ -112,6 +112,8 @@ export function checkProposal(raw: unknown, facts: {id:string;value:string;label
     if (sources.length !== section.ids.length) throw Error("Unknown or duplicate requirement reference.");
     const original = sources.map(f => f.value + " " + f.label).join(" ");
     const output = section.heading + " " + section.text;
+    if(/\b(?:guarantees?|guaranteed|ensures?|achieves?|meets?|provides?|delivers?|certified(?: to| for)?)\s+(?:an? |the |full |required |target |rated )*IP\d{2}\b|\bIP\d{2}\s+(?:protection |rating )?(?:is )?(?:guaranteed|achieved|certified|assured)\b/i.test(output))
+      throw Error("Ingress protection is a target only. Remove unsupported qualification claims.");
     if (sources.some(f=>f.id==="AIS140-A3-TRAILER-ID" && /\bpassive\b/i.test(f.value)) &&
         /\btag(?:,?\s+(?:that|which))?\s+(?:reads\b|(?:shall|must|will|can)\s+read\b)/i.test(section.text))
       throw Error("Check trailer identification. The tracker reads the passive tag. Correct the reader before saving.");

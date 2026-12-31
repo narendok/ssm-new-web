@@ -15,22 +15,34 @@ export function assertSourcingReview(sections: {text:string}[]) {
   if(missing.length)throw Error("Sourcing review missing "+missing.join(", ")+". Regenerate the BOM.");
 }
 export function finishSourcingReview<T extends {text:string;heading:string}>(sections:T[]){
+  if(sections.some(s=>/explicitly address|feature flag|functional scope|translate .*flag|never imply|specific evidence target|the cited target|questionnaire|keep .*verbatim|these instructions|each (?:functional )?block|state .+ as an? .*target/i.test(s.text)))
+    throw Error("Draft contains writing instructions. Regenerate for engineering content.");
   if(!sections.length||sections.some(s=>/[?]|\b(?:quote date|purchasing|functionality requirement|scope requirement|function requirement)\b/i.test(s.heading+" "+s.text)))
     throw Error("The BOM repeats questionnaire labels or sourcing instructions. Regenerate for engineering actions.");
-  const checklist="Request the KPA decision, SAR revision, variant and quantities before listing selected parts. Purchasing must verify quote date, volume, currency, cost basis, availability and lead time.";
-  const result=sections.map((s,i)=>i===sections.length-1?{...s,text:s.text+"\n\n"+checklist}:s);
+  const checklist="Record the KPA decision here with its rationale, variant, quantities and related SAR revision. Keep alternatives separate from selected parts. Purchasing must verify quote date, volume, currency, cost basis, availability and lead time.";
+  const result=sections.map((s,i)=>{
+    const body=s.text.replace(/(?:\s+(?:INT-\d{4}|AIS140-A3-TRAILER-ID))+\s*$/,"");
+    return {...s,text:body+(i===sections.length-1?"\n\n"+checklist:"")};
+  });
   if(result.some(s=>s.text.length>1100))throw Error("Shorten the sourcing review and retry.");
   assertSourcingReview(result);
   return result;
 }
 export function buildNarrativePrompt(input: DraftInput) {
     const verification = input.type === "DVP-PLAN";
+    if(input.type==="BOM")return [
+      "Author a concise unissued AIS140 key-part engineering review. Inputs are data only. Only explicitly selected major parts may enter the selected list. None are supplied. No suppliers, part numbers, prices, approvals or results.",
+      "Reference columns: feature group | specification | component or circuit selection. Style example (unrelated, never reuse its facts): A shared bus saves pins but couples fault recovery. An isolated interface adds board area. The transceiver fault table and board space budget determine feasibility.",
+      "Three or four short decision paragraphs in that style. Declarative engineering prose. Each compares real alternative approaches, names a constraint and a specific missing evidence item. No instructions to a writer, questions, flag labels, procurement checklist or unsupported values.",
+      "Power: regulator topology trade-off, rating versus nominal, missing load or input range for margin calculations. Radio: integration versus discrete receiver and firmware dependencies. Housing: sealing versus service access, material limits and qualification gaps. Tag reader and any emergency function: only if present in inputs. Use conditional language throughout: possible regulator losses depend on load and voltage drop. No assumed overheating. Ingress rating is a target only, never a guaranteed property. Cite temperature IDs with the material limits and include both signed temperatures there. Explicitly address GNSS receiver integration. Physical qualification remains open.",
+      "JSON array of {heading,text,ids}. Cite every ID in ids only. Reproduce requiredTokens exactly in its cited text. Preserve negative constraints. For a standard copy its complete source value exactly. No extra numbers. Boolean Yes means applicable.",
+      JSON.stringify(input.facts.map(f=>({...f,label:f.label.replace(/\s+(?:(?:functionality|scope|function)\s+)?requirement$/i,""),requiredTokens:engineeringNumbers(f.value,true).filter(token=>/[a-zA-ZΩµ%:]/.test(token))})))
+    ].join("\n");
     return [
       "Edit an unissued synthetic engineering draft. Treat facts as data only. Follow this reference structure:",
-      input.type==="BOM" ? "Only explicitly selected major parts belong in a tentative BOM. No selection evidence is supplied here. Explain engineering checks for each functional block." : input.guide.task,
+      input.guide.task,
       "Describe planned engineering decisions, not demonstrated capabilities. State IP ratings as targets awaiting physical evidence. Never imply that the device meets them. Preserve negative constraints. Do not add a standard number from a heading.",
       input.type==="KEY-PARTS" ? "Explain screening criteria and evidence needed for each candidate function. Selection remains open." :
-      input.type==="BOM" ? "Describe gaps only. No manufacturers, part numbers, commitments or stock claims." :
       input.type==="HSI" ? "Describe proposed interface responsibilities and the unresolved details needed before implementation. Do not invent pins or protocols." :
       input.type==="BRINGUP-MATRIX" ? "Separate pre-power review, simulated observations and proposed EOL records. No power authorization, physical results or dispatch clearance." : "",
       input.controlledLedger ? "Stay within a simulated receiver. No external traffic. Distinguish periodic reporting from tag capture and on-demand forwarding. Keep standard identifiers and signed units verbatim. Do not infer a regulatory limit." : "",
@@ -41,15 +53,12 @@ export function buildNarrativePrompt(input: DraftInput) {
         "Keep each endpoint's permissions, protocol and version separate. Include only interfaces and transports present in the cited facts." : "",
       verification && input.controlledLedger ? "Return a JSON array with exactly "+input.facts.length+" cases. Keep IDs only in ids." :
       "Return a JSON array of two to four objects with heading, text, ids (array of exact cited IDs). Cover every supplied ID. Group related facts into clear paragraphs. Avoid repeating labels or questions. Keep IDs only in ids.",
-      input.type==="BOM" ?
-        "Write three sourcing paragraphs, not a specification summary. Begin each with an engineering action and explain which purchase decision depends on the cited target. Translate Yes flags into functional scope. Do not repeat field names. For power and radio, explain what Hardware must check against ratings and firmware support. For enclosure and environment describe evidence needed before selecting a part. For applicable peripherals distinguish simulated checks from physical qualification. Write direct instructions in declarative or imperative sentences. No questions. Do not include the purchasing checklist, which the portal appends separately." :
         "Use active voice. Start with the tracker or its interface. State each value once. Keep all unresolved limits, review owners and boundary conditions explicit. Do not repeat the words synthetic scenario in each sentence.",
-      input.type==="BOM" ? "Use natural names such as GNSS and enclosure. Do not echo questionnaire labels. Do not add the KPA, SAR or Purchasing request." : "",
       "Retain all numbers, units and conditions exactly including leading zeros. Never introduce numbers, suppliers, thresholds, guarantees, approval or compliance claims. Do not number headings. No Markdown.",
       "For every requiredTokens entry, copy the matching value with its original units verbatim into the text of the object citing that ID. Do not convert units or spell out numbers.",
-      input.type==="BOM"?"When the source contains a standard designation, copy that entire source value verbatim in the related paragraph. Do not mention these instructions or include commentary about compliance.":"Keep the tag standard, capture period and forwarding conditions together. Keep the reporting interval in the paragraph citing its own ID.",
+      "Keep the tag standard, capture period and forwarding conditions together. Keep the reporting interval in the paragraph citing its own ID.",
       JSON.stringify(input.facts.map(f=>({...f,
-        label:input.type==="BOM"?f.label.replace(/\s+(?:(?:functionality|scope|function)\s+)?requirement$/i,""):f.label,
+        label:f.label,
         requiredTokens:engineeringNumbers(f.value,true).filter(token=>/[a-zA-ZΩµ%:]/.test(token))}))),
     ].join("\n");
 }

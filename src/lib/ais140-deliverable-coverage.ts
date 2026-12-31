@@ -120,8 +120,7 @@ export function baselineDraftGroups(documents: readonly AIS140CoverageDocument[]
     {name:"CRS", types:["TECH-CRS"], need:"Customer scope"},
     {name:"PRS", types:["TECH-PRS","EHW-PRS"], need:"Locked parameters"},
     {name:"DVP", types:["DVP-PLAN"], need:"Test criteria"},
-    {name:"KPA", types:["KEY-PARTS"], need:"Part selection"},
-    {name:"Tentative BOM", types:["BOM"], need:"Candidate parts"},
+    {name:"Tentative BOM + Key Part Selection", types:["BOM","KEY-PARTS"], need:"Engineering and Purchasing"},
     {name:"SAR", types:["ARCH"], need:"Architecture decision"},
     {name:"HSI", types:["HSI"], need:"Interfaces"},
     {name:"Bring-Up & EOL", types:["BRINGUP-MATRIX"], need:"Bench and station"},
@@ -134,6 +133,16 @@ export function baselineDraftGroups(documents: readonly AIS140CoverageDocument[]
     if(key==="unknown")continue;
     if(!groups.has(key))groups.set(key,{label,steps:stages.map(({name,need})=>({name,need,drafts:[]}))});
     groups.get(key)!.steps[index]!.drafts.push(doc);
+  }
+  for(const group of groups.values()){
+    const parts=group.steps.find(s=>s.name==="Tentative BOM + Key Part Selection");
+    if(!parts?.drafts.length)continue;
+    const isBom=(d:AIS140CoverageDocument)=>(d.autoDraftSnapshot?.templateType??d.draftType)==="BOM";
+    parts.drafts.sort((a,b)=>Number(isBom(b))-Number(isBom(a)));
+    if(!parts.drafts.some(isBom)){
+      parts.name="Key Part Selection";
+      parts.need="Standalone analysis only";
+    }
   }
   return Array.from(groups,([key,group])=>({key,...group}));
 }
