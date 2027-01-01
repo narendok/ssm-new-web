@@ -205,7 +205,7 @@ function SharedOperationalWorkspaceContent({
     setRecordSourcePreviewUrl(previewUrl);
     return () => URL.revokeObjectURL(previewUrl);
   }, [recordFile]);
-  async function save(action: SharedTestAction, payload: Record<string, SharedJson>) {
+  async function save(action: SharedTestAction, payload: Record<string, SharedJson>, reportToCaller = false) {
     if (lock.current) return false;
     lock.current = true;
     setBusy(true);
@@ -224,6 +224,7 @@ function SharedOperationalWorkspaceContent({
       const message = e instanceof Error ? e.message : "Save failed. Your input is preserved.";
       setError(sharedStageSaveError(action, message));
       void refreshShared();
+      if (reportToCaller) throw new Error(sharedStageSaveError(action, message));
       return false;
     } finally {
       setBusy(false);
@@ -1204,7 +1205,7 @@ function SharedOperationalWorkspaceContent({
           onRequestStageReview={canRequestReview ? async (projectId, stageCode, notes) => {
             const project = data.records.find(record => record.id === projectId);
             if (!project) return false;
-            return await save("request_stage_completion", { project_id: projectId, stage_code: stageCode, notes: notes || "", expected_updated_at: project.updated_at });
+            return await save("request_stage_completion", { project_id: projectId, stage_code: stageCode, notes: notes || "", expected_updated_at: project.updated_at }, true);
           } : undefined}
           onAdvanceStage={canDecideGate ? async (projectId, targetStage, notes) => {
             const project = data.records.find(record => record.id === projectId);
