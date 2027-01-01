@@ -1292,7 +1292,7 @@ function SharedOperationalWorkspaceContent({
           if (!open && !busy) setForm(null);
         }}
       >
-        <DialogContent className="w-[calc(100vw-2rem)] max-w-3xl max-h-[85vh] overflow-x-hidden overflow-y-auto">
+        <DialogContent className="w-[calc(100vw-2rem)] max-w-3xl max-h-[85vh] overflow-x-hidden overflow-y-auto data-[state=closed]:hidden">
           <DialogHeader>
             <DialogTitle>
               {form === "update_record"

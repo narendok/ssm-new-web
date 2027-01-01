@@ -1024,7 +1024,7 @@ export function DepartmentProjectWorkspace(props: Props) {
       )}
 
       <Dialog open={Boolean(stageWorkCode)} onOpenChange={(open) => { if (!open) { setStageWork(null); setStageTaskMessage(""); } }}>
-        <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl data-[state=closed]:hidden">
           <DialogHeader>
             <DialogTitle>Stage work · {stageWorkCode}</DialogTitle>
             <DialogDescription>{project?.reference} · {project?.title}</DialogDescription>
