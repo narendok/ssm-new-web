@@ -75,6 +75,13 @@ export function Ais140DraftReview({ draft, documentId, onSave, sources=[] }: {
   }
 
   return <section aria-label="AI draft review" className="no-print border-b bg-card p-4 text-sm">
+    {input.type==="BRINGUP-MATRIX" && <aside aria-label="Bring-up readiness" className="mb-3 rounded-md border p-3">
+      <strong>Planning only · No power or dispatch authorization</strong>
+      <div className="mt-2 grid gap-3 text-xs sm:grid-cols-2">
+        <div><b>Bench · Before power</b><p>Confirm the board variant, schematic and safe limits. Record stop conditions before testing.</p></div>
+        <div><b>EOL · Before station use</b><p>Verify the jig connection map, fixture revision and firmware build. Record measured results separately for each unit.</p></div>
+      </div>
+    </aside>}
     <div className="mx-auto max-w-5xl space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
