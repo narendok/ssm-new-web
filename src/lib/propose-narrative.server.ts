@@ -35,8 +35,14 @@ export function trimRepeatedHold(text:string) {
 
 export function assertBringupActions(rows: readonly {heading:string;text:string}[]) {
   const [bench, station] = rows;
+  const stationText=rows.find(row=>row.heading==="EOL simulation")?.text||"";
+  const captureClause=stationText.split(/[.!?]+/).find(clause=>/\b(?:tag capture|trailer tag|read and store)\b/i.test(clause))||"";
+  const hasCaptureCadence=/\b\d+\s*(?:minutes?|seconds?|s)\b/i.test(captureClause);
+  const comparesCapture=/\b(?:compare|versus|vs\.?|against)\b/i.test(captureClause);
+  const mergedForward=/\bforward(?:ing)?\b[^.]*\b(?:reporting interval|\d+\s*s)\b/i.test(stationText);
+  if(hasCaptureCadence&&comparesCapture||hasCaptureCadence&&mergedForward)
+    throw Error("Keep tag capture and forwarding timing independent from periodic reporting.");
   if (rows.some(row=>/\b(?:yes|requirements?)\b|stop before safety review|paragraph|citing|\bids?\b of the input|separate bench procedure/i.test(row.text))) throw Error("Rewrite questionnaire labels as actions and specify a pre-power hold.");
-  if (rows.some(row=>/\b(?:reporting interval of|forward(?:ing)? at reporting interval)\b/i.test(row.text)) && /\b(?:read and store|store)\b/i.test(rows.find(row=>row.heading==="EOL simulation")?.text||"")) throw Error("Separate tag capture and forwarding timing from periodic reporting.");
   if (rows.length !== 2 || !bench || !station || bench.heading !== "Bench review" || station.heading !== "EOL simulation" ||
       !/^(Check|Review|Identify|Confirm|Compare)\b/i.test(bench.text) ||
       !/\bstop\b/i.test(bench.text) || !/\bjig\b/i.test(bench.text) ||
@@ -76,7 +82,7 @@ export function buildNarrativePrompt(input: DraftInput) {
         "Use active voice. Start with the tracker or its interface. State each value once. Keep all unresolved limits, review owners and boundary conditions explicit. Do not repeat the words synthetic scenario in each sentence.",
       "Retain all numbers, units and conditions exactly including leading zeros. Never introduce numbers, suppliers, thresholds, guarantees, approval or compliance claims. Do not number headings. No Markdown.",
       "For every requiredTokens entry, copy the matching value with its original units verbatim into the text of the object citing that ID. Do not convert units or spell out numbers.",
-      input.type==="BRINGUP-MATRIX" ? "For a passive tag, the tracker reads and stores the identifier. Verify forwarding separately. Never repeat drafting instructions or mention paragraphs or citations." : "Keep the tag standard, capture period and forwarding conditions together. Keep the reporting interval in the paragraph citing its own ID.",
+      input.type==="BRINGUP-MATRIX" ? "The tracker reads and stores the passive tag identifier. Never describe the passive tag as injecting data or as a reader. Verify forwarding separately. Never repeat drafting instructions or mention paragraphs or citations." : "Keep the tag standard, capture period and forwarding conditions together. Keep the reporting interval in the paragraph citing its own ID.",
       JSON.stringify(input.facts.map(f=>({...f,
         label:input.type==="BRINGUP-MATRIX" ? f.label.replace(/\brequirement\b/gi,"").trim() : f.label,
         value:input.type==="BRINGUP-MATRIX" ? f.value.replace(/^Yes\b/i,"In scope") : f.value,
