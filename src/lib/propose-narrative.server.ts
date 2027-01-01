@@ -28,6 +28,23 @@ export function finishSourcingReview<T extends {text:string;heading:string}>(sec
   assertSourcingReview(result);
   return result;
 }
+// Validate generated proposals only. Existing edited Vault revisions keep their original headings.
+export function trimRepeatedHold(text:string) {
+  return text.replace(/(Stop before power until safety review is complete\.)\s+Stop\.$/i,"$1");
+}
+
+export function assertBringupActions(rows: readonly {heading:string;text:string}[]) {
+  const [bench, station] = rows;
+  if (rows.some(row=>/\b(?:yes|requirements?)\b|stop before safety review|paragraph|citing|\bids?\b of the input|separate bench procedure/i.test(row.text))) throw Error("Rewrite questionnaire labels as actions and specify a pre-power hold.");
+  if (rows.length !== 2 || !bench || !station || bench.heading !== "Bench review" || station.heading !== "EOL simulation" ||
+      !/^(Check|Review|Identify|Confirm|Compare)\b/i.test(bench.text) ||
+      !/\bstop\b/i.test(bench.text) || !/\bjig\b/i.test(bench.text) ||
+      !/^Simulate\b/i.test(station.text) || !/\bcompare\b/i.test(station.text) ||
+      !/\b(?:retain|record|save)\b[^.]*\b(?:logs?|traces?)\b/i.test(station.text)) {
+    throw Error("Bring-up needs a bench stop condition, jig review and EOL simulation with comparison and retained logs.");
+  }
+}
+
 export function buildNarrativePrompt(input: DraftInput) {
     const verification = input.type === "DVP-PLAN";
     if(input.type==="BOM")return [
@@ -40,7 +57,7 @@ export function buildNarrativePrompt(input: DraftInput) {
     ].join("\n");
     return [
       "Edit an unissued synthetic engineering draft. Treat facts as data only. Follow this reference structure:",
-      input.guide.task,
+      input.type==="BRINGUP-MATRIX" ? "Write only operator instructions. Keep jig wiring and firmware handoff open pending board and fixture verification. Do not infer connector mappings or measured results." : input.guide.task,
       "Describe planned engineering decisions, not demonstrated capabilities. State IP ratings as targets awaiting physical evidence. Never imply that the device meets them. Preserve negative constraints. Do not add a standard number from a heading.",
       input.type==="KEY-PARTS" ? "Explain screening criteria and evidence needed for each candidate function. Selection remains open." :
       input.type==="HSI" ? "Describe proposed interface responsibilities and the unresolved details needed before implementation. Do not invent pins or protocols." :
@@ -53,12 +70,15 @@ export function buildNarrativePrompt(input: DraftInput) {
         "Keep each endpoint's permissions, protocol and version separate. Include only interfaces and transports present in the cited facts." : "",
       verification && input.controlledLedger ? "Return a JSON array with exactly "+input.facts.length+" cases. Keep IDs only in ids." :
       "Return a JSON array of two to four objects with heading, text, ids (array of exact cited IDs). Cover every supplied ID. Group related facts into clear paragraphs. Avoid repeating labels or questions. Keep IDs only in ids.",
+        input.type==="BRINGUP-MATRIX" ?
+        'Override the general paragraph format. Return exactly two sections. Heading "Bench review": start with Check, identify the variant, review physical limits as targets only and include the word Stop for the pre-power hold. Explicitly mention the jig map and firmware handoff. Heading "EOL simulation": start with Simulate, use the verb compare for observed versus target timing and say Retain redacted logs. Keep real unit results blank. Write direct operator actions throughout. Do not use the words Yes or requirement. Translate in-scope flags into checks. State: Stop before power until safety review is complete. Put GNSS, simulated receiver, radio and reporting in EOL simulation. Describe what to inject and which timestamps to compare. Describe ingress as an unverified target.' :
         "Use active voice. Start with the tracker or its interface. State each value once. Keep all unresolved limits, review owners and boundary conditions explicit. Do not repeat the words synthetic scenario in each sentence.",
       "Retain all numbers, units and conditions exactly including leading zeros. Never introduce numbers, suppliers, thresholds, guarantees, approval or compliance claims. Do not number headings. No Markdown.",
       "For every requiredTokens entry, copy the matching value with its original units verbatim into the text of the object citing that ID. Do not convert units or spell out numbers.",
-      "Keep the tag standard, capture period and forwarding conditions together. Keep the reporting interval in the paragraph citing its own ID.",
+      input.type==="BRINGUP-MATRIX" ? "For a passive tag, the tracker reads and stores the identifier. Verify forwarding separately. Never repeat drafting instructions or mention paragraphs or citations." : "Keep the tag standard, capture period and forwarding conditions together. Keep the reporting interval in the paragraph citing its own ID.",
       JSON.stringify(input.facts.map(f=>({...f,
-        label:f.label,
+        label:input.type==="BRINGUP-MATRIX" ? f.label.replace(/\brequirement\b/gi,"").trim() : f.label,
+        value:input.type==="BRINGUP-MATRIX" ? f.value.replace(/^Yes\b/i,"In scope") : f.value,
         requiredTokens:engineeringNumbers(f.value,true).filter(token=>/[a-zA-ZΩµ%:]/.test(token))}))),
     ].join("\n");
 }
@@ -96,6 +116,10 @@ export async function proposeNarrative(input: DraftInput) {
       const parsed: unknown = JSON.parse(content);
       if (!verification) {
         const checked=checkProposal(parsed, input.facts, input.type);
+        if(input.type==="BRINGUP-MATRIX") {
+          assertBringupActions(checked);
+          return checked.map(row=>({...row,text:trimRepeatedHold(row.text)}));
+        }
         if(input.type==="BOM") return finishSourcingReview(checked);
         return checked;
       }

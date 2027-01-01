@@ -50,3 +50,33 @@ test('requirements alone cannot promote a supplier lead to a component decision'
   assert.match(prompt('ARCH'),/source, direction and destination/)
   assert.match(prompt('KEY-PARTS'),/calculation inputs/)
 })
+
+test('bring-up generation separates bench holds from simulated station evidence',()=>{
+  const {assertBringupActions}=require('../src/lib/propose-narrative.server.ts')
+  const prompt=buildNarrativePrompt({type:'BRINGUP-MATRIX',guide:guidance['BRINGUP-MATRIX'],facts,controlledLedger:true})
+  assert.match(prompt,/EOL simulation/)
+  assert.doesNotMatch(prompt,/Start with the tracker/)
+  const bench={heading:'Bench review',text:'Check the jig. Stop until wiring review.'}
+  const station={heading:'EOL simulation',text:'Simulate reports. Compare timestamps. Retain redacted logs.'}
+  assert.doesNotThrow(()=>assertBringupActions([bench,station]))
+  for(const leak of ['Requirement is Yes','Keep the interval in the paragraph citing its own ID']){
+    assert.throws(()=>assertBringupActions([bench,{...station,text:station.text+ ' '+leak}]))
+  }
+  assert.throws(()=>assertBringupActions([bench,{...station,text:'The tracker reports over LTE.'}]))
+  assert.throws(()=>assertBringupActions([{...bench,text:'Check the jig.'},station]))
+  assert.throws(()=>assertBringupActions([bench,{...station,text:'Simulate reports. Compare timestamps.'}]))
+})
+
+test('preserve distinct stop conditions and trim only the repeated hold',()=>{
+  const {trimRepeatedHold}=require('../src/lib/propose-narrative.server.ts')
+  const hold='Stop before power until safety review is complete.'
+  assert.equal(trimRepeatedHold(hold+' Stop.'),hold)
+  assert.equal(trimRepeatedHold(hold+' Stop on fault.'),hold+' Stop on fault.')
+})
+
+test('missing bring-up sections return the actionable validation error',()=>{
+ const {assertBringupActions}=require('../src/lib/propose-narrative.server.ts')
+ for(const rows of [[],[{heading:'Bench review',text:'Check the jig. Stop.'}]]){
+  assert.throws(()=>assertBringupActions(rows),/Bring-up needs/)
+ }
+})
