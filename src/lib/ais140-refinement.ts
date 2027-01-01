@@ -26,7 +26,7 @@ export const guidance = {
   },
   "DVP-PLAN": {
     source: "Bring-Up & EOL Rev 0.1 · Procedure / Test Parameters",
-    task: "Write separate test cases by interface, one paragraph each. In each case name the stimulus, expected behaviour and evidence to capture. Use imperative verbs. Verify read-only access where required. Include limits only if explicitly specified. No executed results or assumed simultaneous tests.",
+    task: "Write one separate proposed test case for every selected input. Name the stimulus, observable target and evidence to retain. For Yes/scope flags propose a controlled-record scope check, not a behavior test. For nominal 12 V state it is nominal only; do not invent a safe input range or test limit. Temperature and IP targets require the specified physical procedure and evidence; simulation cannot qualify them. Keep reporting tolerance and SOS timing open for QA when absent. Keep passive-tag read/store cadence separate from forwarding cadence. No executed results, pass claims or assumed simultaneous tests.",
     sections: ["Requirement-to-test planning inputs", "Requirement-to-test planning matrix · not executed"],
   },
   ARCH: {
@@ -112,6 +112,33 @@ export function checkProposal(raw: unknown, facts: {id:string;value:string;label
     if (sources.length !== section.ids.length) throw Error("Unknown or duplicate requirement reference.");
     const original = sources.map(f => f.value + " " + f.label).join(" ");
     const output = section.heading + " " + section.text;
+    if(type==="DVP-PLAN") {
+      const expected=section.text.match(/(?:^|\n)Expected — ([^\n]+)/)?.[1] ?? "";
+      if(!/^Stimulus — [\s\S]+\nExpected — [\s\S]+\nEvidence — [\s\S]+$/.test(section.text))
+        throw Error("Each DVP case needs separate stimulus, expected target and evidence fields.");
+      if(/\b(?:confirmed|verified|passed|achieved|certified|compliant)\b/i.test(expected))
+        throw Error("An expected DVP field cannot report a completed result or approval.");
+      if(/\bread[- ]only access\b/i.test(section.text) && !sources.some(f=>/\b(?:access|permission|read[- ]only|endpoint)\b/i.test(f.label+" "+f.value)))
+        throw Error("Read-only access is outside this requirement. Use a source-grounded DVP method.");
+      const source=sources[0];
+      if(source) {
+        const expectedTokens=engineeringNumbers(source.value,true).filter(token=>/[a-zA-ZΩµ%:]/.test(token));
+        if(expectedTokens.some(token=>!engineeringNumbers(expected,true).includes(token)))
+          throw Error("Repeat the exact locked numeric target in Expected; do not replace it with a generic review status.");
+        if(/^Yes$/i.test(source.value.trim()) && (!/\bscope\b/i.test(expected) || !/\b(?:record|trace|listed|linked|includes?|identifies?)\b/i.test(expected)))
+          throw Error("For a scope flag, Expected must identify a traceable scope record, not a generic pending review.");
+        if(source.id==="INT-0047" && (!/\bnominal\b/i.test(expected) || !/\b(?:range|limits?)\b/i.test(expected)))
+          throw Error("Nominal supply is not an operating range. Keep safe input limits open in Expected.");
+        if(source.id==="INT-0238" && !(/\b(?:tolerance|acceptance criteria)\b[^.]*\b(?:open|not specified|unapproved|undefined)\b|\b(?:open|not specified|unapproved|undefined)\b[^.]*\b(?:tolerance|acceptance criteria)\b/i.test(expected)))
+          throw Error("Keep the unprovided reporting tolerance or acceptance criteria open for QA.");
+        if(source.id==="INT-0627" && !/\btiming\b[^.]*\b(?:open|review|unresolved|not specified)\b/i.test(expected))
+          throw Error("Keep SOS timing open for QA; no acceptance target is supplied.");
+        if(source.id==="AIS140-A3-TRAILER-ID" && (!/\b5 minutes\b/i.test(expected) || !/configured intervals? or on request/i.test(expected)))
+          throw Error("Keep 5-minute tag read/store separate from configured or on-request forwarding.");
+        if(source.id==="INT-0283" && !/\bIP54\b/i.test(expected))
+          throw Error("Repeat IP54 only as the specified target in Expected.");
+      }
+    }
     if(/\b(?:guarantees?|guaranteed|ensures?|achieves?|meets?|provides?|delivers?|certified(?: to| for)?)\s+(?:an? |the |full |required |target |rated )*IP\d{2}\b|\bIP\d{2}\s+(?:protection |rating )?(?:is )?(?:guaranteed|achieved|certified|assured)\b/i.test(output))
       throw Error("Ingress protection is a target only. Remove unsupported qualification claims.");
     if (sources.some(f=>f.id==="AIS140-A3-TRAILER-ID" && /\bpassive\b/i.test(f.value)) &&

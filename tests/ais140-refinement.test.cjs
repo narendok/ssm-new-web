@@ -80,3 +80,36 @@ test("reject reversed passive trailer tag direction but allow tracker reads",()=
  assert.throws(()=>validate("The tag shall read the identifier."),/tracker reads/);
  validate("The tracker shall read the passive trailer tag and store the identifier.");
 });
+test("DVP refinement preserves model-authored method, expected result and evidence",()=>{
+ const {mapVerificationCases}=require("../src/lib/propose-narrative.server.ts");
+ const locked=[{id:"INT-0047",label:"Nominal voltage",value:"12 V"}];
+ const cases=[{heading:"Supply path",ids:["INT-0047"],
+  text:"Inspect the cited schematic and identify the nominal supply node before any measurement.",
+  expected:"The recorded nominal input is 12 V; operating limits remain open for Hardware review.",
+  evidence:"Retain the schematic revision and annotated test-point proposal; no measurement is recorded."}];
+ const mapped=mapVerificationCases(cases,locked);
+ assert.match(mapped[0].text,/Inspect the cited schematic/);
+  assert.match(mapped[0].text,/The nominal supply is 12 V\. Operating limits cannot be inferred/);
+ assert.match(mapped[0].text,/no measurement is recorded/);
+  assert.doesNotMatch(mapped[0].text,/24 V/);
+  assert.doesNotMatch(mapped[0].text,/The recorded nominal input/);
+ assert.throws(()=>mapVerificationCases([],locked),/one separate case/);
+  const withUnsafeExpected=mapVerificationCases([{...cases[0],expected:"Voltage limit verified."}],locked);
+  assert.doesNotMatch(withUnsafeExpected[0].text,/Voltage limit verified/);
+  assert.throws(()=>mapVerificationCases([{...cases[0],text:"Verify read-only access for nominal voltage."}],locked),/outside this requirement/);
+  assert.doesNotThrow(()=>mapVerificationCases([{...cases[0],expected:"Voltage limit verified."}],locked));
+});
+test("DVP requires specific traceable expectations for Yes, reporting and passive tag inputs",()=>{
+ const {mapVerificationCases}=require("../src/lib/propose-narrative.server.ts");
+ const check=(id,label,value,expected)=>mapVerificationCases([{heading:label,ids:[id],text:"Review the selected controlled input.",expected,evidence:"Retain the source-linked review record; no execution result."}], [{id,label,value}]);
+ assert.doesNotThrow(()=>check("INT-0017","Electrical scope","Yes","The scope matrix includes the electrical and electronic functions."));
+  const scope=check("INT-0017","Electrical scope","Yes","Electrical scope awaits QA review.");
+  assert.match(scope[0].text,/scope matrix includes/);
+  assert.doesNotMatch(scope[0].text,/awaits QA review/);
+ assert.doesNotThrow(()=>check("INT-0238","Reporting interval","60 s","Compare timestamps to 60 s; tolerance and acceptance criteria remain open for QA."));
+ assert.doesNotThrow(()=>check("INT-0238","Reporting interval","60 s","Reporting periodicity awaits QA review."));
+ assert.doesNotThrow(()=>check("AIS140-A3-TRAILER-ID","Trailer RFID","IS 16722:2018 passive trailer tag. Read and store every 5 minutes. Forward at configured intervals or on request.","Read and store at 5 minutes per IS 16722:2018; forwarding follows configured intervals or on request."));
+  const tag=check("AIS140-A3-TRAILER-ID","Trailer RFID","IS 16722:2018 passive trailer tag. Read and store every 5 minutes. Forward at configured intervals or on request.","Read/store cadence and periodic reporting are both every 60 s.");
+  assert.match(tag[0].text,/Read and store every 5 minutes/);
+  assert.doesNotMatch(tag[0].text,/every 60 s/);
+});

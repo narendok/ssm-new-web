@@ -5,6 +5,21 @@ import {proposedObservation} from "./verification-observations";
 import {checkProposal, type refinementInput} from "./ais140-refinement";
 
 type DraftInput = NonNullable<ReturnType<typeof refinementInput>>;
+type VerificationCase = {heading:string; ids:string[]; text:string; expected:string; evidence:string};
+
+/** Preserve the model-authored DVP action, expectation and evidence after source validation. */
+export function mapVerificationCases(cases:readonly VerificationCase[], facts:DraftInput["facts"]) {
+  if(cases.length!==facts.length || cases.some((item,i)=>item.ids.length!==1 || item.ids[0]!==facts[i]?.id))
+    throw Error("The plan needs one separate case per selected parameter. Regenerate.");
+  return checkProposal(cases.map((item,i)=>{
+    const fact=facts[i]!;
+    // Use a tested, source-bound expected statement when one exists; keep the AI method and evidence.
+    const expected=proposedObservation(fact.id,fact.value)?.expected ?? item.expected;
+    return {heading:item.heading,ids:item.ids,
+      text:"Stimulus — "+item.text+"\nExpected — "+expected+"\nEvidence — "+item.evidence};
+  }),facts,"DVP-PLAN");
+}
+
 export function assertSourcingReview(sections: {text:string}[]) {
   const body=sections.map(s=>s.text).join(" ");
   if(sections.filter(s=>/\bquote date\b/i.test(s.text)).length>1)
@@ -71,7 +86,7 @@ export function buildNarrativePrompt(input: DraftInput) {
       input.type==="BRINGUP-MATRIX" ? "Separate pre-power review, simulated observations and proposed EOL records. No power authorization, physical results or dispatch clearance." : "",
       input.controlledLedger ? "Stay within a simulated receiver. No external traffic. Distinguish periodic reporting from tag capture and on-demand forwarding. Keep standard identifiers and signed units verbatim. Do not infer a regulatory limit." : "",
       input.facts.some(f=>f.id==="INT-0627") ? "QA must decide SOS timing." : "",
-      verification && input.controlledLedger ? "Return one separate case per ID, in the input order. Each ids array must contain just that ID. Use text for a proposed action, expected for a specific target or unresolved acceptance decision and evidence for the artifact to retain. Keep each field under 35 words. For physical limits use a document review of the required bench, chamber or ingress procedure. A simulated receiver cannot qualify hardware. Do not energize or claim results. For scope flags inspect the specification. For telemetry simulate inputs and retain redacted traces." :
+      verification && input.controlledLedger ? "Return one separate case per ID, in the input order. Each ids array must contain just that ID. Return text, expected and evidence as separate fields, each under 35 words. Make the method specific to that requirement: for Yes/scope flags review the selected and linked requirement record; Expected must say that the scope is traceable, not merely awaiting review. For nominal voltage, Expected repeats the nominal target and explicitly leaves safe input range/limits open. For temperature/IP, repeat the exact target in Expected and review required physical qualification evidence; a simulator cannot qualify hardware. For reporting, repeat the exact interval in Expected and say the tolerance/acceptance criteria are open if absent. For SOS, Expected says burst logging is planned and timing remains open. For passive tag, Expected repeats the IS 16722:2018 standard and 5 minutes for read/store, then separately says forwarding follows configured intervals or request. Expected describes an unexecuted criterion, never a completed or approved outcome. Do not use confirmed, verified, passed, achieved, certified or compliant in Expected. No read-only-access tests unless that exact behavior is in the cited input. A simulated receiver cannot qualify hardware. Do not energize or claim results. Retain redacted traces." :
       verification ? "Use text for an action with synthetic telemetry, expected for the observable response and evidence for redacted logs and status only. Never collect credentials, tokens or secrets. Never imply a test was run." : "",
       verification && input.facts.some(f=>f.id==="INT-0219") ?
         "Keep each endpoint's permissions, protocol and version separate. Include only interfaces and transports present in the cited facts." : "",
@@ -134,19 +149,10 @@ export async function proposeNarrative(input: DraftInput) {
         heading:z.string(), ids:z.array(z.string()), text:z.string().trim().min(8),
         expected:z.string().trim().min(8), evidence:z.string().trim().min(8),
       })).min(2).max(32).parse(parsed);
-      if(input.controlledLedger && (cases.length!==input.facts.length ||
-        cases.some((item,i)=>item.ids.length!==1 || item.ids[0]!==input.facts[i]?.id)))
-        throw Error("The plan needs one separate case per selected parameter. Regenerate.");
-      return checkProposal(cases.map((item,i) => {
-        const fact=input.facts[i];
-        const method=input.controlledLedger && fact ? proposedObservation(fact.id,fact.value) : undefined;
-        const expected=method?.expected ?? (input.controlledLedger && fact
-          ? "Compare the documented "+fact.label+" with the locked requirement — "+fact.value
-          : item.expected);
-        return { heading:item.heading, ids:item.ids,
-          text:"Stimulus — " + (method?.action??item.text) + "\nExpected — " + expected +
-            "\nEvidence — " + (method?.evidence??item.evidence) };
-      }), input.facts);
+      if(input.controlledLedger) return mapVerificationCases(cases,input.facts);
+      return checkProposal(cases.map(item=>({ heading:item.heading, ids:item.ids,
+        text:"Stimulus — " + item.text + "\nExpected — " + item.expected + "\nEvidence — " + item.evidence,
+      })),input.facts,input.type);
     } catch (error) {
       if (error instanceof Error && !(error instanceof z.ZodError) && !(error instanceof SyntaxError))
         throw error;
