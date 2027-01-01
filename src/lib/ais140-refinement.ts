@@ -125,7 +125,7 @@ export function checkProposal(raw: unknown, facts: {id:string;value:string;label
         const expectedTokens=engineeringNumbers(source.value,true).filter(token=>/[a-zA-ZΩµ%:]/.test(token));
         if(expectedTokens.some(token=>!engineeringNumbers(expected,true).includes(token)))
           throw Error("Repeat the exact locked numeric target in Expected; do not replace it with a generic review status.");
-        if(/^Yes$/i.test(source.value.trim()) && (!/\bscope\b/i.test(expected) || !/\b(?:record|trace|listed|linked|includes?|identifies?)\b/i.test(expected)))
+        if(/^(?:INT-0017|INT-0018|INT-0019)$/.test(source.id) && /^Yes$/i.test(source.value.trim()) && (!/\bscope\b/i.test(expected) || !/\b(?:record|trace|listed|linked|includes?|identifies?)\b/i.test(expected)))
           throw Error("For a scope flag, Expected must identify a traceable scope record, not a generic pending review.");
         if(source.id==="INT-0047" && (!/\bnominal\b/i.test(expected) || !/\b(?:range|limits?)\b/i.test(expected)))
           throw Error("Nominal supply is not an operating range. Keep safe input limits open in Expected.");
@@ -157,7 +157,8 @@ export function checkProposal(raw: unknown, facts: {id:string;value:string;label
       if (!section.ids.includes(id)) throw Error("The paragraph mentions an uncited requirement.");
       return "";
     });
-    const extra = engineeringNumbers(withoutCitations).find(number => !allowed.has(number));
+    // AIS-140 is the document's governing standard label, not a test target value.
+    const extra = engineeringNumbers(withoutCitations.replace(/\bAIS[\s-]?140(?:\s+Amendment\s+\d+)?\b/gi,"")).find(number => !allowed.has(number));
     if (extra) throw Error("Value " + extra + " is missing from the cited requirements. Regenerate to verify.");
     if (/\b(certified|passed|compliant|released|approved for|validated successfully)\b/i.test(output))
       throw Error("Unverified release or compliance claim. Regenerate to verify.");

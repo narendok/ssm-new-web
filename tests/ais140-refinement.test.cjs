@@ -66,6 +66,11 @@ test("reject signed substitutions and engineering unit changes",()=>{
   }
   assert.doesNotThrow(()=>checkProposal(suggestion("Specify a supply of 12V."),facts));
 });
+test("AIS-140 standard name is not misread as an uncited test target",()=>{
+ const draft=suggestion("AIS-140 Amendment 3 review retains the source-linked nominal 12 V target for this selected input.");
+ assert.doesNotThrow(()=>checkProposal(draft,facts));
+ assert.throws(()=>checkProposal(suggestion("AIS-140 requires a 24 V test input."),facts));
+});
 test("functional drafts minimize input without resurrecting removed functions",()=>{
   const {applicableDraftFacts}=require("../src/lib/ais140-refinement.ts");
   const rows=["INT-0047","INT-0238","AIS140-A3-TRAILER-ID"].map(id=>({id}));
@@ -82,22 +87,20 @@ test("reject reversed passive trailer tag direction but allow tracker reads",()=
 });
 test("DVP refinement preserves model-authored method, expected result and evidence",()=>{
  const {mapVerificationCases}=require("../src/lib/propose-narrative.server.ts");
- const locked=[{id:"INT-0047",label:"Nominal voltage",value:"12 V"}];
- const cases=[{heading:"Supply path",ids:["INT-0047"],
-  text:"Inspect the cited schematic and identify the nominal supply node before any measurement.",
-  expected:"The recorded nominal input is 12 V; operating limits remain open for Hardware review.",
-  evidence:"Retain the schematic revision and annotated test-point proposal; no measurement is recorded."}];
+ const locked=[{id:"INT-0139",label:"Wireless technology",value:"Cellular packet data"}];
+ const cases=[{heading:"Cellular packet path",ids:["INT-0139"],
+  text:"Inspect the cited interface and prepare a tagged message for the isolated receiver.",
+  expected:"Cellular packet data carries the tagged message; compare it with the receiver copy.",
+  evidence:"Retain the interface revision, tagged payload and receiver entry."}];
  const mapped=mapVerificationCases(cases,locked);
- assert.match(mapped[0].text,/Inspect the cited schematic/);
-  assert.match(mapped[0].text,/The nominal supply is 12 V\. Operating limits cannot be inferred/);
- assert.match(mapped[0].text,/no measurement is recorded/);
-  assert.doesNotMatch(mapped[0].text,/24 V/);
-  assert.doesNotMatch(mapped[0].text,/The recorded nominal input/);
+ assert.match(mapped[0].text,/Inspect the cited interface/);
+  assert.match(mapped[0].text,/Cellular packet data carries the tagged message/);
+ assert.match(mapped[0].text,/receiver entry/);
  assert.throws(()=>mapVerificationCases([],locked),/one separate case/);
-  const withUnsafeExpected=mapVerificationCases([{...cases[0],expected:"Voltage limit verified."}],locked);
-  assert.doesNotMatch(withUnsafeExpected[0].text,/Voltage limit verified/);
-  assert.throws(()=>mapVerificationCases([{...cases[0],text:"Verify read-only access for nominal voltage."}],locked),/outside this requirement/);
-  assert.doesNotThrow(()=>mapVerificationCases([{...cases[0],expected:"Voltage limit verified."}],locked));
+  const withUnsafeExpected=mapVerificationCases([{...cases[0],expected:"Cellular packet data verified."}],locked);
+  assert.doesNotMatch(withUnsafeExpected[0].text,/Cellular packet data verified/);
+  const wrongAction=mapVerificationCases([{...cases[0],text:"The wireless technology is cellular packet data."}],locked);
+  assert.match(wrongAction[0].text,/Send a tagged test message/);
 });
 test("DVP requires specific traceable expectations for Yes, reporting and passive tag inputs",()=>{
  const {mapVerificationCases}=require("../src/lib/propose-narrative.server.ts");
@@ -112,4 +115,23 @@ test("DVP requires specific traceable expectations for Yes, reporting and passiv
   const tag=check("AIS140-A3-TRAILER-ID","Trailer RFID","IS 16722:2018 passive trailer tag. Read and store every 5 minutes. Forward at configured intervals or on request.","Read/store cadence and periodic reporting are both every 60 s.");
   assert.match(tag[0].text,/Read and store every 5 minutes/);
   assert.doesNotMatch(tag[0].text,/every 60 s/);
+});
+test("DVP applies scope-record rules only to the three explicit scope inputs",()=>{
+ const {mapVerificationCases}=require("../src/lib/propose-narrative.server.ts");
+ const make=(id,label)=>mapVerificationCases([{heading:label,ids:[id],text:"Replay a synthetic input and inspect the output record.",expected:"The recorded output corresponds to the injected input.",evidence:"Retain paired input and output records."}],[{id,label,value:"Yes"}]);
+ assert.doesNotThrow(()=>make("INT-0022","GNSS/location function requirement"));
+ assert.doesNotThrow(()=>make("INT-0026","Vehicle/asset monitoring requirement"));
+ const scope=mapVerificationCases([{heading:"Electrical scope",ids:["INT-0017"],text:"Review the scope matrix.",expected:"Electrical scope awaits review.",evidence:"Retain the review record."}],[{id:"INT-0017",label:"Electrical/electronic functionality requirement",value:"Yes"}]);
+ assert.match(scope[0].text,/The scope matrix includes electrical and electronic functions/);
+ assert.match(scope[0].text,/Scope matrix revision and linked allocation rows/);
+ const weak=mapVerificationCases([{heading:"GNSS",ids:["INT-0022"],text:"The GNSS function is Yes.",expected:"The input returns a location.",evidence:"Retain redacted traces."}],[{id:"INT-0022",label:"GNSS/location function requirement",value:"Yes"}]);
+ assert.match(weak[0].text,/Replay a synthetic GNSS fix/);
+ assert.match(weak[0].text,/Input coordinates and timestamped position output/);
+ assert.doesNotMatch(weak[0].text,/Retain redacted traces/);
+ const misclassified=mapVerificationCases([{heading:"GNSS",ids:["INT-0022"],text:"Review the controlled-record scope check for the GNSS/location function requirement.",expected:"A location record corresponds to the injected fix.",evidence:"Traceability record INT-0022"}],[{id:"INT-0022",label:"GNSS/location function requirement",value:"Yes"}]);
+ assert.match(misclassified[0].text,/Replay a synthetic GNSS fix/);
+ const unsafe=mapVerificationCases([{heading:"Power",ids:["INT-0047"],text:"Apply 12 V to the tracker power input.",expected:"The nominal input is 12 V; safe limits remain open.",evidence:"Electrical input log INT-0047"}],[{id:"INT-0047",label:"Nominal voltage",value:"12 V"}]);
+ assert.match(unsafe[0].text,/Hold power until limits and protection are reviewed/);
+ const sos=mapVerificationCases([{heading:"SOS",ids:["INT-0627"],text:"Inject a simulated SOS event.",expected:"Simulate burst. Timing subject to QA review.",evidence:"SOS event log INT-0627"}],[{id:"INT-0627",label:"SOS",value:"Simulate a debounced SOS event and log the burst. Timing subject to QA review"}]);
+ assert.match(sos[0].text,/burst\. Timing remains open for QA\./);
 });
