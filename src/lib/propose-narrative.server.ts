@@ -36,6 +36,7 @@ export function trimRepeatedHold(text:string) {
 export function assertBringupActions(rows: readonly {heading:string;text:string}[]) {
   const [bench, station] = rows;
   if (rows.some(row=>/\b(?:yes|requirements?)\b|stop before safety review|paragraph|citing|\bids?\b of the input|separate bench procedure/i.test(row.text))) throw Error("Rewrite questionnaire labels as actions and specify a pre-power hold.");
+  if (rows.some(row=>/\b(?:reporting interval of|forward(?:ing)? at reporting interval)\b/i.test(row.text)) && /\b(?:read and store|store)\b/i.test(rows.find(row=>row.heading==="EOL simulation")?.text||"")) throw Error("Separate tag capture and forwarding timing from periodic reporting.");
   if (rows.length !== 2 || !bench || !station || bench.heading !== "Bench review" || station.heading !== "EOL simulation" ||
       !/^(Check|Review|Identify|Confirm|Compare)\b/i.test(bench.text) ||
       !/\bstop\b/i.test(bench.text) || !/\bjig\b/i.test(bench.text) ||

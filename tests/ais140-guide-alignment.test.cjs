@@ -80,3 +80,9 @@ test('missing bring-up sections return the actionable validation error',()=>{
   assert.throws(()=>assertBringupActions(rows),/Bring-up needs/)
  }
 })
+
+test('separate trailer tag timing from the independent reporting interval',()=>{
+ const {assertBringupActions}=require('../src/lib/propose-narrative.server.ts')
+ const bench={heading:'Bench review',text:'Check the jig. Stop before power for review.'}
+ assert.throws(()=>assertBringupActions([bench,{heading:'EOL simulation',text:'Simulate reports. Compare target timing. Retain redacted logs. Read and store every 5 minutes and forward at reporting interval of 90 s.'}]),/Separate tag capture/)
+})
