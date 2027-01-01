@@ -84,5 +84,16 @@ test('missing bring-up sections return the actionable validation error',()=>{
 test('separate trailer tag timing from the independent reporting interval',()=>{
  const {assertBringupActions}=require('../src/lib/propose-narrative.server.ts')
  const bench={heading:'Bench review',text:'Check the jig. Stop before power for review.'}
- assert.throws(()=>assertBringupActions([bench,{heading:'EOL simulation',text:'Simulate reports. Compare target timing. Retain redacted logs. Read and store every 5 minutes and forward at reporting interval of 90 s.'}]),/Separate tag capture/)
+ assert.throws(()=>assertBringupActions([bench,{heading:'EOL simulation',text:'Simulate reports. Compare target timing. Retain redacted logs. Read and store a tag every 5 minutes. Forward the tag at reporting interval of 90 s.'}]),/tag capture/i)
+})
+
+test('reject tag-capture versus reporting interval conflation',()=>{
+ const {assertBringupActions}=require('../src/lib/propose-narrative.server.ts')
+ const bench={heading:'Bench review',text:'Check the jig. Stop before power pending review.'}
+ const eol=(text)=>({heading:'EOL simulation',text})
+ for(const phrase of [
+  'Compare tag capture timing every 5 minutes versus target timing for forwarding at configured intervals of 90 s.',
+  'Compare trailer tag capture every 5 minutes against 90 s reporting.'
+ ]) assert.throws(()=>assertBringupActions([bench,eol('Simulate telemetry. Compare reporting timestamps. '+phrase+' Retain redacted logs.')]),/tag capture|configured tag forwarding/i)
+ assert.doesNotThrow(()=>assertBringupActions([bench,eol('Simulate telemetry. Compare report timestamps against 90 s. Read and store a tag every 5 minutes. Forward separately at configured intervals or on request. Retain redacted logs.')]))
 })
